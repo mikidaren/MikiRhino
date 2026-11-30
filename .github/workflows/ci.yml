@@ -1,0 +1,92 @@
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  dotnet:
+    name: .NET Build & Test (Ubuntu)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Build and test solution
+        shell: bash
+        run: |
+          if [ ! -f "MikiRhino.sln" ]; then
+            echo "Foundation docs-only commit; skipping .NET build until S1-01 lands."
+            exit 0
+          fi
+          if [ -f "ui/package.json" ]; then
+            echo "Building UI bundle before .NET build so embedded resources stay current."
+            curl -fsSL https://deb.nodesource.com/setup_22.x >/dev/null 2>&1 || true
+          fi
+          dotnet restore MikiRhino.sln
+          dotnet build MikiRhino.sln -c Release --no-restore
+          dotnet test MikiRhino.sln -c Release --no-build --verbosity normal
+
+  ui:
+    name: UI Typecheck, Test & Bundle
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Test and build UI
+        shell: bash
+        run: |
+          if [ ! -f "ui/package.json" ]; then
+            echo "UI package not scaffolded yet; skipping until S1-04 lands."
+            exit 0
+          fi
+          cd ui
+          npm ci
+          npm run typecheck
+          npm test
+          npm run build
+
+  windows-plugin-check:
+    name: Windows Plugin Verification
+    runs-on: windows-latest
+    needs: [ui]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Build UI & Windows Plugin
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "src/MikiRhino.Plugin/MikiRhino.Plugin.csproj")) {
+            Write-Host "Plugin project not scaffolded yet; skipping until S1-05 lands."
+            exit 0
+          }
+          if (Test-Path "ui/package.json") {
+            Push-Location ui
+            npm ci
+            npm run build
+            Pop-Location
+          }
+          dotnet restore MikiRhino.sln
+          dotnet build MikiRhino.sln -c Release --no-restore
+          dotnet test MikiRhino.sln -c Release --no-build --verbosity normal

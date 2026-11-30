@@ -1,0 +1,46 @@
+# .NET
+bin/
+obj/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+.vs/
+TestResults/
+*.trx
+*.coverage
+
+# Node / Vite / UI
+node_modules/
+dist/
+.vite/
+playwright-report/
+test-results/
+ui/dist/
+
+# Python
+__pycache__/
+.venv/
+*.pyc
+*.pyo
+*.pyd
+
+# Rhino / Packaging artifacts
+*.rhp
+*.yak
+*.3dmbak
+*.rhl
+artifacts/
+release/
+
+# Secrets & local runtime configs
+.env
+.env.*
+*.local.json
+settings.json
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+*.swp
+*.tmp
