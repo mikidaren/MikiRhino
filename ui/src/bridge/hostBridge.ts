@@ -1,0 +1,235 @@
+import type {
+  BridgeEnvelope, HostToUiEvent, Locale, SettingsSummary, SkillMetadata, UiToHostRequest,
+} from './protocol';
+import { t } from '../i18n';
+
+type Receiver = (event: HostToUiEvent) => void;
+type MessageListener = (event: MessageEvent) => void;
+interface BridgeWindow extends Window {
+  chrome?: { webview?: {
+    postMessage(message: unknown): void;
+    addEventListener(type: 'message', listener: MessageListener): void;
+    removeEventListener(type: 'message', listener: MessageListener): void;
+  } };
+  webkit?: { messageHandlers?: { mikiRhino?: { postMessage(message: unknown): void } } };
+  mikiRhinoHost?: { postMessage(message: string): void };
+  __mikiRhinoReceive?: (message: unknown) => void;
+}
+
+export interface HostBridge {
+  readonly isMock: boolean;
+  send(request: UiToHostRequest): void;
+  dispose(): void;
+}
+
+function record(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+function strings(value: Record<string, unknown>, ...keys: string[]): boolean {
+  return keys.every((key) => typeof value[key] === 'string');
+}
+function only(value: Record<string, unknown>, ...keys: string[]): boolean {
+  return Object.keys(value).every((key) => keys.includes(key));
+}
+function rows(value: unknown, validate: (row: Record<string, unknown>) => boolean): boolean {
+  return Array.isArray(value) && value.every((row: unknown) => record(row) && validate(row));
+}
+function count(value: unknown): boolean {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+}
+
+/** Invalid bridge traffic is discarded without logging its potentially sensitive payload. */
+export function decodeHostEvent(input: unknown): HostToUiEvent | null {
+  let value: unknown = input;
+  if (typeof value === 'string') {
+    try { value = JSON.parse(value) as unknown; } catch { return null; }
+  }
+  if (!record(value) || !only(value, 'kind', 'id', 'type', 'payload') || value.kind !== 'event' ||
+      !strings(value, 'id', 'type') || !record(value.payload)) return null;
+  const payload = value.payload;
+  let valid = false;
+  switch (value.type) {
+    case 'hydrated': {
+      const summary = payload.settingsSummary;
+      valid = only(payload, 'locale', 'settingsSummary', 'models', 'skills', 'yolo', 'documentName', 'units') &&
+        (payload.locale === 'en' || payload.locale === 'zh-CN') &&
+        typeof payload.yolo === 'boolean' && strings(payload, 'documentName', 'units') &&
+        record(summary) && strings(summary, 'providerKind', 'baseUrl', 'modelId') &&
+        typeof summary.hasApiKey === 'boolean' &&
+        (summary.maskedKeyHint === undefined || typeof summary.maskedKeyHint === 'string') &&
+        only(summary, 'providerKind', 'baseUrl', 'modelId', 'hasApiKey', 'maskedKeyHint') &&
+        rows(payload.models, (row) => only(row, 'id', 'displayName', 'providerKind') && strings(row, 'id', 'displayName', 'providerKind')) &&
+        rows(payload.skills, (row) => only(row, 'id', 'slashCommand', 'name', 'nameZh', 'description', 'descriptionZh') && strings(row, 'id', 'slashCommand', 'name', 'nameZh', 'description', 'descriptionZh'));
+      break;
+    }
+    case 'streamDelta': valid = only(payload, 'messageId', 'textDelta') && strings(payload, 'messageId', 'textDelta'); break;
+    case 'messageCommitted': {
+      const message = payload.message;
+      valid = only(payload, 'message') && record(message) && only(message, 'id', 'role', 'text', 'isError', 'plan') && strings(message, 'id', 'text') &&
+        ['user', 'assistant', 'system'].includes(String(message.role)) &&
+        (message.isError === undefined || typeof message.isError === 'boolean') &&
+        (message.plan === undefined || rows(message.plan, (step) => only(step, 'id', 'title', 'status') && strings(step, 'id', 'title') &&
+          ['pending', 'running', 'done', 'error'].includes(String(step.status))));
+      break;
+    }
+    case 'toolActivity':
+      valid = only(payload, 'toolCallId', 'name', 'summary', 'status') && strings(payload, 'toolCallId', 'name', 'summary') && ['running', 'done', 'error'].includes(String(payload.status)); break;
+    case 'approvalRequested':
+      valid = only(payload, 'approvalId', 'kind', 'title', 'description', 'nonBypassable') && strings(payload, 'approvalId', 'title', 'description') && typeof payload.nonBypassable === 'boolean' &&
+        ['ToolWrite', 'DesignBasis', 'DestructiveChange', 'EndpointSwitch'].includes(String(payload.kind)); break;
+    case 'diffUpdated':
+      valid = only(payload, 'created', 'modified', 'deleted') && ['created', 'modified', 'deleted'].every((key) => rows(payload[key], (row) => only(row, 'objectId', 'label') && strings(row, 'objectId', 'label'))); break;
+    case 'metricsUpdated':
+      valid = only(payload, 'inputTokens', 'outputTokens', 'cachedInputTokens', 'callsWithUsage', 'callsWithoutUsage', 'wallTimeMs') &&
+        ['inputTokens', 'outputTokens', 'cachedInputTokens'].every((key) => payload[key] === null || count(payload[key])) &&
+        ['callsWithUsage', 'callsWithoutUsage', 'wallTimeMs'].every((key) => count(payload[key])); break;
+    case 'runStateChanged':
+      valid = only(payload, 'busy', 'outcome') && typeof payload.busy === 'boolean' && (payload.outcome === undefined || typeof payload.outcome === 'string'); break;
+  }
+  return valid ? { type: value.type, payload } as HostToUiEvent : null;
+}
+
+export function createHostBridge(receive: Receiver, browser: Window = window): HostBridge {
+  const target = browser as BridgeWindow;
+  const webview = target.chrome?.webview;
+  const webkit = target.webkit?.messageHandlers?.mikiRhino;
+  const eto = target.mikiRhinoHost;
+  if (!webview && !webkit && !eto) return createMockBridge(receive);
+  let sequence = 0;
+  let disposed = false;
+  const accept = (input: unknown): void => {
+    if (disposed) return;
+    const event = decodeHostEvent(input);
+    if (event) receive(event);
+  };
+  const chromeListener: MessageListener = (event) => accept(event.data);
+  const windowListener: MessageListener = (event) => {
+    if (event.source === target) accept(event.data);
+  };
+  const previousReceiver = target.__mikiRhinoReceive;
+  target.__mikiRhinoReceive = accept;
+  webview?.addEventListener('message', chromeListener);
+  target.addEventListener('message', windowListener);
+  return {
+    isMock: false,
+    send(request) {
+      if (disposed) throw new Error(t('bridge.sendFailed'));
+      const envelope: BridgeEnvelope = {
+        kind: 'request', id: `ui-${Date.now().toString(36)}-${++sequence}`, type: request.type, payload: request.payload,
+      };
+      try {
+        if (webview) webview.postMessage(envelope);
+        else if (webkit) webkit.postMessage(envelope);
+        else eto?.postMessage(JSON.stringify(envelope));
+      } catch { throw new Error(t('bridge.sendFailed')); }
+    },
+    dispose() {
+      disposed = true;
+      webview?.removeEventListener('message', chromeListener);
+      target.removeEventListener('message', windowListener);
+      if (target.__mikiRhinoReceive === accept) {
+        if (previousReceiver) target.__mikiRhinoReceive = previousReceiver;
+        else delete target.__mikiRhinoReceive;
+      }
+    },
+  };
+}
+
+const mockSkills: SkillMetadata[] = [
+  { id: 'cad-sync', slashCommand: '/sync', name: 'Layer & block sync', nameZh: '图层与图块治理', description: 'Review layers, blocks, and building metrics.', descriptionZh: '检查图层、图块与建筑指标。' },
+  { id: 'drawing', slashCommand: '/drawing', name: 'Drawing preparation', nameZh: '图纸准备', description: 'Plan sections, layouts, and drawing exports.', descriptionZh: '规划剖面、布局与图纸导出。' },
+  { id: 'grasshopper', slashCommand: '/grasshopper', name: 'Grasshopper guidance', nameZh: 'Grasshopper 指导', description: 'Review a parametric workflow.', descriptionZh: '检查参数化工作流程。' },
+  { id: 'geometry-audit', slashCommand: '/audit', name: 'Geometry audit', nameZh: '几何审查', description: 'Inspect geometry validity and tolerance.', descriptionZh: '检查几何有效性与公差。' },
+];
+
+/** A deterministic demonstration host. Credentials are only reduced to a presence flag. */
+export function createMockBridge(receive: Receiver): HostBridge {
+  let locale: Locale = 'en';
+  let yolo = false;
+  let settings: SettingsSummary = {
+    providerKind: 'OpenAiCompatible', baseUrl: 'https://api.openai.com/v1', modelId: 'preview-model', hasApiKey: false,
+  };
+  let sequence = 0;
+  let busy = false;
+  let disposed = false;
+  let calls = 0;
+  let started = 0;
+  const timers = new Set<ReturnType<typeof setTimeout>>();
+  const nextId = (): string => `mock-${++sequence}`;
+  const emit: Receiver = (event) => { if (!disposed) receive(event); };
+  const message = (text: string, role: 'user' | 'assistant' | 'system' = 'assistant'): void =>
+    emit({ type: 'messageCommitted', payload: { message: { id: nextId(), role, text } } });
+  const hydrate = (): void => emit({
+    type: 'hydrated', payload: {
+      locale, settingsSummary: { ...settings }, yolo, documentName: t('mock.document'), units: 'mm',
+      models: [{ id: 'preview-model', displayName: t('mock.model'), providerKind: settings.providerKind }],
+      skills: mockSkills.map((skill) => ({ ...skill })),
+    },
+  });
+  const cancelTimers = (): void => { for (const timer of timers) clearTimeout(timer); timers.clear(); };
+  const later = (callback: () => void, delay: number): void => {
+    const timer = setTimeout(() => { timers.delete(timer); if (!disposed) callback(); }, delay);
+    timers.add(timer);
+  };
+  const finish = (outcome: string): void => {
+    busy = false;
+    emit({ type: 'metricsUpdated', payload: { inputTokens: null, outputTokens: null, cachedInputTokens: null,
+      callsWithUsage: 0, callsWithoutUsage: calls, wallTimeMs: Math.max(0, Date.now() - started) } });
+    emit({ type: 'runStateChanged', payload: { busy: false, outcome } });
+  };
+  return {
+    isMock: true,
+    send(request) {
+      if (disposed) return;
+      switch (request.type) {
+        case 'ready': hydrate(); message(t('mock.welcome'), 'system'); break;
+        case 'saveSettings':
+          settings = { providerKind: request.payload.providerKind, baseUrl: request.payload.baseUrl,
+            modelId: request.payload.modelId, hasApiKey: Boolean(request.payload.apiKey) || settings.hasApiKey };
+          locale = request.payload.locale;
+          hydrate();
+          break;
+        case 'refreshModels': hydrate(); break;
+        case 'setExecutionMode': yolo = request.payload.yolo; hydrate(); break;
+        case 'newChat': cancelTimers(); busy = false; calls = 0; started = Date.now(); finish('idle'); hydrate(); break;
+        case 'stopRun': cancelTimers(); message(t('mock.stopped'), 'system'); finish('cancelled'); break;
+        case 'focusObject': message(t('mock.focused'), 'system'); break;
+        case 'previewDiff': if (request.payload.enabled) message(t('mock.previewSummary'), 'system'); break;
+        case 'resolveApproval':
+          if (request.payload.mode === 'preview' && request.payload.approved) message(t('mock.previewSummary'), 'system');
+          else { message(t(request.payload.approved ? 'mock.applied' : 'mock.rejected')); finish(request.payload.approved ? 'completed' : 'declined'); }
+          break;
+        case 'sendPrompt': {
+          if (busy || !request.payload.text.trim()) return;
+          busy = true;
+          started = Date.now();
+          calls++;
+          message(request.payload.text, 'user');
+          emit({ type: 'runStateChanged', payload: { busy: true } });
+          const toolCallId = nextId();
+          emit({ type: 'toolActivity', payload: { toolCallId, name: 'get_scene_summary', status: 'running', summary: '' } });
+          const reply = t('mock.reply');
+          const chunks = reply.match(/.{1,24}/gu) ?? [reply];
+          const messageId = nextId();
+          const needsApproval = request.payload.slashCommand === '/sync';
+          chunks.forEach((chunk, index) => later(() => emit({ type: 'streamDelta', payload: { messageId, textDelta: chunk } }), 65 * (index + 1)));
+          later(() => {
+            emit({ type: 'toolActivity', payload: { toolCallId, name: 'get_scene_summary', status: 'done', summary: t('mock.toolSummary') } });
+            emit({ type: 'messageCommitted', payload: { message: { id: messageId, role: 'assistant', text: reply, plan: [
+              { id: 'inspect', title: t('mock.planInspect'), status: 'done' },
+              { id: 'review', title: t('mock.planReview'), status: needsApproval ? 'pending' : 'done' },
+              { id: 'verify', title: t('mock.planVerify'), status: 'pending' },
+            ] } } });
+            if (needsApproval) {
+              emit({ type: 'diffUpdated', payload: { created: [], modified: [{ objectId: 'c484f8ab-016f-44ca-8307-e66035e17a24', label: t('mock.diffObject') }], deleted: [] } });
+              emit({ type: 'approvalRequested', payload: { approvalId: nextId(), kind: 'ToolWrite', title: t('mock.approvalTitle'), description: t('mock.approvalDescription'), nonBypassable: false } });
+            }
+            finish(needsApproval ? 'awaitingApproval' : 'completed');
+          }, 65 * (chunks.length + 1));
+          break;
+        }
+      }
+    },
+    dispose() { disposed = true; cancelTimers(); },
+  };
+}
