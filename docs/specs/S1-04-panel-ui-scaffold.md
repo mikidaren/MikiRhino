@@ -21,9 +21,39 @@ Replace the legacy monolithic 1768-line `panel.html` with a clean, modular, test
 
 ## 3. Exact File Layout
 
+### Pinned Verified Dependencies (`ui/package.json`)
+Use exact pinned MIT/ISC-compatible versions verified under Node 22 (no `^` or `~` ranges), and commit the generated `ui/package-lock.json` so `npm ci` is deterministic:
+
+```json
+{
+  "name": "mikirhino-ui",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0 <23.0.0"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.1",
+    "jsdom": "26.1.0",
+    "typescript": "5.9.3",
+    "vite": "6.4.6",
+    "vite-plugin-singlefile": "2.3.4",
+    "vitest": "3.2.7"
+  }
+}
+```
+
 ```text
 ui/
-  package.json                              # scripts: dev, build, test, typecheck
+  package.json                              # pinned scripts & Node 22 devDependencies above
+  package-lock.json                         # committed lockfile for deterministic npm ci
   tsconfig.json
   vite.config.ts                            # uses vite-plugin-singlefile -> dist/index.html
   vitest.config.ts

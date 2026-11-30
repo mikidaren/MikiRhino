@@ -44,3 +44,7 @@ settings.json
 Thumbs.db
 *.swp
 *.tmp
+
+# Local drop zone for external AI review bundles (never commit contents)
+inbox/*
+!inbox/.gitkeep

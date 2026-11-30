@@ -1,4 +1,4 @@
-# Spec S1-05: `ICadHost` Contracts, In-Process Rhino 9 Tool Host & Preview Conduit
+# Spec S1-05: `ICadHost` Contracts, In-Process Rhino 8 & 9 Tool Host & Preview Conduit
 
 **Status**: Ready after `S1-01`, `S1-02`, `S1-03`, `S1-04` merge (Wave 3)  
 **Dependencies**: `S1-01`, `S1-02`, `S1-03`, `S1-04`  
@@ -8,7 +8,7 @@
 
 ## 1. Objective
 
-Deliver the Milestone 0 Rhino 9 Windows plugin shell (`MikiRhino.Plugin`) powered by **in-process `RhinoCommon`** instead of fragile `RhinoAIHost` reflection or `_MCPStart`, featuring atomic single-turn `UndoRecord` transactions, a `DisplayConduit` geometry preview/highlight controller, and the Eto Dockable Panel hosting the embedded `ui/dist/index.html` bundle.
+Deliver the Milestone 0 **Rhino 8 & Rhino 9** dual-target Windows plugin shell (`MikiRhino.Plugin`) powered by **in-process `RhinoCommon`** instead of fragile `RhinoAIHost` reflection or `_MCPStart`, featuring atomic single-turn `UndoRecord` transactions, a `DisplayConduit` geometry preview/highlight controller, and the Eto Dockable Panel hosting the embedded `ui/dist/index.html` bundle.
 
 ---
 
@@ -24,7 +24,7 @@ Deliver the Milestone 0 Rhino 9 Windows plugin shell (`MikiRhino.Plugin`) powere
 
 ```text
 rhino-package/
-  manifest.yml                              # Yak package metadata: miki-rhino, version 0.2.0, Rhino 9 Win
+  manifest.yml                              # Yak package metadata: miki-rhino, version 0.2.0, Rhino 8 & 9 Win
 src/
   MikiRhino.Host.Abstractions/              # expanded (still ZERO RhinoCommon dependency)
     ITransactionScope.cs                    # Begin(description), Complete(), Dispose() rollback
@@ -33,7 +33,7 @@ src/
     Bridge/
       UiBridgeEnvelope.cs                   # JSON serialization matching ui/src/bridge/protocol.ts
   MikiRhino.Plugin/
-    MikiRhino.Plugin.csproj                 # net8.0-windows, EnableWindowsTargeting=true, TargetExt=.rhp, RhinoCommon 9.0.26132.12305-wip (ExcludeAssets=runtime)
+    MikiRhino.Plugin.csproj                 # net8.0-windows, EnableWindowsTargeting=true, TargetExt=.rhp, RhinoTarget=rh8|rh9 (RhinoCommon 8.11.24254.15001 default / 9.0.26132.12305-wip for rh9, ExcludeAssets=runtime)
     MikiRhinoPlugin.cs                      # PlugIn subclass + fresh GUIDs + panel registration
     Commands/
       MikiRhinoCommand.cs                   # "MikiRhino" command toggles dockable panel
@@ -63,7 +63,12 @@ tests/
 3. **Document Serial Guard**: Every `RhinoCadHost` operation and `RhinoPythonRunner` execution MUST verify `RhinoDoc.ActiveDoc?.RuntimeSerialNumber == expectedDocumentSerial` before reading or mutating geometry.
 4. **Atomic Undo**: Every modifying tool invocation inside a modeling turn runs within an `ITransactionScope` mapped to `RhinoDoc.BeginUndoRecord`. Exceptions automatically end/abort cleanly without leaving dangling undo records.
 5. **Explicit `__rhino_doc__` Binding**: `RhinoPythonRunner` injects `__rhino_doc__` into the execution scope and scans/warns or overrides `scriptcontext.doc` so scripts never mutate a background document.
-6. **Cross-OS Buildability**: `MikiRhino.Plugin.csproj` MUST set `<EnableWindowsTargeting>true</EnableWindowsTargeting>` so `dotnet build MikiRhino.sln -c Release` succeeds on Linux CI as well as Windows CI.
+6. **Cross-OS & Rhino 8/9 Dual-Target Buildability**:
+   - `MikiRhino.Plugin.csproj` MUST set `<EnableWindowsTargeting>true</EnableWindowsTargeting>` so `dotnet build MikiRhino.sln -c Release` succeeds on Linux CI as well as Windows CI.
+   - Define `<RhinoTarget Condition="'$(RhinoTarget)' == ''">rh8</RhinoTarget>` with conditional `RhinoCommon` package references (`ExcludeAssets="runtime"`):
+     - `rh8` (default): `RhinoCommon` `8.11.24254.15001` (`net8.0-windows`, loads natively in both Rhino 8 SR11+ and Rhino 9)
+     - `rh9`: `RhinoCommon` `9.0.26132.12305-wip` (`net8.0-windows`, Rhino 9 WIP native verification)
+   - Avoid Rhino 9-only `RhinoCommon` APIs outside `#if RHINO9` guards so both `rh8` and `rh9` compile cleanly with zero warnings.
 
 ---
 
@@ -83,5 +88,6 @@ cd ui && npm ci && npm run build && cd ..
 dotnet restore MikiRhino.sln
 dotnet build MikiRhino.sln -c Release --no-restore
 dotnet test MikiRhino.sln -c Release --no-build --verbosity normal
+dotnet build MikiRhino.sln -c Release -p:RhinoTarget=rh9
 ```
-All builds (including `MikiRhino.Plugin.csproj`) and tests pass cleanly with zero warnings.
+All builds (`rh8` default and `rh9`) and tests pass cleanly with zero warnings.

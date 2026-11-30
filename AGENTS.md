@@ -21,7 +21,7 @@ This repository is engineered through strict spec-driven development. Every AI c
 | `src/MikiRhino.Host.Abstractions` | `net8.0` | `ICadHost`, `ITransactionScope`, `IPreviewConduit`, `IToolRegistry`, `DocumentSnapshot` (**ZERO `RhinoCommon` dependency**) |
 | `src/MikiRhino.Agent` | `net8.0` | `ModelingSession`, `ProjectWorkflow`, `ModelingContextProjection`, `ModelingRunMeter`, `ChatUsage`, `SafetyGate` |
 | `src/MikiRhino.Skills` | `net8.0` | Open Miki Skills (`SKILL.md`) parser, validator, catalog, slash-command & tool projection |
-| `src/MikiRhino.Plugin` | `net8.0-windows` (`EnableWindowsTargeting=true`) | Composition root, Rhino 9 Win (`RhinoCommon` `9.0.26132.12305-wip`, `ExcludeAssets="runtime"`), In-Process Tool Host, Eto Panel & WebView |
+| `src/MikiRhino.Plugin` | `net8.0-windows` (`EnableWindowsTargeting=true`) | Composition root, dual-target via `RhinoTarget` (`rh8` default referencing `RhinoCommon 8.11.24254.15001`, which loads natively in both Rhino 8.11+ and Rhino 9; `rh9` referencing `RhinoCommon 9.0.26132.12305-wip`, both with `ExcludeAssets="runtime"`), In-Process Tool Host, Eto Panel & WebView |
 | `ui/` | Node 22 / Vite + TS | Modular embedded panel UI compiled into single-file `dist/index.html`, full i18n (`en` default + `zh-CN`) |
 | `skills/builtin/` | Markdown + Metadata | Built-in architectural skills (`sync`, `drawing`, `audit`) |
 | `tests/` | `net8.0` + Vitest | Unit & contract tests mirroring each project |

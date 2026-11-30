@@ -19,17 +19,17 @@
 - [ ] **S1-02**: `MikiRhino.Agent` (`ModelingSession`, `ProjectWorkflow`, `ModelingContextProjection`, `ModelingRunMeter`, `SafetyGate`).
 - [ ] **S1-03**: `MikiRhino.Skills` open `SKILL.md` engine + initial built-in skills (`/sync`, `/drawing`, `/audit`).
 - [ ] **S1-04**: Modular Vite + TypeScript single-file embedded panel UI with full `en` / `zh-CN` i18n, slash-command palette, diff inspector, and token meter.
-- [ ] **S1-05**: `MikiRhino.Host.Abstractions` & `MikiRhino.Plugin` (Rhino 9 Windows In-Process Tool Host, atomic `UndoRecord`, `DisplayConduit` preview scaffold).
+- [ ] **S1-05**: `MikiRhino.Host.Abstractions` & `MikiRhino.Plugin` (Rhino 8 & Rhino 9 dual-target In-Process Tool Host via `RhinoTarget=rh8|rh9`, atomic `UndoRecord`, `DisplayConduit` preview scaffold).
 
-**Exit Gate**: Full solution builds and passes all unit/UI tests in CI; `.rhp` loads cleanly in local Rhino 9 Windows without `RhinoAI` or `_MCPStart`.
+**Exit Gate**: Full solution builds (`rh8` default and `-p:RhinoTarget=rh9`) and passes all unit/UI tests in CI; `.rhp` loads cleanly in both local Rhino 8 and Rhino 9 on Windows without `RhinoAI` or `_MCPStart`.
 
-### Milestone 1 — Rhino 9 Production Reliability & Rhino 8 Dual-Target
-- [ ] Live Rhino 9 Windows integration testing (selection, layer audits, exact NURBS/Brep creation, viewport capture, `DisplayConduit` diff highlighting).
-- [ ] Single-turn atomic `Ctrl+Z` verification across multi-tool edits.
-- [ ] Multi-targeting `net8.0-windows` for both **Rhino 9** and **Rhino 8** (`RhinoCommon` 8.x) + `.yak` packaging script.
+### Milestone 1 — Rhino 8 & 9 Production Reliability
+- [ ] Live Windows integration testing in both **Rhino 8** and **Rhino 9** (selection, layer audits, exact NURBS/Brep creation, viewport capture, `DisplayConduit` diff highlighting).
+- [ ] Single-turn atomic `Ctrl+Z` verification across multi-tool edits in Rhino 8 and Rhino 9.
+- [ ] Dual `.yak` packaging script & automated release verification for Rhino 8 and Rhino 9.
 - [ ] macOS `ISecretStore` (Keychain) and Eto WebView verification prep.
 
-**Exit Gate**: Same codebase builds validated `.yak` packages for Rhino 9 and Rhino 8 Windows with zero regressions.
+**Exit Gate**: Same codebase produces validated `.yak` packages verified live on both Rhino 8 and Rhino 9 Windows with zero regressions.
 
 ### Milestone 2 — Reer AI Functional Parity (Daily AEC Workflows)
 - [ ] **`/sync`**: Batch layer normalization, duplicate block consolidation, naming rules, GFA & window-to-wall ratio (WWR) calculations with viewport violation highlighting.

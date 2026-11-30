@@ -2,7 +2,7 @@
 
 **The Open, Deterministic AI Design Workspace for Rhino & Grasshopper**
 
-MikiRhino is an open-core (MIT) AI-aided design workspace for Rhino 9 on Windows (architected for multi-target Rhino 8 and macOS support). Unlike closed SaaS CAD copilots, MikiRhino puts architects and computational designers back in full control: **Bring Your Own Key (BYOK) & local-first privacy**, **exact NURBS/Brep geometry**, **atomic undo & viewport diff previews**, **OpenBIM / IFC4 verification**, and an **open Miki Skills ecosystem**.
+MikiRhino is an open-core (MIT) AI-aided design workspace for **Rhino 8 (SR11+ / .NET 8) and Rhino 9** on Windows (architected for macOS cross-platform support). A single `net8.0-windows` build targeting `RhinoCommon 8.x` runs natively in both Rhino 8 and Rhino 9, alongside optional `-p:RhinoTarget=rh9` verification builds. Unlike closed SaaS CAD copilots, MikiRhino puts architects and computational designers back in full control: **Bring Your Own Key (BYOK) & local-first privacy**, **exact NURBS/Brep geometry**, **atomic undo & viewport diff previews**, **OpenBIM / IFC4 verification**, and an **open Miki Skills ecosystem**.
 
 ---
 
@@ -32,7 +32,7 @@ MikiRhino/
 │   ├── MikiRhino.Host.Abstractions/# Zero-RhinoCommon ICadHost, ITransactionScope, IPreviewConduit
 │   ├── MikiRhino.Agent/            # ModelingSession, ProjectWorkflow, ContextProjection, RunMeter, SafetyGate
 │   ├── MikiRhino.Skills/           # Open Miki Skills parser, validator, catalog & slash router
-│   └── MikiRhino.Plugin/           # Rhino 9 Win (.rhp) In-Process Tool Host, Eto Dockable Panel & WebView
+│   └── MikiRhino.Plugin/           # Rhino 8 & 9 Win (.rhp) In-Process Tool Host, Eto Dockable Panel & WebView
 ├── ui/                             # Vite + TypeScript single-file embedded frontend (en + zh-CN)
 ├── skills/builtin/                 # Built-in architectural Miki Skills (/sync, /drawing, /audit)
 ├── tests/                          # xUnit test suites + Vitest UI tests
@@ -66,7 +66,7 @@ MikiRhino consolidates and re-architects work from:
 
 ## 中文简介
 
-**MikiRhino** 是面向 Rhino 9（Windows 优先，架构原生预留 Rhino 8 与 macOS 多目标支持）的**开源（MIT）、确定性 AI 辅助设计与建筑工作区**。
+**MikiRhino** 是面向 **Rhino 8（SR11+ / .NET 8）与 Rhino 9**（Windows 优先，架构原生预留 macOS 跨平台支持）的**开源（MIT）、确定性 AI 辅助设计与建筑工作区**。默认基于 `RhinoCommon 8.x` 构建的单一 `net8.0-windows` 插件包即可同时原生运行于 Rhino 8 与 Rhino 9，并支持通过 `-p:RhinoTarget=rh9` 进行 Rhino 9 原生目标验证。
 
 核心定位是成为 **CAD 领域的 Cursor / Claude Code**：
 - **自带密钥与模型主权（BYOK）**：原生支持 OpenAI、Anthropic（含 Prompt Caching）、Google Gemini 及本地 Magpie 网关，内置实时 Token 与延迟仪表盘；

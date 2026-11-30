@@ -4,7 +4,7 @@
 
 MikiRhino is engineered to match and surpass commercial agentic CAD workspaces (such as Reer AI) while remaining open-core (MIT), BYOK, deterministic, and cross-platform ready:
 
-1. **Zero Fragile Reflection**: Eliminate dependence on Rhino 9's internal `RhinoAIHost` or external `_MCPStart` TCP listeners. Core CAD tools run **in-process** via `ICadHost` and `RhinoCommon`.
+1. **Zero Fragile Reflection & Rhino 8/9 Dual-Target**: Eliminate dependence on Rhino 9's internal `RhinoAIHost` or external `_MCPStart` TCP listeners. Core CAD tools run **in-process** via `ICadHost` and `RhinoCommon`. By targeting `net8.0-windows` with `RhinoTarget=rh8|rh9` (`RhinoCommon 8.11.24254.15001` as the default `rh8` target, verified against both Rhino 8.30 and Rhino 9.0 `.runtimeconfig.json` profiles), a single plugin binary runs natively in both Rhino 8 SR11+ and Rhino 9, with `-p:RhinoTarget=rh9` available for Rhino 9 API verification.
 2. **Testability in Cloud / Linux CI**: Keep 80%+ of domain logic (`Core`, `Providers`, `Agent`, `Skills`, `Host.Abstractions`) in pure `net8.0` with **zero `RhinoCommon` dependency**, so ChatGPT Cloud agents and GitHub Actions can compile and run deep test suites on Linux.
 3. **Visual Safety & Reversibility**: Wrap every modifying turn in an atomic `UndoRecord` and support pre-apply `DisplayConduit` geometry previews (green = add, amber = modify, red = delete).
 4. **Open Skill Ecosystem**: Treat parametric definitions, Python scripts, and firm drawing standards as portable **Miki Skills (`SKILL.md`)** rather than proprietary server-side "Jigs".
@@ -62,7 +62,7 @@ flowchart TB
 ## 3. Dependency Rules
 
 ```text
-MikiRhino.Plugin (net8.0-windows, RhinoCommon 9.x)
+MikiRhino.Plugin (net8.0-windows, RhinoTarget=rh8|rh9)
   ├── MikiRhino.Agent
   │     ├── MikiRhino.Core
   │     ├── MikiRhino.Providers ──► MikiRhino.Core
@@ -78,7 +78,7 @@ No assembly below `MikiRhino.Plugin` may reference `RhinoCommon`, `Eto`, or `Win
 ## 4. Key Subsystems
 
 ### 4.1 L1 — In-Process Host, Atomic Transactions & Preview Conduit
-- **`ICadHost`**: Exposes document identity (`DocumentSerial`), scene queries, object selection/zoom, viewport capture, geometry inspection, and explicitly bound Python execution (`__rhino_doc__`).
+- **`ICadHost`**: Exposes document identity (`DocumentSerial`), scene queries, object selection/zoom, viewport capture, geometry inspection, and explicitly bound Python execution (`__rhino_doc__`). Dual-targeted via `RhinoTarget=rh8|rh9`: `rh8` (`RhinoCommon 8.11.24254.15001` on `net8.0-windows`) runs natively across both Rhino 8 SR11+ and Rhino 9 (confirmed against Rhino 8.30 and Rhino 9.0 `.runtimeconfig.json` host roll-forward configs), while `rh9` compiles against `RhinoCommon 9.0.26132.12305-wip`. macOS support remains cleanly decoupled behind `ICadHost`.
 - **`ITransactionScope`**: Maps to `RhinoDoc.BeginUndoRecord` / `EndUndoRecord`. Guarantees one turn = one `Ctrl+Z` undo entry, with rollback/cleanup on exception.
 - **`IPreviewConduit`**: Renders transient `DisplayConduit` geometry overlays in Rhino viewports before committing destructive or structural changes, and highlights diff targets when clicked in the UI.
 
