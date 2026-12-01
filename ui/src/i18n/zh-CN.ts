@@ -1,6 +1,11 @@
 import type { TranslationDictionary } from './types';
 
 export const zhCN = {
+  'theme.label': '主题',
+  'theme.system': '跟随系统',
+  'theme.light': '浅色冰玻璃',
+  'theme.dark': '深色液态玻璃',
+  'theme.switch': '当前主题：{current}。切换为{next}。',
   'settings.preset': '快速预设',
   'settings.custom': '自定义',
   'settings.test': '测试连接',

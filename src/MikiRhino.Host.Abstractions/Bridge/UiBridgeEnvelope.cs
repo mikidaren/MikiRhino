@@ -21,12 +21,13 @@ public sealed record SendPromptRequest(string Text, bool ArchitecturalMode, stri
 public sealed record StopRunRequest : UiToHostRequest;
 public sealed record NewChatRequest : UiToHostRequest;
 public sealed record SetExecutionModeRequest(bool Yolo) : UiToHostRequest;
+public sealed record SetThemePreferenceRequest(string Theme) : UiToHostRequest;
 public sealed record ResolveApprovalRequest(string ApprovalId, bool Approved, string? Mode = null) : UiToHostRequest;
 public sealed record FocusObjectRequest(string ObjectId) : UiToHostRequest;
 public sealed record FocusSelectionRequest(string DocumentId) : UiToHostRequest;
 public sealed record ClearSelectionRequest(string DocumentId) : UiToHostRequest;
 public sealed record PreviewDiffRequest(bool Enabled) : UiToHostRequest;
-public sealed record SaveSettingsRequest(string ProviderKind, string BaseUrl, string ModelId, string Locale, string? ApiKey = null) : UiToHostRequest
+public sealed record SaveSettingsRequest(string ProviderKind, string BaseUrl, string ModelId, string Locale, string? ApiKey = null, string? Theme = null) : UiToHostRequest
 {
     public override string ToString() => nameof(SaveSettingsRequest) + " { ApiKey = [REDACTED] }";
 }
@@ -54,7 +55,8 @@ public sealed record HydratedEvent(string Locale, SettingsSummary SettingsSummar
     IReadOnlyList<BridgeSkillMetadata> Skills, bool Yolo, string DocumentName, string Units, bool CanUndoLastTurn = false, string DocumentId = "",
     IReadOnlyList<BridgeSessionSummary>? SessionSummary = null, SelectionSummary? Selection = null,
     IReadOnlyList<DesignConstraint>? Constraints = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool ConstraintsUnavailable = false) : HostToUiEvent;
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool ConstraintsUnavailable = false,
+    string? Theme = null) : HostToUiEvent;
 public sealed record SelectionChangedEvent(SelectionSummary Selection) : HostToUiEvent;
 public sealed record StreamDeltaEvent(string MessageId, string TextDelta) : HostToUiEvent;
 public sealed record MessageCommittedEvent(BridgeChatMessage Message) : HostToUiEvent;
@@ -89,6 +91,7 @@ public static partial class UiBridgeCodec
         ["ghBakeOutputs"] = typeof(GhBakeOutputsRequest), ["ghSaveAsSkill"] = typeof(GhSaveAsSkillRequest),
         ["captureForMarkup"] = typeof(CaptureForMarkupRequest), ["applyParameters"] = typeof(ApplyParametersRequest),
         ["ready"] = typeof(ReadyRequest), ["sendPrompt"] = typeof(SendPromptRequest), ["stopRun"] = typeof(StopRunRequest),
+        ["setThemePreference"] = typeof(SetThemePreferenceRequest),
         ["newChat"] = typeof(NewChatRequest), ["undoLastTurn"] = typeof(UndoLastTurnRequest), ["reloadSkills"] = typeof(ReloadSkillsRequest), ["setExecutionMode"] = typeof(SetExecutionModeRequest),
         ["resolveApproval"] = typeof(ResolveApprovalRequest), ["focusObject"] = typeof(FocusObjectRequest),
         ["focusSelection"] = typeof(FocusSelectionRequest), ["clearSelection"] = typeof(ClearSelectionRequest),
@@ -182,13 +185,14 @@ public static partial class UiBridgeCodec
         "applyParameters" => Object(p, Required("cardId", Id), Required("targetKind", x => Choice(x, "Grasshopper", "PythonSkill")),
             Required("targetId", Id), Required("values", ParameterValues), Required("commit", Boolean)),
         "setExecutionMode" => Object(p, Required("yolo", Boolean)),
+        "setThemePreference" => Object(p, Required("theme", Theme)),
         "resolveApproval" => Object(p, Required("approvalId", Id), Required("approved", Boolean), Optional("mode", x => Choice(x, "preview", "apply"))),
         "focusObject" => Object(p, Required("objectId", GuidText)),
         "previewDiff" => Object(p, Required("enabled", Boolean)),
-        "saveSettings" => Object(p, Required("providerKind", NonEmptyText), Required("baseUrl", NonEmptyText), Required("modelId", Text), Required("locale", Locale), Optional("apiKey", Text)),
+        "saveSettings" => Object(p, Required("providerKind", NonEmptyText), Required("baseUrl", NonEmptyText), Required("modelId", Text), Required("locale", Locale), Optional("apiKey", Text), Optional("theme", Theme)),
         "hydrated" => Object(p, Required("locale", Locale), Required("settingsSummary", Settings), Required("models", x => Array(x, Model)),
             Required("skills", x => Array(x, Skill)), Required("yolo", Boolean), Required("documentName", Text), Required("units", Text),
-            Required("canUndoLastTurn", Boolean), Required("documentId", Text), Optional("sessionSummary", x => Array(x, SessionSummary) && x.GetArrayLength() <= 40), Optional("selection", Selection), Optional("constraints", ConstraintList), Optional("constraintsUnavailable", Boolean)),
+            Required("canUndoLastTurn", Boolean), Required("documentId", Text), Optional("sessionSummary", x => Array(x, SessionSummary) && x.GetArrayLength() <= 40), Optional("selection", Selection), Optional("constraints", ConstraintList), Optional("constraintsUnavailable", Boolean), Optional("theme", Theme)),
         "selectionChanged" => Object(p, Required("selection", Selection)),
         "streamDelta" => Object(p, Required("messageId", Id), Required("textDelta", Text)),
         "messageCommitted" => Object(p, Required("message", Message)),
@@ -203,6 +207,7 @@ public static partial class UiBridgeCodec
         _ => false
     };
 
+    private static bool Theme(JsonElement value) => Choice(value, "system", "light", "dark");
     private static bool BoundedText(JsonElement value, int maximum) => Text(value) && value.GetString()!.Length <= maximum;
     private static bool IntegerBetween(JsonElement value, int minimum, int maximum) => value.ValueKind == JsonValueKind.Number &&
         value.TryGetInt32(out var number) && number >= minimum && number <= maximum;

@@ -18,7 +18,7 @@ function field(name: string, maxLength: number, multiline = false) {
 }
 
 export function createGhWorkbenchView(send: SendRequest, dispatch: (action: StoreAction) => void, focusPrompt: () => void) {
-  const element = document.createElement('section'); element.className = 'gh-workbench';
+  const element = document.createElement('section'); element.className = 'gh-workbench gh-workbench-card';
   element.id = 'panel-workbench'; element.setAttribute('role', 'tabpanel'); element.setAttribute('aria-labelledby', 'tab-workbench');
   const summary = document.createElement('div'); summary.className = 'gh-summary';
   const title = document.createElement('h2'); const refresh = button('gh-refresh'); const stop = button('gh-stop', 'danger-button');
