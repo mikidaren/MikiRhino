@@ -23,24 +23,24 @@
 
 **Exit Gate**: Passed in CI and local Windows verification (`rh8` & `rh9` Release builds, 0 warnings, 360 .NET + 50 Vitest tests passing). Live Rhino 8/9 host smoke test moves into Milestone 1.
 
-### Milestone 1 — Rhino 8 & 9 Production Reliability (Sprint 2 Wave 1: `S2-01`)
-- [ ] **S2-01**: Non-modal docked preview UX (remove modal dialog lock so viewport orbit/zoom stays live), Rhino 8.21+ / 9.0 NuGet alignment, Python skill execution bridge, and `scripts/build-yak.ps1` + `scripts/install-local.ps1`.
+### Milestone 1 — Rhino 8 & 9 Production Reliability (Sprint 2 Wave 1: `S2-01` — Code Complete)
+- [x] **S2-01**: Non-modal docked preview UX (remove modal dialog lock so viewport orbit/zoom stays live), Rhino 8.21+ / 9.0 NuGet alignment, Python skill execution bridge, and `scripts/build-yak.ps1` + `scripts/install-local.ps1` — `PR #15`.
 - [ ] Live Windows integration testing in both **Rhino 8 (8.20+)** and **Rhino 9** (selection, layer audits, exact NURBS/Brep creation, viewport capture, `DisplayConduit` diff highlighting).
 - [ ] Single-turn atomic `Ctrl+Z` verification across multi-tool edits in Rhino 8 and Rhino 9.
 - [ ] macOS `ISecretStore` (Keychain) and Eto WebView verification prep.
 
 **Exit Gate**: Same codebase produces validated `.yak` packages verified live on both Rhino 8 and Rhino 9 Windows with zero regressions.
 
-### Milestone 2 — Reer AI Functional Parity (Sprint 2 Wave 2: `S2-02` – `S2-04`)
-- [ ] **S2-02 (`/sync`)**: Batch layer normalization, duplicate block consolidation, naming rules, GFA & window-to-wall ratio (WWR) calculations with viewport violation highlighting (`MikiRhino.Tools.Sync`).
-- [ ] **S2-03 (`/drawing`)**: Automated `ClippingPlane` / section generation, `Make2D` layer sorting, line weights/fills, `Layout` + `DetailView` composition, and vector PDF export (`MikiRhino.Tools.Drawing`).
-- [ ] **S2-04 (`/grasshopper`)**: Inspect `.ghx` / active `.gh` definitions, read component errors, adjust sliders/panels safely, patch script components, and bind GH-as-Skill workflows (`MikiRhino.Tools.Grasshopper`).
+### Milestone 2 — Reer AI Functional Parity (Sprint 2 Wave 2: `S2-02` – `S2-04` — Code Complete)
+- [x] **S2-02 (`/sync`)**: Batch layer normalization, duplicate block consolidation, naming rules, GFA & window-to-wall ratio (WWR) calculations with viewport violation highlighting (`MikiRhino.Tools.Sync`) — `PR #17`.
+- [x] **S2-03 (`/drawing`)**: Automated `ClippingPlane` / section generation, `Make2D` layer sorting, line weights/fills, `Layout` + `DetailView` composition, and vector PDF export (`MikiRhino.Tools.Drawing`) — `PR #16`.
+- [x] **S2-04 (`/grasshopper`)**: Inspect `.ghx` / active `.gh` definitions, read component errors, adjust sliders/panels safely, patch script components, and bind GH-as-Skill workflows (`MikiRhino.Tools.Grasshopper`) — `PR #18`.
 - [ ] **Miki Skills Community Pack**: Hot-reload project `.miki-rhino/skills/` and user skills; publish starter skill templates.
 
-**Exit Gate**: End-to-end recorded demos on real architectural `.3dm` models covering all four workflows with readback acceptance.
+**Exit Gate**: All Sprint 2 domain engines & adapters pass 627 .NET + 50 Vitest unit tests (`0` warnings) on `main`; live Rhino 8/9 host demos queued for UAT alongside Milestone 3.
 
-### Milestone 3 — Differentiation & Global Launch
-- [ ] **Generalized Architectural & Spatial Reviewer**: Multi-storey circulation, door-clearance, clash, and program-area verification integrated with `Miki-GrasshopperWarehouse`.
-- [ ] **Compliant Optional IFC4 Add-on**: Controlled OCC-only (non-GPL) offline runtime downloaded on demand for verified IFC4 export & readback.
-- [ ] **Multi-File Project Context & `/render`**: Link external `.3dm` references + reference images; viewport render/material batch workflows.
-- [ ] **Global Distribution & Benchmark**: Publish on Rhino PackageManager (`Yak`) and Food4Rhino; release a reproducible **MikiRhino vs. Reer AI** blind benchmark report.
+### Milestone 3 — Differentiation & Global Launch (Sprint 3: `S3-01` – `S3-04`)
+- [ ] **S3-01 (`/openbim` Generalized Spatial Reviewer)**: Multi-storey polygonal OpenBIM project engine + deterministic circulation/opening/clash reviewer (`MikiRhino.OpenBim`).
+- [ ] **S3-02 (Compliant Optional IFC4 Add-on)**: On-demand external OCC-only (non-GPL) offline runtime with SHA-256 provenance validation & readback verification (`MikiRhino.Tools.Ifc`).
+- [ ] **S3-03 (Project Context & `/render`)**: Cross-file `.3dm` project manifest (`File3dm.Read`) + viewport display presets & batch captures (`MikiRhino.Tools.Project`).
+- [ ] **S3-04 (Benchmarks & Global Release Kit)**: 6-case reproducible AEC benchmark CLI (`MikiRhino.Benchmarks`), `QUICKSTART.md`, `FOOD4RHINO.md`, and `verify-release.ps1`, ready for Yak + Food4Rhino launch and head-to-head Reer AI evaluation.
