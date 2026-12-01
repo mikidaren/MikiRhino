@@ -11,6 +11,7 @@ using MikiRhino.Host.Abstractions;
 using MikiRhino.Host.Abstractions.Bridge;
 using MikiRhino.Providers;
 using MikiRhino.Providers.Contracts;
+using MikiRhino.Skills.Catalog;
 
 namespace MikiRhino.Agent.Session;
 
@@ -33,15 +34,16 @@ public sealed class ModelingSession
     private int _running;
 
     public ModelingSession(IModelProvider provider, ISecretStore secrets, IToolRegistry tools, ISafetyGate safety,
-        ProjectWorkflow? workflow = null, ModelingContextProjection? projection = null)
+        ProjectWorkflow? workflow = null, ModelingContextProjection? projection = null, SkillCatalog? skillCatalog = null)
         : this(kind => provider.Kind == kind ? provider : throw AgentI18n.Error("session.providerMismatch"),
-            secrets, tools, safety, workflow, projection)
+            secrets, tools, safety, workflow, projection, skillCatalog)
     {
         ArgumentNullException.ThrowIfNull(provider);
     }
 
     public ModelingSession(Func<ProviderKind, IModelProvider> resolveProvider, ISecretStore secrets,
-        IToolRegistry tools, ISafetyGate safety, ProjectWorkflow? workflow = null, ModelingContextProjection? projection = null)
+        IToolRegistry tools, ISafetyGate safety, ProjectWorkflow? workflow = null, ModelingContextProjection? projection = null,
+        SkillCatalog? skillCatalog = null)
     {
         ArgumentNullException.ThrowIfNull(resolveProvider);
         ArgumentNullException.ThrowIfNull(secrets);
@@ -53,9 +55,11 @@ public sealed class ModelingSession
         _safety = safety;
         Workflow = workflow ?? new();
         _projection = projection ?? new();
+        SkillActivation = skillCatalog is null ? null : new SkillActivationRegistry(skillCatalog);
     }
 
     public ProjectWorkflow Workflow { get; private set; }
+    public SkillActivationRegistry? SkillActivation { get; }
     public bool ToolCompletionUnknown { get; private set; }
     public bool IsRunning => Volatile.Read(ref _running) != 0;
     public IReadOnlyList<ChatMessage> History
@@ -73,6 +77,7 @@ public sealed class ModelingSession
             _documentSerial = null;
             Workflow = new();
             ToolCompletionUnknown = false;
+            SkillActivation?.Reset();
         }
         finally { Volatile.Write(ref _running, 0); }
     }
@@ -131,8 +136,10 @@ public sealed class ModelingSession
         }
         var provider = _resolveProvider(config.Kind);
         if (provider is null || provider.Kind != config.Kind) throw AgentI18n.Error("session.providerMismatch", run.Options.Locale);
-        var descriptors = _tools.ListTools();
-        var definitions = BuildDefinitions(descriptors, run.Options.Locale);
+        var availableDescriptors = _tools.ListTools();
+        var progressive = run.Options.ProgressiveSkillDiscovery && SkillActivation is not null;
+        if (availableDescriptors.Any(tool => progressive && SkillActivationRegistry.IsMetaTool(tool.Name)))
+            throw AgentI18n.Error("session.invalidTools", run.Options.Locale);
         Workflow.BeginRun(run.Document.Units);
         Workflow.SetGoal(prompt);
         _documentSerial = run.Document.DocumentSerial;
@@ -148,11 +155,14 @@ public sealed class ModelingSession
         run.Events.StatusChanged?.Invoke("running");
         var system = AgentI18n.Text("session.basePrompt", run.Options.Locale) + "\n" +
             (run.Options.ParametricMode ? AgentI18n.Text("session.parametricPrompt", run.Options.Locale) + "\n" : "") +
+            (progressive ? AgentI18n.Text("session.progressiveSkillsPrompt", run.Options.Locale) + "\n" : "") +
             (run.Options.ArchitecturalMode ? AgentI18n.Text("session.architecturalPrompt", run.Options.Locale) + "\n" : "") +
             _projection.ProjectScene(run.Document, locale: run.Options.Locale);
         for (var call = 0; call < run.Options.MaxModelCalls; call++)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            var descriptors = SkillActivation?.Filter(availableDescriptors, progressive, run.Options.Locale) ?? availableDescriptors;
+            var definitions = BuildDefinitions(descriptors, run.Options.Locale);
             var request = new ChatCompletionRequest(_projection.CompactHistory(History, run.Options.Locale), system, definitions,
                 run.Options.EnablePromptCaching, run.Options.MaxOutputTokens);
             var response = await ReadResponseAsync(provider, config, request, run, cancellationToken).ConfigureAwait(false);
@@ -300,6 +310,9 @@ public sealed class ModelingSession
         using var json = JsonDocument.Parse(tool.ArgumentsJson);
         var arguments = json.RootElement;
         var descriptor = descriptors.FirstOrDefault(item => item.Name == tool.Name)?.ForArguments(arguments);
+        if (SkillActivation is not null && !SkillActivation.CanInvoke(tool.Name, run.Options.ProgressiveSkillDiscovery))
+            return CompleteTool(tool, new(false, AgentI18n.Text("session.skillUnavailable", run.Options.Locale)), null, run);
+        var skillMetaTool = SkillActivation is not null && run.Options.ProgressiveSkillDiscovery && SkillActivationRegistry.IsMetaTool(tool.Name);
         var internalTool = tool.Name is "set_design_basis" or "update_project_plan" or "resolve_failure";
         var requiresApproval = !internalTool && descriptor is not null &&
             (descriptor.Destructive || ProjectWorkflow.IsModifyingTool(tool.Name, descriptor.ReadOnly));
@@ -335,7 +348,9 @@ public sealed class ModelingSession
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (internalTool)
+            if (skillMetaTool)
+                result = SkillActivation!.Invoke(tool.Name, arguments, run.Options.Locale);
+            else if (internalTool)
             {
                 var outcome = await ExecuteWorkflowToolAsync(tool, arguments, run, cancellationToken).ConfigureAwait(false);
                 result = outcome.Result;

@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using Eto.Drawing;
 using Eto.Forms;
 using MikiRhino.Agent.Safety;
+using MikiRhino.Core.Configuration;
 using MikiRhino.McpServer;
 using MikiRhino.McpServer.Localization;
 using MikiRhino.Plugin.Host;

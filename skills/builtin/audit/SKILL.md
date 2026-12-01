@@ -10,6 +10,9 @@ executionMode: prompt
 readOnly: true
 rhinoVersions: ["8", "9"]
 tags: ["audit", "nurbs", "brep", "tolerance"]
+category: core
+tools: ["sync_audit_scene", "sync_compute_gfa", "sync_compute_wwr"]
+always_on: true
 entryScript: null
 parameters:
   type: object

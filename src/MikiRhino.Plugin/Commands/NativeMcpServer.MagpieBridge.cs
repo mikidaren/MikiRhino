@@ -77,7 +77,11 @@ internal sealed partial class NativeMcpServer
             var builtIn = Path.Combine(Path.GetDirectoryName(typeof(NativeMcpServer).Assembly.Location)!, "skills", "builtin");
             var global = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config", "miki-rhino", "skills");
             var project = string.IsNullOrWhiteSpace(document.Path) ? null : Path.Combine(Path.GetDirectoryName(document.Path)!, ".miki-rhino", "skills");
-            var catalog = new SkillCatalog(new SkillLoader().Load([builtIn, Path.Combine(Path.GetDirectoryName(builtIn)!, "parametric")], global, project).Skills);
+            var settingsPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MikiRhino", "settings.json");
+            // Starts synchronously on Rhino's UI thread; load without capturing its context.
+            var settings = Task.Run(() => new SettingsStore(settingsPath).LoadAsync()).GetAwaiter().GetResult();
+            var catalog = new SkillCatalog(new SkillLoader().LoadInstallation(Path.GetDirectoryName(builtIn)!, global, project).Skills,
+                settings.DisabledSkillIds);
             var tools = new SkillToolRegistry(new InProcessCadTools(_host, _preview, Locale), catalog, Locale);
             _server = server = new McpServerHost(tools, new SafetyGate(ExecutionMode.InteractiveApproval, ApproveAsync), document.RuntimeSerialNumber, locale: Locale);
             _server.Start();

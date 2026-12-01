@@ -10,6 +10,9 @@ executionMode: prompt
 readOnly: false
 rhinoVersions: ["8", "9"]
 tags: ["site", "osm", "urban", "geojson", "setbacks"]
+category: architecture
+tools: ["site_fetch_osm", "site_analyze_context"]
+always_on: false
 entryScript: null
 parameters:
   type: object

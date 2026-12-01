@@ -10,6 +10,9 @@ executionMode: prompt
 readOnly: false
 rhinoVersions: ["8", "9"]
 tags: ["solar", "sky", "view", "optimization"]
+category: analysis
+tools: ["analysis_solar_hours", "analysis_view_quality", "parametric_goal_seek", "options_present", "options_preview", "options_commit", "options_discard"]
+always_on: false
 entryScript: null
 parameters:
   type: object

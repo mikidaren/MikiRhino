@@ -15,6 +15,9 @@ public sealed record SkillDefinition
     public bool ReadOnly { get; init; }
     public IReadOnlyList<string> RhinoVersions { get; init; } = [];
     public IReadOnlyList<string> Tags { get; init; } = [];
+    public string Category { get; init; } = "general";
+    public IReadOnlyList<string> Tools { get; init; } = [];
+    public bool AlwaysOn { get; init; }
     public string? EntryScript { get; init; }
     public JsonElement Parameters { get; init; } = JsonSerializer.SerializeToElement(new { type = "object", properties = new { } });
     public IReadOnlyList<SkillParameterMetadata> ParameterMetadata { get; init; } = [];

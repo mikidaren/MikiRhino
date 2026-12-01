@@ -10,6 +10,9 @@ executionMode: prompt
 readOnly: false
 rhinoVersions: ["8", "9"]
 tags: ["render", "viewport", "project"]
+category: presentation
+tools: ["project_link_files", "project_query_linked_files", "render_apply_viewport_style", "render_capture_views"]
+always_on: false
 entryScript: null
 parameters:
   type: object

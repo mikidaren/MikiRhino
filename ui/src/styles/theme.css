@@ -404,6 +404,16 @@ dialog::backdrop { background: #0008; }
 .constraint-dot[data-status="Fail"] { background: #b7473d; }
 .connection-pill:not(:empty) { padding: .25rem .5rem; border: 1px solid var(--border); border-radius: .4rem; }
 
+/* Skill switches stay separate from the command insertion button. */
+.skill-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.skill-row .skill-item { width: 100%; min-width: 0; }
+.skill-row[data-enabled="false"] .skill-item { opacity: .65; }
+.skill-switch { border-radius: 999px; min-height: 36px; padding: 6px 12px; font-size: 12px; white-space: nowrap; }
+.skill-switch[aria-checked="true"] { border-color: var(--accent); color: var(--text); box-shadow: inset 0 0 0 1px var(--accent); }
+.skill-categories { display: flex; flex-wrap: wrap; gap: 6px; margin-block: 12px; }
+.skill-categories button { border-radius: 999px; padding: 5px 10px; }
+.skill-categories button[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+
 /* A shared material keeps nested cards consistent without repainting a moving background. */
 .header-bar, .inspector, .composer, .message-user .message-body, .tool-card, .approval-card,
 .gh-workbench-card, .option-card, .inline-slider-card, .gh-control-group, .gh-diagnostic-drawer,

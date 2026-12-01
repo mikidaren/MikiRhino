@@ -10,6 +10,9 @@ executionMode: prompt
 readOnly: false
 rhinoVersions: ["8", "9"]
 tags: ["grasshopper", "parameters", "diagnostics", "scripts"]
+category: parametric
+tools: ["gh_inspect_graph", "gh_tidy_and_explain", "gh_set_parameters", "gh_patch_script_component", "gh_build_graph", "gh_patch_graph", "gh_bake_outputs", "options_present", "options_preview", "options_commit", "options_discard"]
+always_on: false
 entryScript: null
 parameters:
   type: object

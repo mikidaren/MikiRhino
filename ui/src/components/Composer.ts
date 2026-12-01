@@ -8,7 +8,7 @@ let nextComposerId = 0;
 export function filterSlashCommands(skills: readonly SkillMetadata[], text: string): SkillMetadata[] {
   if (!/^\/\S*$/.test(text)) return [];
   const prefix = text.toLowerCase();
-  return skills.filter((skill) => skill.slashCommand.toLowerCase().startsWith(prefix));
+  return skills.filter((skill) => skill.enabled !== false && skill.slashCommand.toLowerCase().startsWith(prefix));
 }
 
 export function createComposer(send: SendRequest, dispatch: (action: StoreAction) => void) {
@@ -236,13 +236,13 @@ export function createComposer(send: SendRequest, dispatch: (action: StoreAction
     element,
     focusPrompt() { input.focus(); },
     insertSkill(skill: SkillMetadata) {
-      if (busy) return;
+      if (busy || skill.enabled === false) return;
       const remainder = input.value.replace(/^\/\S*\s*/, '').trimStart();
       input.value = `${skill.slashCommand} ${remainder}`;
       dismissed = true; renderPalette(); input.focus(); input.setSelectionRange(input.value.length, input.value.length);
     },
     update(state: AppState) {
-      skills = state.skills;
+      skills = state.skills.filter(skill => skill.enabled !== false);
       locale = state.locale;
       busy = state.busy;
       parametricMode = state.parametricMode;

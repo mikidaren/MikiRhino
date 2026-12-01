@@ -7,6 +7,10 @@ public static class AgentI18n
     private static readonly IReadOnlyDictionary<string, (string En, string Zh)> Messages =
         new Dictionary<string, (string, string)>(StringComparer.Ordinal)
         {
+            ["session.skillUnavailable"] = ("This skill or tool is disabled or has not been activated.", "此技能或工具已禁用，或尚未激活。"),
+            ["session.findSkillsTool"] = ("Find enabled skill packs using English or Chinese keywords and an optional category.", "通过中英文关键词及可选分类查找已启用的技能包。"),
+            ["session.activateSkillTool"] = ("Load an enabled skill's operating guidance and tools for subsequent turns. Activation never approves geometry changes.", "加载已启用技能的操作说明与工具，供后续轮次使用。激活不代表批准几何修改。"),
+            ["session.progressiveSkillsPrompt"] = ("Skill tools load on demand. Use find_skills to search enabled skills, then activate_skill to read guidance and unlock tools for the next model call. Disabled skills are unavailable. Core inspection tools remain available; all writes still require the existing safety and readback rules.", "技能工具按需加载。先用 find_skills 搜索已启用技能，再用 activate_skill 读取说明并在下一次模型调用中启用工具。禁用技能不可用。核心检查工具始终保留，写入仍须遵守安全审批与回读规则。"),
             ["agent.unknownError"] = ("The modeling operation could not be completed.", "无法完成建模操作。"),
             ["meter.invalidCount"] = ("Counts must be non-negative.", "计数不得为负数。"),
             ["meter.callAlreadyActive"] = ("A model call is already active.", "已有模型调用正在进行。"),

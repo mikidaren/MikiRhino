@@ -33,6 +33,9 @@ export interface SkillMetadata {
   description: string;
   descriptionZh: string;
   scope: 'BuiltIn' | 'UserGlobal' | 'ProjectLocal';
+  category?: string;
+  enabled?: boolean;
+  alwaysOn?: boolean;
 }
 
 export interface PlanStep {
@@ -205,9 +208,11 @@ export type UiToHostRequest =
   | { type: 'saveSettings'; payload: { providerKind: string; baseUrl: string; modelId: string; apiKey?: string; locale: Locale; autoStartMcpBridge?: boolean; theme?: ThemePreference } }
   | { type: 'undoLastTurn'; payload: Record<string, never> }
   | { type: 'reloadSkills'; payload: Record<string, never> }
+  | { type: 'setSkillEnabled'; payload: { skillId: string; enabled: boolean } }
   | { type: 'refreshModels'; payload: Record<string, never> };
 
 export type HostToUiEvent =
+  | { type: 'skillsUpdated'; payload: { skills: SkillMetadata[] } }
   | { type: 'mcpBridgeStatusUpdated' | 'mcpBridgeStatus'; payload: McpBridgeStatus }
   | { type: 'magpieGatewayProbed'; requestId?: string; payload: MagpieGatewayProbe }
   | { type: 'connectionTested'; requestId?: string; payload: ConnectionTested }
