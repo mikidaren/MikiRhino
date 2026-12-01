@@ -7,6 +7,8 @@ using MikiRhino.Tools.Grasshopper;
 using MikiRhino.Tools.Grasshopper.Localization;
 using MikiRhino.Tools.Sync;
 using Rhino;
+using MikiRhino.OpenBim;
+using MikiRhino.OpenBim.Localization;
 
 namespace MikiRhino.Plugin.Host;
 
@@ -15,6 +17,7 @@ public sealed class InProcessCadTools(RhinoCadHost host, RhinoPreviewConduit pre
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly IReadOnlyList<ToolDescriptor> _tools = InProcessToolDefinitions.ForLocale(locale)
+        .Concat(OpenBimToolDefinitions.ForLocale(locale))
         .Concat(DrawingToolDefinitions.ForLocale(locale))
         .Concat(SyncToolDefinitions.ForLocale(locale))
         .Concat(GrasshopperToolDefinitions.ForLocale(locale))
@@ -34,7 +37,7 @@ public sealed class InProcessCadTools(RhinoCadHost host, RhinoPreviewConduit pre
                 return new GrasshopperToolsAdapter(host, locale).Invoke(name, ownedArguments, context.CancellationToken);
             if (!ToolArgumentValidator.IsValid(ownedArguments, descriptor.Parameters)) throw HostMessages.Error("host.invalidArguments", locale);
             return Dispatch(name, ownedArguments, context.CancellationToken);
-        }, context, preserveCompletedResult: name is "drawing_export_pdf" or "gh_inspect_graph" or "gh_set_parameters" or "gh_patch_script_component");
+        }, context, preserveCompletedResult: name is "openbim_apply" or "drawing_export_pdf" or "gh_inspect_graph" or "gh_set_parameters" or "gh_patch_script_component");
     }
 
     public Task<ToolCallResult> InvokePythonSkillAsync(PythonSkillDispatch skill, JsonElement arguments, ToolExecutionContext context)
@@ -73,7 +76,9 @@ public sealed class InProcessCadTools(RhinoCadHost host, RhinoPreviewConduit pre
                 {
                     error = key.StartsWith("drawing.", StringComparison.Ordinal) ? DrawingI18n.Text(key, locale)
                         : key.StartsWith("gh.", StringComparison.Ordinal) ? GhI18n.Text(key, locale)
+                        : key.StartsWith("openbim.", StringComparison.Ordinal) ? OpenBimI18n.Text(key, locale)
                         : HostMessages.Text(key, locale),
+                    elementId = exception.Data["elementId"],
                     i18nKey = key,
                     recoveryPath = exception.Data["recoveryPath"], temporaryPath = exception.Data["temporaryPath"],
                     filePublished = exception.Data["filePublished"], cadUndoable = exception.Data["cadUndoable"]
@@ -90,6 +95,10 @@ public sealed class InProcessCadTools(RhinoCadHost host, RhinoPreviewConduit pre
         object payload;
         switch (name)
         {
+            case "openbim_catalog":
+            case "openbim_apply":
+            case "openbim_inspect":
+            case "openbim_review_spatial": return new OpenBimToolsAdapter(host, preview, locale).Invoke(name, arguments, cancellationToken);
             case "get_scene_summary": payload = host.GetSnapshot(); break;
             case "list_layers": payload = host.ListLayers(); break;
             case "list_objects": payload = host.ListObjects(); break;

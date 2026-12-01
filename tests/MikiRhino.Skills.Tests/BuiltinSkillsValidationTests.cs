@@ -7,15 +7,16 @@ namespace MikiRhino.Skills.Tests;
 public sealed class BuiltinSkillsValidationTests
 {
     [Fact]
-    public void LoadsTheFourActualRepositorySkillFilesWithBilingualMetadataAndNoErrors()
+    public void LoadsAllActualRepositorySkillFilesWithBilingualMetadataAndNoErrors()
     {
         var repository = FindRepository();
         var root = Path.Combine(repository, "skills", "builtin");
         var files = Directory.GetFiles(root, "SKILL.md", SearchOption.AllDirectories);
-        Assert.Equal(new[] { "audit", "drawing", "grasshopper", "sync" }, files.Select(path => Path.GetFileName(Path.GetDirectoryName(path))).Order(StringComparer.Ordinal));
+        var names = files.Select(path => Path.GetFileName(Path.GetDirectoryName(path))!).Order(StringComparer.Ordinal).ToArray();
+        foreach (var required in new[] { "audit", "drawing", "grasshopper", "sync" }) Assert.Contains(required, names);
         var result = new SkillLoader().Load(root);
         Assert.Empty(result.Errors);
-        Assert.Equal(new[] { "/audit", "/drawing", "/grasshopper", "/sync" }, result.Skills.Select(skill => skill.SlashCommand));
+        Assert.Equal(names.Select(name => "/" + name), result.Skills.Select(skill => skill.SlashCommand));
         Assert.All(result.Skills, skill =>
         {
             Assert.Equal(SkillScope.BuiltIn, skill.Scope);
@@ -33,7 +34,7 @@ public sealed class BuiltinSkillsValidationTests
         Assert.False(result.Skills.Single(skill => skill.SlashCommand == "/sync").ReadOnly);
         Assert.False(result.Skills.Single(skill => skill.SlashCommand == "/drawing").ReadOnly);
         Assert.False(result.Skills.Single(skill => skill.SlashCommand == "/grasshopper").ReadOnly);
-        Assert.Equal(4, new SkillCatalog(result.Skills).ToToolDescriptions().Count);
+        Assert.Equal(files.Length, new SkillCatalog(result.Skills).ToToolDescriptions().Count);
     }
 
     private static string FindRepository()
