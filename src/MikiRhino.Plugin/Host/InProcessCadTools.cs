@@ -2,6 +2,7 @@ using System.Text.Json;
 using MikiRhino.Host.Abstractions;
 using MikiRhino.Tools.Drawing;
 using MikiRhino.Tools.Drawing.Localization;
+using MikiRhino.Tools.Sync;
 using Rhino;
 
 namespace MikiRhino.Plugin.Host;
@@ -10,7 +11,12 @@ namespace MikiRhino.Plugin.Host;
 public sealed class InProcessCadTools(RhinoCadHost host, RhinoPreviewConduit preview, string locale = "en") : IToolRegistry
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
-    private readonly IReadOnlyList<ToolDescriptor> _tools = InProcessToolDefinitions.ForLocale(locale).Concat(DrawingToolDefinitions.ForLocale(locale)).ToArray();
+    private readonly IReadOnlyList<ToolDescriptor> _tools = InProcessToolDefinitions.ForLocale(locale)
+        .Concat(DrawingToolDefinitions.ForLocale(locale))
+        .Concat(SyncToolDefinitions.ForLocale(locale))
+        .ToArray();
+    private readonly SyncToolsAdapter _sync = new(host, preview, locale);
+
     public IReadOnlyList<ToolDescriptor> ListTools() => _tools;
 
     public Task<ToolCallResult> InvokeAsync(string name, JsonElement arguments, ToolExecutionContext context)
@@ -92,6 +98,11 @@ public sealed class InProcessCadTools(RhinoCadHost host, RhinoPreviewConduit pre
             case "drawing_generate_make2d":
             case "drawing_compose_layout":
             case "drawing_export_pdf": return new DrawingToolsAdapter(host, locale).Invoke(name, arguments, cancellationToken);
+            case "sync_audit_scene":
+            case "sync_plan_cleanup":
+            case "sync_apply_cleanup":
+            case "sync_compute_gfa":
+            case "sync_compute_wwr": return _sync.Invoke(name, arguments, cancellationToken);
             default: throw HostMessages.Error("host.invalidArguments", locale);
         }
         return new(true, JsonSerializer.Serialize(payload, JsonOptions));
@@ -99,5 +110,4 @@ public sealed class InProcessCadTools(RhinoCadHost host, RhinoPreviewConduit pre
 
     private static Guid[] ObjectIds(JsonElement arguments) => arguments.GetProperty("objectIds").EnumerateArray()
         .Select(value => Guid.Parse(value.GetString()!)).ToArray();
-
 }
