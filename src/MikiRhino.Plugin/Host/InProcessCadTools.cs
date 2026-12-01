@@ -6,6 +6,8 @@ using MikiRhino.Tools.Drawing.Localization;
 using MikiRhino.Tools.Grasshopper;
 using MikiRhino.Tools.Grasshopper.Localization;
 using MikiRhino.Tools.Sync;
+using MikiRhino.Tools.Project;
+using MikiRhino.Tools.Project.Localization;
 using Rhino;
 
 namespace MikiRhino.Plugin.Host;
@@ -15,6 +17,7 @@ public sealed class InProcessCadTools(RhinoCadHost host, RhinoPreviewConduit pre
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly IReadOnlyList<ToolDescriptor> _tools = InProcessToolDefinitions.ForLocale(locale)
+        .Concat(ProjectAndRenderToolDefinitions.ForLocale(locale))
         .Concat(DrawingToolDefinitions.ForLocale(locale))
         .Concat(SyncToolDefinitions.ForLocale(locale))
         .Concat(GrasshopperToolDefinitions.ForLocale(locale))
@@ -33,8 +36,10 @@ public sealed class InProcessCadTools(RhinoCadHost host, RhinoPreviewConduit pre
             if (name is "gh_inspect_graph" or "gh_set_parameters" or "gh_patch_script_component")
                 return new GrasshopperToolsAdapter(host, locale).Invoke(name, ownedArguments, context.CancellationToken);
             if (!ToolArgumentValidator.IsValid(ownedArguments, descriptor.Parameters)) throw HostMessages.Error("host.invalidArguments", locale);
+            if (name is "project_link_files" or "project_query_linked_files" or "render_apply_viewport_style" or "render_capture_views")
+                return new ProjectAndRenderToolsAdapter(host, locale).Invoke(name, ownedArguments, context.CancellationToken);
             return Dispatch(name, ownedArguments, context.CancellationToken);
-        }, context, preserveCompletedResult: name is "drawing_export_pdf" or "gh_inspect_graph" or "gh_set_parameters" or "gh_patch_script_component");
+        }, context, preserveCompletedResult: name is "project_link_files" or "render_apply_viewport_style" or "render_capture_views" or "drawing_export_pdf" or "gh_inspect_graph" or "gh_set_parameters" or "gh_patch_script_component");
     }
 
     public Task<ToolCallResult> InvokePythonSkillAsync(PythonSkillDispatch skill, JsonElement arguments, ToolExecutionContext context)
@@ -73,6 +78,7 @@ public sealed class InProcessCadTools(RhinoCadHost host, RhinoPreviewConduit pre
                 {
                     error = key.StartsWith("drawing.", StringComparison.Ordinal) ? DrawingI18n.Text(key, locale)
                         : key.StartsWith("gh.", StringComparison.Ordinal) ? GhI18n.Text(key, locale)
+                        : key.StartsWith("project.", StringComparison.Ordinal) ? ProjectRenderI18n.Text(key, locale)
                         : HostMessages.Text(key, locale),
                     i18nKey = key,
                     recoveryPath = exception.Data["recoveryPath"], temporaryPath = exception.Data["temporaryPath"],
