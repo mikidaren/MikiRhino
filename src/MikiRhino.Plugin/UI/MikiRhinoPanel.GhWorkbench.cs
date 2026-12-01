@@ -18,6 +18,7 @@ public sealed partial class MikiRhinoPanel
 {
     private GhWorkbenchState? _workbench;
     private string? _workbenchRevision;
+    private bool _tidySnapshotIssued;
     private bool _workbenchHudActive;
     private readonly ConcurrentDictionary<Task, byte> _workbenchTasks = new();
     private static readonly JsonSerializerOptions WorkbenchJson = new(JsonSerializerDefaults.Web)
@@ -86,6 +87,7 @@ public sealed partial class MikiRhinoPanel
             var state = GhWorkbenchProjection.Create(snapshot.Graph, serial, card, snapshot.Stages, snapshot.BakeTargets,
                 snapshot.GfaM2, snapshot.WwrPct, secrets, _settings.Locale);
             _workbenchRevision = snapshot.Revision;
+            _tidySnapshotIssued = true;
             if (state.ControlsCard is not null) Emit(state.ControlsCard);
             SetWorkbench(state);
         }
@@ -126,6 +128,78 @@ public sealed partial class MikiRhinoPanel
                 ArchitecturalMode: false, IncludeSelection: false, DocumentId: serial, ParametricMode: true);
         }).ConfigureAwait(false);
         await StartRunAsync(prompt).ConfigureAwait(false);
+    }
+
+    private async Task TidyWorkbenchAsync(GhTidyCanvasRequest request)
+    {
+        await _configurationLock.WaitAsync().ConfigureAwait(false);
+        var started = false; var applied = false;
+        try
+        {
+            var secrets = await HistorySecretsAsync().ConfigureAwait(false);
+            var setup = await UiThread.Run(() =>
+            {
+                RequireIdle();
+                if (!_tidySnapshotIssued) throw GhI18n.Error("gh.documentChanged", _settings.Locale);
+                var snapshot = RequireWorkbenchTarget(request.GhDocumentId, requireCommitted: request.ApplyLayout);
+                var serial = _host!.DocumentSerial;
+                _host.MonitorPreview(PreviewInvalidated);
+                _runCancellation = new CancellationTokenSource(); _runId = Guid.NewGuid(); _busy = true; started = true;
+                Emit(new RunStateChangedEvent(true));
+                return (serial, snapshot.Revision, Gate: _safety!, Token: _runCancellation.Token);
+            }).ConfigureAwait(false);
+            void Validate()
+            {
+                if (_disposed || _invalidated || !_tidySnapshotIssued || RequireHost().DocumentSerial != setup.serial ||
+                    RequireWorkbenchTarget(request.GhDocumentId, requireCommitted: request.ApplyLayout).Revision != setup.Revision)
+                    throw GhI18n.Error("gh.documentChanged", _settings.Locale);
+            }
+            var args = JsonSerializer.SerializeToElement(new { ghDocumentId = request.GhDocumentId,
+                applyLayout = request.ApplyLayout, renameGenericSliders = request.RenameGenericSliders, expectedRevision = setup.Revision });
+            await ParameterApplyOperation.RunAsync(request.ApplyLayout, setup.Gate, GhI18n.Text("gh.tidy.title", _settings.Locale),
+                args.GetRawText(), token => UiThread.Run(() => { token.ThrowIfCancellationRequested(); Validate(); }),
+                token => UiThread.Run(() =>
+                {
+                    token.ThrowIfCancellationRequested(); Validate();
+                    var result = new GrasshopperToolsAdapter(_host!, _settings.Locale).TidyCanvas(args, token);
+                    using var json = JsonDocument.Parse(result.ContentText);
+                    var data = json.RootElement; applied = data.GetProperty("applied").GetBoolean();
+                    if (applied)
+                    {
+                        _undo.Invalidate(); _parameters?.Clear(); _session?.Clear(); _preview?.Clear();
+                        try { RefreshWorkbench(secrets, expectedRuntimeId: request.GhDocumentId); }
+                        catch (Exception) { Message(PluginI18n.Text("panel.parametersUnavailable", _settings.Locale), true); }
+                    }
+                    var summary = GhGraphExplainer.Cap(GhSecretScrubber.Scrub(data.GetProperty("markdownSummary").GetString()!, secrets));
+                    Emit(new GhCanvasExplainedEvent(request.GhDocumentId, applied, summary, data.GetProperty("movedCount").GetInt32(),
+                        data.GetProperty("renamedCount").GetInt32(), data.GetProperty("groupCount").GetInt32()));
+                    if (data.GetProperty("finalizationDiagnostic").ValueKind == JsonValueKind.String)
+                        Message(GhI18n.Text("gh.finalizationFailed", _settings.Locale), true);
+                    return result;
+                }), setup.Token).ConfigureAwait(false);
+        }
+        catch (Exception error)
+        {
+            var hasRedo = error.Data["i18nKey"] as string == "gh.tidy.redoHistory";
+            await UiThread.Run(() =>
+            {
+                if (!_disposed) Emit(new GhTidyRejectedEvent(request.GhDocumentId,
+                    hasRedo ? GhI18n.Text("gh.tidy.redoHistory", _settings.Locale) : null));
+            }).ConfigureAwait(false);
+            if (!hasRedo) throw;
+        }
+        finally
+        {
+            try
+            {
+                if (started) await UiThread.Run(() =>
+                {
+                    _runCancellation?.Dispose(); _runCancellation = null; _busy = false;
+                    Emit(new RunStateChangedEvent(false, applied ? "completed" : null, CanUndoLastTurn()));
+                }).ConfigureAwait(false);
+            }
+            finally { _configurationLock.Release(); }
+        }
     }
 
     private async Task BakeWorkbenchAsync(GhBakeOutputsRequest request)

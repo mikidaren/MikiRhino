@@ -216,6 +216,16 @@ export function decodeHostEvent(input: unknown): HostToUiEvent | null {
         (payload.documentId === undefined || boundedText(payload.documentId, 128)); break;
     case 'parameterControls': valid = isParameterControls(payload); break;
     case 'designOptionsUpdated': valid = isDesignOptions(payload); break;
+    case 'ghTidyRejected': valid = only(payload, 'ghDocumentId', 'message') && ghDocumentId(payload.ghDocumentId) &&
+      (payload.message === undefined || boundedText(payload.message, 256)); break;
+    case 'ghCanvasExplained': {
+      const integer = (v: unknown, max: number): v is number => finite(v) && Number.isInteger(v) && v >= 0 && v <= max;
+      valid = only(payload, 'ghDocumentId', 'applied', 'markdownSummary', 'movedCount', 'renamedCount', 'groupCount') &&
+        ghDocumentId(payload.ghDocumentId) && typeof payload.applied === 'boolean' && boundedText(payload.markdownSummary, 16384) &&
+        new TextEncoder().encode(payload.markdownSummary).length <= 16384 && integer(payload.movedCount, 10000) &&
+        integer(payload.renamedCount, payload.movedCount) && integer(payload.groupCount, 5);
+      break;
+    }
     case 'ghWorkbenchUpdated': valid = only(payload, 'state') && isGhWorkbenchState(payload.state); break;
     case 'ghSkillSaved': valid = only(payload, 'ok', 'slug', 'skillPath', 'message') && typeof payload.ok === 'boolean' &&
       (payload.slug === undefined || isGhSkillSlug(payload.slug)) && (payload.skillPath === undefined || boundedText(payload.skillPath, 4096, true)) &&
@@ -368,7 +378,7 @@ export function createMockBridge(receive: Receiver): HostBridge {
         case 'ghInspectWorkbench': emit({ type: 'ghWorkbenchUpdated', payload: { state: {
           available: false, documentId: 'mock-doc', stages: [], nodes: [], wires: [], groupedControls: [], bakeTargetGuids: [],
         } } }); break;
-        case 'ghDiagnoseNode': case 'ghBakeOutputs': case 'ghSaveAsSkill': throw new Error(t('bridge.sendFailed'));
+        case 'ghTidyCanvas': case 'ghDiagnoseNode': case 'ghBakeOutputs': case 'ghSaveAsSkill': throw new Error(t('bridge.sendFailed'));
         case 'setExecutionMode': yolo = request.payload.yolo; hydrate(); break;
         case 'newChat': cancelTimers(); busy = false; calls = 0; started = Date.now(); finish('idle'); hydrate(); break;
         case 'stopRun': cancelTimers(); message(t('mock.stopped'), 'system'); finish('cancelled'); break;

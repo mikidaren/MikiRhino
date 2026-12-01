@@ -299,7 +299,7 @@ public sealed class ModelingSession
     {
         using var json = JsonDocument.Parse(tool.ArgumentsJson);
         var arguments = json.RootElement;
-        var descriptor = descriptors.FirstOrDefault(item => item.Name == tool.Name);
+        var descriptor = descriptors.FirstOrDefault(item => item.Name == tool.Name)?.ForArguments(arguments);
         var internalTool = tool.Name is "set_design_basis" or "update_project_plan" or "resolve_failure";
         var requiresApproval = !internalTool && descriptor is not null &&
             (descriptor.Destructive || ProjectWorkflow.IsModifyingTool(tool.Name, descriptor.ReadOnly));

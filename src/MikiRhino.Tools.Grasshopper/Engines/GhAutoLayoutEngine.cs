@@ -18,25 +18,48 @@ public sealed class GhAutoLayoutEngine(GhComponentCatalog? catalog = null)
         if (!double.IsFinite(verticalPadding) || verticalPadding > 100000)
             throw new ArgumentOutOfRangeException(nameof(verticalPadding));
         new GhRecipeValidator(_catalog).RequireValid(recipe);
-        var nodes = recipe.Nodes.ToDictionary(n => n.Id, StringComparer.Ordinal);
-        var previous = recipe.Wires.ToLookup(w => w.ToNodeId, w => w.FromNodeId);
-        var next = recipe.Wires.ToLookup(w => w.FromNodeId, w => w.ToNodeId);
-        var depth = new Dictionary<string, int>(StringComparer.Ordinal);
-        int Depth(string id)
+        var nodes = recipe.Nodes.Select(n =>
         {
-            if (depth.TryGetValue(id, out var cached)) return cached;
-            return depth[id] = previous[id].Where(p => nodes[p].StageId == nodes[id].StageId)
-                .Select(p => Depth(p) + 1).DefaultIfEmpty(0).Max();
-        }
+            var definition = _catalog.Components[n.Component];
+            return new LayoutNode(n.Id, n.StageId, Math.Max(definition.Width, 30 + 8 * n.NickName.Length), definition.Height);
+        }).ToArray();
+        return Layout(recipe.Name, recipe.EffectiveStages, nodes, recipe.Wires.Select(w => (w.FromNodeId, w.ToNodeId)),
+            horizontalPadding, verticalPadding, includeEmptyStages: false);
+    }
 
-        var columns = recipe.EffectiveStages.SelectMany(stage => recipe.Nodes.Where(n => n.StageId == stage.Id)
-            .GroupBy(n => Depth(n.Id)).OrderBy(g => g.Key)
+    internal sealed record LayoutNode(string Id, string StageId, double Width, double Height);
+
+    internal static GhLayoutPlan Layout(string name, IReadOnlyList<GhRecipeStage> stages, LayoutNode[] nodes,
+        IEnumerable<(string From, string To)> wires, double horizontalPadding, double verticalPadding, bool includeEmptyStages)
+    {
+        var edges = wires.Distinct().ToArray();
+        var byId = nodes.ToDictionary(n => n.Id);
+        var previous = edges.ToLookup(w => w.To, w => w.From);
+        var next = edges.ToLookup(w => w.From, w => w.To);
+        var pending = nodes.ToDictionary(n => n.Id, n => previous[n.Id].Count());
+        var ready = new Queue<string>(nodes.Select(n => n.Id).Where(id => pending[id] == 0));
+        var depth = nodes.ToDictionary(n => n.Id, _ => 0);
+        var visited = 0;
+        while (ready.TryDequeue(out var id))
+        {
+            visited++;
+            foreach (var target in next[id])
+            {
+                if (byId[id].StageId == byId[target].StageId)
+                    depth[target] = Math.Max(depth[target], depth[id] + 1);
+                if (--pending[target] == 0) ready.Enqueue(target);
+            }
+        }
+        if (visited != nodes.Length) throw new InvalidOperationException("gh.recipe.cycle");
+
+        var columns = stages.SelectMany(stage => nodes.Where(n => n.StageId == stage.Id)
+            .GroupBy(n => depth[n.Id]).OrderBy(g => g.Key)
             .Select(g => g.OrderBy(n => n.Id, StringComparer.Ordinal).ToArray())).ToArray();
         var rank = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var column in columns)
             for (var i = 0; i < column.Length; i++) rank[column[i].Id] = i;
 
-        void Sweep(IEnumerable<GhRecipeNode[]> orderedColumns, ILookup<string, string> neighbors)
+        void Sweep(IEnumerable<LayoutNode[]> orderedColumns, ILookup<string, string> neighbors)
         {
             foreach (var column in orderedColumns)
             {
@@ -52,7 +75,7 @@ public sealed class GhAutoLayoutEngine(GhComponentCatalog? catalog = null)
         var bounds = new Dictionary<string, GhNodeBounds>(StringComparer.Ordinal);
         var groups = new List<GhStageGroupBounds>();
         var x = GroupPadding;
-        foreach (var stage in recipe.EffectiveStages)
+        foreach (var stage in stages)
         {
             var left = x;
             var bottom = 0d;
@@ -63,20 +86,19 @@ public sealed class GhAutoLayoutEngine(GhComponentCatalog? catalog = null)
                 var y = GroupPadding;
                 foreach (var node in column)
                 {
-                    var definition = _catalog.Components[node.Component];
-                    var width = Math.Max(definition.Width, 30 + 8 * node.NickName.Length);
-                    bounds[node.Id] = new(x, y, width, definition.Height);
+                    var width = node.Width;
+                    bounds[node.Id] = new(x, y, width, node.Height);
                     members.Add(node.Id);
                     right = Math.Max(right, x + width);
-                    bottom = Math.Max(bottom, y + definition.Height);
-                    y += definition.Height + verticalPadding;
+                    bottom = Math.Max(bottom, y + node.Height);
+                    y += node.Height + verticalPadding;
                 }
                 x = right + horizontalPadding;
             }
-            if (members.Count == 0) continue;
+            if (members.Count == 0 && !includeEmptyStages) continue;
             groups.Add(new(stage.Id, stage.Title, stage.ColorHex, new(left - GroupPadding, 0,
-                right - left + 2 * GroupPadding, bottom + GroupPadding), members, StableId(recipe.Name, "group", stage.Id)));
-            x += 2 * GroupPadding;
+                right - left + 2 * GroupPadding, bottom + GroupPadding), members, StableId(name, "group", stage.Id)));
+            x = Math.Max(x, right + horizontalPadding) + 2 * GroupPadding;
         }
         return new(bounds, groups);
     }

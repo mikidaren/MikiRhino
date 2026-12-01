@@ -247,6 +247,7 @@ dialog::backdrop { background: #0008; }
 .gh-workbench { min-width: 0; padding: 18px; }
 .gh-summary { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
 .gh-summary h2 { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; text-transform: none; letter-spacing: 0; font-size: 15px; }
+.gh-explanation { white-space: pre-wrap; overflow-wrap: anywhere; padding: 0.8rem; border-inline-start: 3px solid currentColor; }
 .gh-metrics { display: flex; flex-basis: 100%; flex-wrap: wrap; gap: 6px; }
 .gh-metric { padding: 3px 8px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .gh-empty { display: grid; justify-items: start; gap: 14px; padding: 28px 16px; border: 1px dashed var(--border); border-radius: 12px; }
