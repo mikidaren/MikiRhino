@@ -12,7 +12,8 @@ public sealed record UiBridgeEnvelope(string Kind, string Id, string Type, JsonE
 public abstract record UiToHostRequest;
 public sealed record ReadyRequest : UiToHostRequest;
 public sealed record SendPromptRequest(string Text, bool ArchitecturalMode, string? SlashCommand = null, bool IncludeSelection = true, string? DocumentId = null,
-    string? AnnotatedViewportImage = null, string? MarkupNote = null, string? CameraSummary = null, string? MarkupCaptureId = null) : UiToHostRequest
+    string? AnnotatedViewportImage = null, string? MarkupNote = null, string? CameraSummary = null, string? MarkupCaptureId = null,
+    bool ParametricMode = false) : UiToHostRequest
 {
     public override string ToString() => nameof(SendPromptRequest) + " { Content = [REDACTED] }";
 }
@@ -153,7 +154,7 @@ public static class UiBridgeCodec
         "focusSelection" or "clearSelection" => Object(p, Required("documentId", Id)),
         "sendPrompt" => Object(p, Required("text", NonEmptyText), Required("architecturalMode", Boolean), Optional("slashCommand", Text), Optional("includeSelection", Boolean), Optional("documentId", Id),
             Optional("annotatedViewportImage", x => Text(x) && ViewportMarkupAttachment.IsValidPng(x.GetString())),
-            Optional("markupNote", x => BoundedText(x, 2048)), Optional("cameraSummary", x => BoundedText(x, 2048)), Optional("markupCaptureId", Id)),
+            Optional("markupNote", x => BoundedText(x, 2048)), Optional("cameraSummary", x => BoundedText(x, 2048)), Optional("markupCaptureId", Id), Optional("parametricMode", Boolean)),
         "captureForMarkup" => Object(p, Optional("width", x => IntegerBetween(x, 320, 1280)), Optional("height", x => IntegerBetween(x, 240, 960)), Optional("documentId", Id)),
         "markupCaptured" => Object(p, Required("viewportName", x => BoundedText(x, 256)), Required("cameraSummary", x => BoundedText(x, 2048)),
             Required("imageDataUrl", x => Text(x) && ViewportMarkupAttachment.IsValidPng(x.GetString())), Optional("captureId", Id), Optional("documentId", Id)),

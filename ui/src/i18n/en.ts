@@ -104,6 +104,8 @@ export const en = {
   'composer.send': 'Send',
   'composer.stop': 'Stop',
   'composer.architecturalMode': 'Architectural mode',
+  'composer.parametricMode': 'Parametric',
+  'composer.parametricModeHint': 'Prefer editable Grasshopper graphs and interactive sliders for form-finding.',
   'composer.slashCommands': 'Skills',
   'composer.hint': 'Enter to send · Shift+Enter for a new line',
   'composer.emptySkills': 'No matching skills',

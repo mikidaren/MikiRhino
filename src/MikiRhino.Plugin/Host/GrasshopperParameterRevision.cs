@@ -18,7 +18,10 @@ internal static class GrasshopperParameterRevision
         var inputs = new
         {
             graph.DocumentId, graph.RuntimeId, graph.DefinitionPath,
-            components = graph.Components.OrderBy(item => item.InstanceGuid),
+            components = graph.Components.OrderBy(item => item.InstanceGuid).Select(item => new
+            {
+                item.InstanceGuid, item.TypeGuid, item.Name, item.NickName, item.Locked, item.X, item.Y, item.StageId, item.StageTitle, item.UpstreamNodeIds
+            }),
             wires = graph.Wires.OrderBy(item => item.TargetParameterGuid).ThenBy(item => item.SourceParameterGuid),
             parameters = graph.Parameters.OrderBy(item => item.InstanceGuid),
             scripts = scripts.OrderBy(item => item.ComponentId),

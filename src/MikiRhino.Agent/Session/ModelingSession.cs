@@ -144,6 +144,7 @@ public sealed class ModelingSession
         Add(new(ChatRole.User, userContent.AsReadOnly()), run);
         run.Events.StatusChanged?.Invoke("running");
         var system = AgentI18n.Text("session.basePrompt", run.Options.Locale) + "\n" +
+            (run.Options.ParametricMode ? AgentI18n.Text("session.parametricPrompt", run.Options.Locale) + "\n" : "") +
             (run.Options.ArchitecturalMode ? AgentI18n.Text("session.architecturalPrompt", run.Options.Locale) + "\n" : "") +
             _projection.ProjectScene(run.Document, locale: run.Options.Locale);
         for (var call = 0; call < run.Options.MaxModelCalls; call++)

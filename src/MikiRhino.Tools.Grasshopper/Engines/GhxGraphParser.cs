@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -38,6 +39,13 @@ public sealed class GhxGraphParser
 
     public GhGraphSnapshot Parse(string xml, string locale = "en")
     {
+        try { return ReadArchive(LoadArchive(xml, locale), locale); }
+        catch (Exception error) when (error is XmlException or FormatException or OverflowException)
+        { throw GhI18n.Error("gh.invalidArchive", locale); }
+    }
+
+    internal static XDocument LoadArchive(string xml, string locale)
+    {
         if (xml is null) throw GhI18n.Error("gh.invalidArchive", locale);
         if (xml.Length > MaximumCharacters) throw GhI18n.Error("gh.archiveTooLarge", locale);
         var settings = new XmlReaderSettings
@@ -57,7 +65,7 @@ public sealed class GhxGraphParser
                         throw GhI18n.Error("gh.archiveTooLarge", locale);
             }
             using var reader = XmlReader.Create(new StringReader(xml), settings);
-            return ReadArchive(XDocument.Load(reader, LoadOptions.None), locale);
+            return XDocument.Load(reader, LoadOptions.None);
         }
         catch (Exception error) when (error is XmlException or FormatException or OverflowException)
         { throw GhI18n.Error("gh.invalidArchive", locale); }
@@ -77,6 +85,8 @@ public sealed class GhxGraphParser
         var diagnostics = new List<GhDiagnostic>();
         var ports = new List<(XElement Chunk, Guid Owner)>();
         var owners = new Dictionary<Guid, Guid>();
+        var groupMembership = new Dictionary<Guid, (string Id, string Title)>();
+        var nodeIds = new Dictionary<Guid, string>();
         foreach (var obj in objects)
         {
             var container = Chunk(obj, "Container") ?? throw new FormatException();
@@ -84,11 +94,23 @@ public sealed class GhxGraphParser
             if (!owners.TryAdd(id, id)) throw new FormatException();
             var type = Id(Item(obj, "GUID"));
             var nickname = Item(container, "NickName") ?? "";
+            if (type == GhComponentCatalog.GroupType)
+            {
+                var groupId = Item(container, "MikiStageId") ?? id.ToString("D");
+                var members = Items(container).Where(i => Name(i) == "ID").ToArray();
+                if (Int(Item(container, "ID_Count")) != members.Length) throw new FormatException();
+                foreach (var member in members) groupMembership.TryAdd(Id(member.Value), (groupId, nickname));
+                continue;
+            }
+            nodeIds[id] = Item(container, "MikiNodeId") ?? id.ToString("D");
+            var attributes = Chunk(container, "Attributes");
+            var pivot = Items(attributes).FirstOrDefault(item => Name(item) == "Bounds")
+                ?? Items(attributes).FirstOrDefault(item => Name(item) == "Pivot");
             var locked = Bool(Item(container, "Locked"));
-            components.Add(new(id, type, Item(container, "Name") ?? Item(obj, "Name") ?? "", nickname, locked));
+            components.Add(new(id, type, Item(container, "Name") ?? Item(obj, "Name") ?? "", nickname, locked, X: Coordinate(pivot, "X"), Y: Coordinate(pivot, "Y")));
             ports.Add((container, id));
             var portChunks = Chunks(container).Concat(Chunks(Chunk(container, "ParameterData")))
-                .Where(node => Name(node) is "param_input" or "param_output");
+                .Where(node => Name(node) is "param_input" or "param_output" or "InputParam" or "OutputParam");
             foreach (var port in portChunks)
             {
                 var portId = Id(Item(port, "InstanceGuid"));
@@ -130,11 +152,28 @@ public sealed class GhxGraphParser
             var sources = Items(port).Where(item => Name(item) == "Source").ToArray();
             var count = Item(port, "SourceCount");
             if (count is not null && Int(count) != sources.Length) throw new FormatException();
+            var modifier = TreeModifier(port);
             foreach (var source in sources)
             {
                 var sourceId = Id(source.Value);
-                wires.Add(new(sourceId, Id(Item(port, "InstanceGuid")), owners.GetValueOrDefault(sourceId) is var sourceOwner && sourceOwner != Guid.Empty ? sourceOwner : null, owner));
+                wires.Add(new(sourceId, Id(Item(port, "InstanceGuid")), owners.GetValueOrDefault(sourceId) is var sourceOwner && sourceOwner != Guid.Empty ? sourceOwner : null, owner, modifier));
             }
+        }
+        var upstream = wires.Where(w => w.SourceComponentGuid.HasValue && nodeIds.ContainsKey(w.SourceComponentGuid.Value))
+            .ToLookup(w => w.TargetComponentGuid, w => nodeIds[w.SourceComponentGuid!.Value]);
+        var levels = diagnostics.ToLookup(d => d.InstanceGuid);
+        for (var i = 0; i < components.Count; i++)
+        {
+            var c = components[i];
+            var stage = groupMembership.GetValueOrDefault(c.InstanceGuid);
+            var messages = levels[c.InstanceGuid];
+            components[i] = c with
+            {
+                StageId = stage.Id, StageTitle = stage.Title,
+                UpstreamNodeIds = new NodeIdList(upstream[c.InstanceGuid].Distinct().Order(StringComparer.Ordinal).ToArray()),
+                Health = messages.Any(d => d.Level == GhDiagnosticLevel.Error) ? GhComponentHealth.Error :
+                    messages.Any() ? GhComponentHealth.Warning : GhComponentHealth.Ok
+            };
         }
         var documentId = Item(Chunk(definition, "DocumentHeader"), "DocumentID");
         return new(Item(Chunk(definition, "DefinitionProperties"), "Name") ?? "",
@@ -143,6 +182,32 @@ public sealed class GhxGraphParser
             parameters.OrderBy(item => item.InstanceGuid).ToArray(), diagnostics.ToArray(),
             documentId is null ? null : Id(documentId));
     }
+
+    private static GhTreeModifier TreeModifier(XElement port)
+    {
+        var mapping = Item(port, "Flat") is { } flat ? (Bool(flat) ? 1 : 0) : Int(Item(port, "Mapping") ?? "0");
+        return mapping switch
+        {
+            1 => GhTreeModifier.Flatten, 2 => GhTreeModifier.Graft,
+            0 => Bool(Item(port, "SimplifyData")) ? GhTreeModifier.Simplify : GhTreeModifier.None,
+            _ => throw new FormatException()
+        };
+    }
+
+    // Parsed snapshots have value semantics, including their ordered upstream node identifiers.
+    private sealed class NodeIdList(string[] values) : ReadOnlyCollection<string>(values)
+    {
+        public override bool Equals(object? obj) => obj is NodeIdList other && this.SequenceEqual(other);
+        public override int GetHashCode()
+        {
+            var hash = new HashCode();
+            foreach (var value in this) hash.Add(value, StringComparer.Ordinal);
+            return hash.ToHashCode();
+        }
+    }
+    private static double? Coordinate(XElement? pivot, string axis) => pivot is null ? null :
+        double.TryParse(pivot.Element(axis)?.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var value)
+        && double.IsFinite(value) ? value : throw new FormatException();
 
     private static string? Name(XElement node) => (string?)node.Attribute("name");
     private static IEnumerable<XElement> Chunks(XElement? node) => node?.Element("chunks")?.Elements("chunk") ?? [];

@@ -61,6 +61,9 @@ export function createComposer(send: SendRequest, dispatch: (action: StoreAction
   architecture.checked = true;
   const architectureText = document.createElement('span');
   architectureLabel.append(architecture, architectureText);
+  const parametric = document.createElement('button');
+  parametric.type = 'button'; parametric.className = 'parametric-toggle'; parametric.dataset.action = 'toggle-parametric';
+  parametric.setAttribute('aria-pressed', 'false');
   const capture = document.createElement('button'); capture.type = 'button'; capture.dataset.action = 'capture-for-markup';
   const cancelCapture = document.createElement('button'); cancelCapture.type = 'button'; cancelCapture.dataset.action = 'cancel-markup-capture'; cancelCapture.hidden = true;
   const submit = document.createElement('button');
@@ -77,7 +80,7 @@ export function createComposer(send: SendRequest, dispatch: (action: StoreAction
   error.className = 'error-banner';
   error.setAttribute('role', 'alert');
   error.hidden = true;
-  controls.append(architectureLabel, capture, cancelCapture, submit, stop);
+  controls.append(architectureLabel, parametric, capture, cancelCapture, submit, stop);
   element.append(chip, attachment, palette, input, controls, hint, error);
 
   let skills: readonly SkillMetadata[] = [];
@@ -92,6 +95,11 @@ export function createComposer(send: SendRequest, dispatch: (action: StoreAction
   let errorKey: TranslationKey = 'composer.sendFailed';
   let markupDraft: MarkupDraft | null = null;
   let capturePending = false;
+  let parametricMode = false;
+
+  parametric.addEventListener('click', () => {
+    if (!busy) dispatch({ type: 'parametricModeChanged', payload: { enabled: !parametricMode } });
+  });
 
   function showError(key: TranslationKey) { errorKey = key; error.textContent = t(key); error.hidden = false; }
 
@@ -185,6 +193,7 @@ export function createComposer(send: SendRequest, dispatch: (action: StoreAction
         text,
         ...(skill ? { slashCommand: skill.slashCommand } : {}),
         architecturalMode: architecture.checked,
+        ...(parametricMode ? { parametricMode: true } : {}),
         includeSelection, ...(documentId ? { documentId } : {}),
         ...(draft ? { annotatedViewportImage: draft.annotatedViewportImage, cameraSummary: draft.cameraSummary,
           markupNote: draft.markupNote, markupCaptureId: draft.markupCaptureId } : {}),
@@ -235,6 +244,10 @@ export function createComposer(send: SendRequest, dispatch: (action: StoreAction
       skills = state.skills;
       locale = state.locale;
       busy = state.busy;
+      parametricMode = state.parametricMode;
+      parametric.textContent = t('composer.parametricMode');
+      parametric.title = t('composer.parametricModeHint');
+      parametric.setAttribute('aria-pressed', String(parametricMode)); parametric.disabled = busy;
       selection = state.selection;
       includeSelection = state.includeSelection;
       documentId = state.documentId;

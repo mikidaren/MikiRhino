@@ -31,7 +31,7 @@ internal sealed class ParameterInteractionController(RhinoCadHost host, RhinoPre
         if (!result.Success) return null;
         var description = skills.ToToolDescriptions(locale).FirstOrDefault(item => item.Name == name);
         var skill = description is null ? null : skills.Skills.Single(item => item.Id == description.SkillId);
-        if (name is not ("gh_inspect_graph" or "gh_set_parameters") && skill?.ExecutionMode is not (SkillExecutionMode.Python or SkillExecutionMode.Grasshopper)) return null;
+        if (name is not ("gh_inspect_graph" or "gh_set_parameters" or "gh_build_graph" or "gh_patch_graph") && skill?.ExecutionMode is not (SkillExecutionMode.Python or SkillExecutionMode.Grasshopper)) return null;
         using var content = JsonDocument.Parse(result.ContentText);
         if (skill?.ExecutionMode == SkillExecutionMode.Python)
         {
@@ -44,6 +44,7 @@ internal sealed class ParameterInteractionController(RhinoCadHost host, RhinoPre
                 skill, args.Clone(), hash.GetString(), result.CreatedIds?.ToArray() ?? [], null);
         }
         var graphJson = content.RootElement.TryGetProperty("graph", out var value) ? value : content.RootElement;
+        if (graphJson.ValueKind != JsonValueKind.Object) return null;
         var graph = graphJson.Deserialize<GhGraphSnapshot>(Json);
         if (graph?.RuntimeId is null || !graph.RuntimeDiagnosticsAvailable) return null; // File inspection is not a live target.
         var snapshot = new GrasshopperToolsAdapter(host, locale).ReadParameterControlsSnapshot(graph.RuntimeId);

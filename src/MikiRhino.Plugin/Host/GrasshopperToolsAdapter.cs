@@ -18,7 +18,7 @@ using Rhino.Geometry;
 namespace MikiRhino.Plugin.Host;
 
 /// <summary>Optional, public-API-only GH integration. All entry points run in the bound Rhino UI thread.</summary>
-internal sealed class GrasshopperToolsAdapter(RhinoCadHost host, string locale)
+internal sealed partial class GrasshopperToolsAdapter(RhinoCadHost host, string locale)
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     { Converters = { new JsonStringEnumConverter() } };
@@ -32,6 +32,9 @@ internal sealed class GrasshopperToolsAdapter(RhinoCadHost host, string locale)
             throw Error("gh.invalidArguments");
         switch (name)
         {
+            case "gh_build_graph": return BuildGraph(arguments, cancellationToken);
+            case "gh_patch_graph": return PatchGraph(arguments, cancellationToken);
+            case "gh_bake_outputs": return BakeOutputs(arguments, cancellationToken);
             case "gh_inspect_graph":
                 RequireFields(arguments, [], ["ghxPath"]);
                 return Result(true, arguments.TryGetProperty("ghxPath", out _)
@@ -94,7 +97,7 @@ internal sealed class GrasshopperToolsAdapter(RhinoCadHost host, string locale)
         return GrasshopperParameterRevision.Create(ReadGraph(document), scripts, locale, PersistentRevisions(objects));
     }
 
-    private IEnumerable<GrasshopperPersistentRevision> PersistentRevisions(IEnumerable<object> objects)
+    private IEnumerable<GrasshopperPersistentRevision> PersistentRevisions(IEnumerable<object> objects, bool ignoreControlValues = false)
     {
         var chunkType = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(assembly => assembly.GetName().Name == "GH_IO")?
             .GetType("GH_IO.Serialization.GH_LooseChunk", throwOnError: false) ?? throw Error("gh.unsupportedApi");
@@ -107,8 +110,18 @@ internal sealed class GrasshopperToolsAdapter(RhinoCadHost host, string locale)
             var chunk = create.Invoke(["ParameterRevision"]);
             try
             {
-                if (Call(obj, "Write", chunk) is not true || Call(chunk, "Serialize_Xml") is not string xml) throw Error("gh.unsupportedApi");
-                var data = Encoding.UTF8.GetBytes(xml);
+                if (Call(obj, "Write", chunk) is not true) throw Error("gh.unsupportedApi");
+                if (ignoreControlValues)
+                {
+                    // A patch preserves the current value of each live slider, panel and toggle.
+                    // All other persistent object state, including editable domains and scripts, stays guarded.
+                    if (IsType(obj, "Grasshopper.Kernel.Special.GH_NumberSlider"))
+                        Call(Call(chunk, "FindChunk", "Slider") ?? throw Error("gh.unsupportedApi"), "RemoveItem", "Value");
+                    if (IsType(obj, "Grasshopper.Kernel.Special.GH_Panel")) Call(chunk, "RemoveItem", "UserText");
+                    if (IsType(obj, "Grasshopper.Kernel.Special.GH_BooleanToggle")) Call(chunk, "RemoveItem", "ToggleValue");
+                }
+                if (Call(chunk, "Serialize_Xml") is not string xml) throw Error("gh.unsupportedApi");
+                var data = Encoding.UTF8.GetBytes(GrasshopperGraphRevisionInput.PersistentXml(xml));
                 if ((bytes += data.Length) > 8 * 1024 * 1024) throw Error("gh.graphTooLarge");
                 yield return new(Get<Guid>(obj, "InstanceGuid"), Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant());
             }
@@ -257,7 +270,7 @@ internal sealed class GrasshopperToolsAdapter(RhinoCadHost host, string locale)
             committedResult = GrasshopperBatchTransaction.Execute(
                 transaction, action => WhileDisabled(document, action, previousEnabled),
                 () => { RequireIdentity(document, before.RuntimeId!); RequireIdle(document); }, apply,
-                () => Call(document, "NewSolution", false),
+                () => SolveSilently(document, false),
                 () =>
                 {
                     after = ReadGraph(document);
@@ -375,7 +388,7 @@ internal sealed class GrasshopperToolsAdapter(RhinoCadHost host, string locale)
                 // and volatile parameter-tree copies cannot reconstruct. This is one extra
                 // synchronous solve, not a time bound or a sandbox for third-party components.
                 // Random/time-dependent outputs can differ from the earlier original solution.
-                Call(document, "NewSolution", true);
+                SolveSilently(document, true);
                 RequireIdentity(document, before.RuntimeId!); RequireIdle(document);
                 RequireRevision(document, originalRevision);
                 restoredGraph = ReadGraph(document);
@@ -438,6 +451,17 @@ internal sealed class GrasshopperToolsAdapter(RhinoCadHost host, string locale)
         }
     }
 
+    private void SolveSilently(object document, bool expireAll)
+    {
+        // The one-argument overload uses Default mode and may open a modal component exception dialog.
+        var method = document.GetType().GetMethods(BindingFlags.Public | BindingFlags.Instance).SingleOrDefault(m =>
+            m.Name == "NewSolution" && m.GetParameters() is [{ ParameterType: var flag }, { ParameterType: var mode }] &&
+            flag == typeof(bool) && mode.IsEnum && mode.FullName == "Grasshopper.Kernel.GH_SolutionMode") ?? throw Error("gh.unsupportedApi");
+        var modeType = method.GetParameters()[1].ParameterType;
+        if (!Enum.TryParse(modeType, "Silent", out var silent)) throw Error("gh.unsupportedApi");
+        method.Invoke(document, [expireAll, silent]);
+    }
+
     private void WhileDisabled(object document, Action action, bool? restoreEnabled = null)
     {
         var enabled = restoreEnabled ?? Get<bool>(document, "Enabled");
@@ -471,10 +495,12 @@ internal sealed class GrasshopperToolsAdapter(RhinoCadHost host, string locale)
             throw Error("gh.busy");
     }
 
-    private GhGraphSnapshot ReadGraph(object document)
+    private GhGraphSnapshot ReadGraph(object document, GhLiveBuildPlan? plan = null)
     {
         var budget = new GhOutputBudget(locale);
         var objects = Objects(document);
+        plan ??= ManagedGraphs.TryGetValue(document, out var managed) ? managed.Plan : null;
+        var stages = ReadGroups(objects, plan);
         var components = new List<GhComponent>();
         var controls = new List<GhParameterControl>();
         var ports = new List<(object Port, Guid Owner)>();
@@ -484,7 +510,8 @@ internal sealed class GrasshopperToolsAdapter(RhinoCadHost host, string locale)
             var id = Get<Guid>(obj, "InstanceGuid");
             var name = budget.Text(Get<string>(obj, "NickName"), 256);
             var locked = GetOptional(obj, "Locked") is true;
-            components.Add(new(id, Get<Guid>(obj, "ComponentGuid"), budget.Text(Get<string>(obj, "Name"), 1024), name, locked));
+            if (IsType(obj, "Grasshopper.Kernel.Special.GH_Group")) continue;
+            components.Add(InspectComponent(obj, id, name, locked, budget, stages));
             ports.Add((obj, id));
             var parameters = GetOptional(obj, "Params");
             if (parameters is not null)
@@ -515,9 +542,18 @@ internal sealed class GrasshopperToolsAdapter(RhinoCadHost host, string locale)
         var wires = ports.SelectMany(item => Enumerate(GetOptional(item.Port, "Sources")).Select(source =>
         {
             var sourceId = Get<Guid>(source, "InstanceGuid");
-            return new GhWire(sourceId, Get<Guid>(item.Port, "InstanceGuid"), owners.TryGetValue(sourceId, out var owner) ? owner : null, item.Owner);
+            var modifier = GetOptional(item.Port, "DataMapping")?.ToString() switch
+            {
+                "Flatten" => GhTreeModifier.Flatten, "Graft" => GhTreeModifier.Graft,
+                _ => GetOptional(item.Port, "Simplify") is true ? GhTreeModifier.Simplify : GhTreeModifier.None
+            };
+            return new GhWire(sourceId, Get<Guid>(item.Port, "InstanceGuid"), owners.TryGetValue(sourceId, out var owner) ? owner : null, item.Owner, modifier);
         })).Distinct().OrderBy(item => item.TargetParameterGuid).ThenBy(item => item.SourceParameterGuid).ToArray();
-        return new(budget.Text(Get<string>(document, "DisplayName"), 4096), components.OrderBy(item => item.InstanceGuid).ToArray(), wires,
+        var upstream = wires.Where(w => w.SourceComponentGuid.HasValue).ToLookup(w => w.TargetComponentGuid, w => w.SourceComponentGuid!.Value);
+        var nodeNames = plan?.Nodes.ToDictionary(n => n.InstanceGuid, n => n.Node.Id);
+        return new(budget.Text(plan?.Recipe.Name ?? Get<string>(document, "DisplayName"), 4096), components.OrderBy(item => item.InstanceGuid)
+            .Select(item => item with { UpstreamNodeIds = upstream[item.InstanceGuid].Distinct().Order()
+                .Select(id => nodeNames?.GetValueOrDefault(id) ?? id.ToString("D")).ToArray() }).ToArray(), wires,
             controls.OrderBy(item => item.InstanceGuid).ToArray(), diagnostics.ToArray(), Get<Guid>(document, "DocumentID"),
             RuntimeId(document), GetOptional(document, "FilePath") is string path ? budget.Text(path, 4096) : null, RuntimeDiagnosticsAvailable: true);
     }
