@@ -61,7 +61,11 @@
 - [x] **S6-02 (`/site` Global OSM & Urban Context Engine)**: Overpass / `.osm` / `.geojson` -> local metric `(0,0,0)` native Extrusions + `UserText` + context FAR & buildable setback envelope (`MikiRhino.Tools.Site`) — `PR #43`.
 - [x] **S6-03 (Visual Sketch-to-Edit & Inline Sliders)**: Interactive HTML5 `<canvas>` viewport redline markup attached to multimodal prompts + live inline parameter sliders in chat — `PR #44`.
 
-### Milestone 7 — v1.0 Visual Rendering, Design Options & Pro Drawing (Sprint 7 — see [`PRD-v1.0.md`](PRD-v1.0.md))
-- [ ] **S7-01 (A/B/C Design Option Explorer)**: Multi-option comparison cards with GFA/WWR/OpenBIM metrics + 1-click viewport preview switching + atomic Commit/Discard.
-- [ ] **S7-02 (`/render` Dual-Mode AI Rendering)**: BYOK AI architectural image rendering (Gemini / OpenAI / local ComfyUI) from viewport captures + before/after comparison slider.
-- [ ] **S7-03 (`/drawing` Pro Documentation)**: Section cut poche hatch fills, baseline dimension chains, and configurable sheet titleblock presets.
+### Milestone 7 — v1.0 Parametric-First Modeling, GH Workbench & Design Options (Sprint 7 — see [`PRD-v1.0.md`](PRD-v1.0.md))
+- [ ] **S7-01 (Parametric Graph IR, Auto-Layout Compiler & Parametric-First Mode)**: Typed `GhGraphRecipe` IR, static port/Data-Tree validator, Sugiyama left-to-right auto-layout with color-coded `GH_Group` stages, `.ghx` & live canvas compiler (`gh_build_graph`, `gh_patch_graph`, `gh_bake_outputs`), enriched graph telemetry, and Composer `Parametric Mode` toggle — [`specs/S7-01-parametric-graph-ir-and-auto-layout.md`](specs/S7-01-parametric-graph-ir-and-auto-layout.md).
+- [ ] **S7-02 (Visual GH Workbench UI & Click-to-Heal)**: Switchable **Chat | GH Workbench** panel tab (pure lightweight SVG), live stage pipeline / mini node map (OK/Warning/Error + Data Tree badges + solve ms), click-to-heal node auto-fix, HDA-style grouped Parameter Control Deck synced with 3D Spatial HUD, 1-click Bake to Layer, and 1-click Save as Miki Skill — [`specs/S7-02-visual-gh-workbench-ui.md`](specs/S7-02-visual-gh-workbench-ui.md).
+- [ ] **S7-03 (A/B/C Design Option Explorer & Parametric Form-Finding Templates)**: Multi-option side-by-side comparison cards (thumbnails + GFA/WWR/OpenBIM metric matrix + 1-click viewport preview switching + atomic Commit/Discard) and 4 validated architectural parametric templates (`skills/parametric/`: twisted tower, solar courtyard, waffle canopy, adaptive facade) — [`specs/S7-03-design-options-and-parametric-templates.md`](specs/S7-03-design-options-and-parametric-templates.md).
+
+### Milestone 8 — v1.0 Visual Rendering & Pro Drawing (Sprint 8 — see [`PRD-v1.0.md`](PRD-v1.0.md))
+- [ ] **S8-01 (`/render` Dual-Mode AI Rendering)**: BYOK AI architectural image rendering (Gemini Image / OpenAI Image / local ComfyUI) from viewport depth/clay/line captures + interactive before/after split slider.
+- [ ] **S8-02 (`/drawing` Pro Documentation)**: Section cut poche hatch fills, baseline orthogonal dimension chains, and configurable A3/A1/ArchD sheet titleblock presets.

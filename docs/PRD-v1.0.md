@@ -1,8 +1,8 @@
 # MikiRhino v1.0 Product Requirements Document (PRD)
 
 **Product**: MikiRhino — The Open Spatial AI Copilot for Rhino 8.20+ & Rhino 9  
-**Document Version**: 1.0  
-**Status**: Approved for Sprint 6 & Sprint 7 Execution  
+**Document Version**: 1.1  
+**Status**: Approved for Sprint 6 (Complete), Sprint 7 (Active) & Sprint 8 Execution  
 **License Model**: MIT Open Core (BYOK + Open Miki Skills + Built-in Loopback MCP)
 
 ---
@@ -39,7 +39,7 @@ MikiRhino v0.2.0 established an audited, rock-solid engineering core: 100% in-pr
 | **Viewport Selection & 3D HUD** | Basic selection awareness | `DisplayConduit` geometry tint | **Live Selection Chip + 3D Screen-Space Metric/Alert HUD** |
 | **OSM / Site Context (`/site`)** | Site context workflow | Not implemented | **Overpass / `.osm` / `.geojson` -> local `(0,0,0)` Extrusions + FAR/Setback Audit** |
 | **Visual Sketch-to-Edit** | Text + viewport screenshot | Viewport capture + lightbox | **Interactive Canvas Markup (Pen/Box/Arrow/Text) -> Multimodal LLM** |
-| **Parametric UX (`/grasshopper`)** | Text commands + GH nodes | `.ghx` parser + live GH adapter | **Inline Live Parameter Sliders + Debounced Preview + Apply** |
+| **Parametric UX (`/grasshopper`)** | Text commands + GH nodes | `.ghx` parser + live GH adapter | **Declarative Graph IR + Sugiyama Auto-Layout + Visual GH Workbench (SVG Pipeline, Data Tree Badges, Click-to-Heal, Control Deck, Save-as-Skill) + Parametric-First Mode + 4 Architectural Form-Finding Templates** |
 | **Multi-Option Exploration** | Linear chat turns | Single active preview | **A/B/C Option Cards (Thumbnails + GFA/WWR Matrix + 1-Click Switch)** |
 | **Rendering (`/render`)** | Cloud AI renders & animations | Native viewport styles + PNG capture | **Dual-Mode: Native Styles + BYOK AI Image / Local ComfyUI + Before/After Slider** |
 | **2D Drawings (`/drawing`)** | Sections + line weights + sheets + PDF | Section cuts + Make2D + Layout + PDF | **Adds Section Poche Hatch, Baseline Dimension Chains, Titleblock Presets** |
@@ -72,13 +72,25 @@ MikiRhino v0.2.0 established an audited, rock-solid engineering core: 100% in-pr
   - `ViewportMarkupModal`: pure HTML5 `<canvas>` supporting Pen, Box, Arrow, Text, Color, Undo, Clear; composites `<= 1280px` PNG attached to `SendPromptRequest` with camera metadata.
   - `InlineSliderCard`: renders host-pushed `ParameterControlsEvent` sliders with live readouts, debounced preview updates, and explicit **Apply** button through `SafetyGate`.
 
-### P1-1 (`S7-01`): A/B/C Design Option Explorer
-- Side-by-side option comparison cards with viewport thumbnails + GFA/WWR/OpenBIM metrics, 1-click Rhino preview switching via `DisplayConduit`, and atomic Commit (discarding unchosen temporary options).
+### P0-4 (`S7-01`): Parametric Graph IR, Auto-Layout Compiler & Parametric-First Mode
+- **User Story**: As a computational architect, I want the AI to synthesize clean, auto-laid-out Grasshopper graphs with color-coded stage groups and validated Data Tree operations instead of dead Python Breps or spaghetti wires.
+- **Acceptance Criteria**:
+  - Typed `GhGraphRecipe` IR (`net8.0`), static `GhRecipeValidator`, Sugiyama `GhAutoLayoutEngine`, and `GhGraphCompiler` producing deterministic `.ghx` and live GH build plans (`gh_build_graph`, `gh_patch_graph`, `gh_bake_outputs`).
+  - Composer `Parametric` mode toggle routes form-finding prompts to parametric GH recipes + live sliders.
 
-### P1-2 (`S7-02`): `/render` Dual-Mode BYOK AI Rendering
+### P0-5 (`S7-02`): Visual GH Workbench UI, Click-to-Heal Diagnostics & Save-as-Skill
+- **User Story**: As a designer, I want a dedicated visual Grasshopper Workbench tab showing stage health, Data Tree badges, clickable red-node auto-fix, grouped parameter decks, 1-click layer baking, and 1-click Save-as-Skill.
+- **Acceptance Criteria**:
+  - Pure lightweight SVG pipeline / mini node map inside **`Chat | GH Workbench`** tabs (`dist/index.html` gzip `< 200 KB`).
+  - Click-to-heal diagnostic routing (`ghDiagnoseNode`), HDA-style grouped Parameter Control Deck synced with 3D Spatial HUD, atomic Bake to Layer, and traversal-safe `GhSkillExporter`.
+
+### P0-6 (`S7-03`): A/B/C Design Option Explorer & 4 Parametric Architectural Form-Finding Templates
+- Side-by-side option comparison cards with viewport thumbnails + GFA/WWR/OpenBIM metrics, 1-click Rhino preview switching via `DisplayConduit`, atomic Commit/Discard, and 4 validated architectural form-finding templates under `skills/parametric/` (twisted tower, solar courtyard, waffle canopy, adaptive facade).
+
+### P1-1 (`S8-01`): `/render` Dual-Mode BYOK AI Rendering
 - Viewport depth/clay/line capture routed (after explicit confirmation) to user-configured **Gemini Image / OpenAI Image / local ComfyUI HTTP endpoint**, with interactive before/after split slider and non-overwrite PNG/JPG export.
 
-### P1-3 (`S7-03`): `/drawing` Pro Documentation
+### P1-2 (`S8-02`): `/drawing` Pro Documentation
 - Automatic section cut poche hatch fills, baseline orthogonal dimension chains, and configurable A3/A1/ArchD titleblock templates.
 
 ---
