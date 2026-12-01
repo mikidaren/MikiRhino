@@ -38,6 +38,23 @@ export interface ChatMessage {
   plan?: PlanStep[];
   viewportImage?: string;
   parameterControls?: ParameterControls;
+  designOptions?: DesignOptionSetPayload;
+}
+
+export interface DesignOptionMetrics {
+  gfaM2?: number; wwrPct?: number; far?: number; openBimIssues?: number; envelopeCompliant?: boolean;
+  customMetrics?: Record<string, string>;
+}
+export interface DesignOption {
+  optionId: string; code: 'A' | 'B' | 'C' | 'D'; title: string; summary: string; thumbnailDataUrl?: string;
+  metrics: DesignOptionMetrics; sourceKind: 'GrasshopperParameters' | 'RhinoPreviewGeometry'; targetId: string;
+  parameterValues?: Record<string, number>; previewObjectIds?: string[];
+}
+export interface DesignOptionDelta { optionId: string; gfaM2?: number; wwrPct?: number; far?: number; openBimIssues?: number }
+export interface DesignOptionSetPayload {
+  setId: string; title: string; activeOptionId?: string; isResolved: boolean; options: DesignOption[]; documentId: string;
+  resolution: 'Pending' | 'Committed' | 'Discarded' | 'Stale';
+  comparison: { bestGfaOptionId?: string; lowestIssuesOptionId?: string; deltas: DesignOptionDelta[] };
 }
 
 export interface ParameterControlItem {
@@ -127,6 +144,8 @@ export type UiToHostRequest =
   | { type: 'sendPrompt'; payload: { text: string; slashCommand?: string; architecturalMode: boolean; includeSelection?: boolean; documentId?: string; annotatedViewportImage?: string; markupNote?: string; cameraSummary?: string; markupCaptureId?: string; parametricMode?: boolean } }
   | { type: 'captureForMarkup'; payload: { width?: number; height?: number; documentId?: string } }
   | { type: 'applyParameters'; payload: ApplyParameters }
+  | { type: 'previewDesignOption' | 'commitDesignOption'; payload: { setId: string; optionId: string } }
+  | { type: 'discardDesignOptions'; payload: { setId: string } }
   | { type: 'stopRun'; payload: Record<string, never> }
   | { type: 'newChat'; payload: Record<string, never> }
   | { type: 'setExecutionMode'; payload: { yolo: boolean } }
@@ -145,6 +164,7 @@ export type HostToUiEvent =
   | { type: 'selectionChanged'; payload: { selection: SelectionSummary } }
   | { type: 'markupCaptured'; payload: MarkupCaptured }
   | { type: 'parameterControls'; payload: ParameterControls }
+  | { type: 'designOptionsUpdated'; payload: DesignOptionSetPayload }
   | { type: 'spatialInteractionsCleared'; payload: { documentId: string } }
   | { type: 'streamDelta'; payload: { messageId: string; textDelta: string } }
   | { type: 'messageCommitted'; payload: { message: ChatMessage } }

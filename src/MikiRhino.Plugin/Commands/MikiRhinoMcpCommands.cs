@@ -79,7 +79,7 @@ internal sealed class NativeMcpServer
             var builtIn = Path.Combine(Path.GetDirectoryName(typeof(NativeMcpServer).Assembly.Location)!, "skills", "builtin");
             var global = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config", "miki-rhino", "skills");
             var project = string.IsNullOrWhiteSpace(document.Path) ? null : Path.Combine(Path.GetDirectoryName(document.Path)!, ".miki-rhino", "skills");
-            var catalog = new SkillCatalog(new SkillLoader().Load(builtIn, global, project).Skills);
+            var catalog = new SkillCatalog(new SkillLoader().Load([builtIn, Path.Combine(Path.GetDirectoryName(builtIn)!, "parametric")], global, project).Skills);
             var tools = new SkillToolRegistry(new InProcessCadTools(_host, _preview, Locale), catalog, Locale);
             _server = new McpServerHost(tools, new SafetyGate(ExecutionMode.InteractiveApproval, ApproveAsync), document.RuntimeSerialNumber, locale: Locale);
             _server.Start();

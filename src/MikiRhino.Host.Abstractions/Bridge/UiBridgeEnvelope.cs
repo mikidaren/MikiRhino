@@ -44,7 +44,7 @@ public sealed record SettingsSummary(bool HasApiKey, string ProviderKind, string
 public sealed record BridgeModelDescriptor(string Id, string DisplayName, string ProviderKind);
 public sealed record BridgeSkillMetadata(string Id, string SlashCommand, string Name, string NameZh, string Description, string DescriptionZh, string Scope = "BuiltIn");
 public sealed record BridgePlanStep(string Id, string Title, string Status);
-public sealed record BridgeChatMessage(string Id, string Role, string Text, bool? IsError = null, IReadOnlyList<BridgePlanStep>? Plan = null, string? ViewportImage = null, ParameterControlsEvent? ParameterControls = null);
+public sealed record BridgeChatMessage(string Id, string Role, string Text, bool? IsError = null, IReadOnlyList<BridgePlanStep>? Plan = null, string? ViewportImage = null, ParameterControlsEvent? ParameterControls = null, DesignOptionSetPayload? DesignOptions = null);
 public sealed record BridgeSessionSummary(string Role, string Text);
 public sealed record BridgeDiffItem(string ObjectId, string Label);
 
@@ -78,6 +78,8 @@ public static class UiBridgeCodec
     };
     private static readonly IReadOnlyDictionary<string, Type> Requests = new Dictionary<string, Type>(StringComparer.Ordinal)
     {
+        ["previewDesignOption"] = typeof(PreviewDesignOptionRequest), ["commitDesignOption"] = typeof(CommitDesignOptionRequest),
+        ["discardDesignOptions"] = typeof(DiscardDesignOptionsRequest),
         ["captureForMarkup"] = typeof(CaptureForMarkupRequest), ["applyParameters"] = typeof(ApplyParametersRequest),
         ["ready"] = typeof(ReadyRequest), ["sendPrompt"] = typeof(SendPromptRequest), ["stopRun"] = typeof(StopRunRequest),
         ["newChat"] = typeof(NewChatRequest), ["undoLastTurn"] = typeof(UndoLastTurnRequest), ["reloadSkills"] = typeof(ReloadSkillsRequest), ["setExecutionMode"] = typeof(SetExecutionModeRequest),
@@ -87,6 +89,7 @@ public static class UiBridgeCodec
     };
     private static readonly IReadOnlyDictionary<string, Type> Events = new Dictionary<string, Type>(StringComparer.Ordinal)
     {
+        ["designOptionsUpdated"] = typeof(DesignOptionSetPayload),
         ["spatialInteractionsCleared"] = typeof(SpatialInteractionsClearedEvent), ["markupCaptured"] = typeof(MarkupCapturedEvent), ["parameterControls"] = typeof(ParameterControlsEvent),
         ["hydrated"] = typeof(HydratedEvent), ["streamDelta"] = typeof(StreamDeltaEvent), ["messageCommitted"] = typeof(MessageCommittedEvent),
         ["selectionChanged"] = typeof(SelectionChangedEvent),
@@ -159,6 +162,9 @@ public static class UiBridgeCodec
         "markupCaptured" => Object(p, Required("viewportName", x => BoundedText(x, 256)), Required("cameraSummary", x => BoundedText(x, 2048)),
             Required("imageDataUrl", x => Text(x) && ViewportMarkupAttachment.IsValidPng(x.GetString())), Optional("captureId", Id), Optional("documentId", Id)),
         "spatialInteractionsCleared" => Object(p, Required("documentId", Text)),
+        "designOptionsUpdated" => DesignOptionContract.SetJson(p),
+        "previewDesignOption" or "commitDesignOption" => Object(p, Required("setId", OptionId), Required("optionId", OptionId)),
+        "discardDesignOptions" => Object(p, Required("setId", OptionId)),
         "parameterControls" => ParameterCard(p),
         "applyParameters" => Object(p, Required("cardId", Id), Required("targetKind", x => Choice(x, "Grasshopper", "PythonSkill")),
             Required("targetId", Id), Required("values", ParameterValues), Required("commit", Boolean)),
@@ -208,7 +214,7 @@ public static class UiBridgeCodec
     private static bool Model(JsonElement p) => Object(p, Required("id", Text), Required("displayName", Text), Required("providerKind", Text));
     private static bool Skill(JsonElement p) => Object(p, Required("id", Id), Required("slashCommand", Text), Required("name", Text), Required("nameZh", Text), Required("description", Text), Required("descriptionZh", Text), Required("scope", x => Choice(x, "BuiltIn", "UserGlobal", "ProjectLocal")));
     private static bool Plan(JsonElement p) => Object(p, Required("id", Id), Required("title", Text), Required("status", x => Choice(x, "pending", "running", "done", "error")));
-    private static bool Message(JsonElement p) => Object(p, Required("id", Id), Required("role", x => Choice(x, "user", "assistant", "system")), Required("text", Text), Optional("isError", Boolean), Optional("plan", x => Array(x, Plan)), Optional("viewportImage", ViewportImage), Optional("parameterControls", ParameterCard));
+    private static bool Message(JsonElement p) => Object(p, Required("id", Id), Required("role", x => Choice(x, "user", "assistant", "system")), Required("text", Text), Optional("isError", Boolean), Optional("plan", x => Array(x, Plan)), Optional("viewportImage", ViewportImage), Optional("parameterControls", ParameterCard), Optional("designOptions", DesignOptionContract.SetJson));
     private static bool SessionSummary(JsonElement p) => Object(p, Required("role", x => Choice(x, "user", "assistant")), Required("text", x => Text(x) && x.GetString()!.Length <= 1200));
     private static bool ViewportImage(JsonElement p) => Text(p) && IsViewportImage(p.GetString()!);
     public static bool IsViewportImage(string value)
@@ -259,6 +265,7 @@ public static class UiBridgeCodec
     private static bool Array(JsonElement value, Func<JsonElement, bool> item) => value.ValueKind == JsonValueKind.Array && value.GetArrayLength() <= 10_000 && value.EnumerateArray().All(item);
     private static bool Text(JsonElement value) => value.ValueKind == JsonValueKind.String;
     private static bool NonEmptyText(JsonElement value) => Text(value) && !string.IsNullOrWhiteSpace(value.GetString());
+    private static bool OptionId(JsonElement value) => Text(value) && DesignOptionContract.Identifier(value.GetString());
     private static bool Id(JsonElement value) => NonEmptyText(value) && value.GetString()!.Length <= 128;
     private static bool GuidText(JsonElement value) => Text(value) && Guid.TryParse(value.GetString(), out var id) && id != Guid.Empty;
     private static bool Boolean(JsonElement value) => value.ValueKind is JsonValueKind.True or JsonValueKind.False;

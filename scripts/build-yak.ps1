@@ -40,9 +40,11 @@ try {
     foreach ($name in @('MikiRhino.Plugin.rhp', 'MikiRhino.Plugin.deps.json', 'MikiRhino.Plugin.runtimeconfig.json')) {
         Copy-PackageFile (Join-Path $built $name) $stage $name
     }
-    $skills = Join-Path $repo 'skills/builtin'
-    foreach ($file in Get-PackageFiles $skills) {
-        Copy-PackageFile $file $stage ('skills/builtin/' + (Get-PackageRelativePath $skills $file))
+    foreach ($collection in @('builtin', 'parametric')) {
+        $skills = Join-Path $repo "skills/$collection"
+        foreach ($file in Get-PackageFiles $skills) {
+            Copy-PackageFile $file $stage ("skills/$collection/" + (Get-PackageRelativePath $skills $file))
+        }
     }
     Copy-PackageFile (Join-Path $repo 'LICENSE') $stage 'LICENSE'
     Copy-PackageFile (Join-Path $repo 'src/MikiRhino.Skills/THIRD-PARTY-NOTICES.YamlDotNet.txt') $stage 'THIRD-PARTY-NOTICES.YamlDotNet.txt'

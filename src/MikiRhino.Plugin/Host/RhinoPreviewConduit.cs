@@ -14,6 +14,7 @@ public sealed class RhinoPreviewConduit(uint expectedSerial, string locale = "en
     private readonly Dictionary<Guid, GeometryBase> _deleted = [];
     private bool _disposed;
     public IReadOnlyList<PreviewItem> Items => _state.Items;
+    internal long GeometryRevision => _state.GeometryRevision;
     public IReadOnlyList<HudCallout> Callouts => _state.Callouts;
     public string? Banner => _state.Banner;
 

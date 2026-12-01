@@ -16,6 +16,7 @@
     <Compile Include="../../src/MikiRhino.Plugin/Host/GrasshopperGraphFinalization.cs" Link="Host/GrasshopperGraphFinalization.cs" />
     <Compile Include="../../src/MikiRhino.Plugin/Host/GrasshopperGraphFile.cs" Link="Host/GrasshopperGraphFile.cs" />
     <Compile Include="../../src/MikiRhino.Plugin/Host/GrasshopperGraphScriptBinding.cs" Link="Host/GrasshopperGraphScriptBinding.cs" />
+    <Compile Include="../../src/MikiRhino.Plugin/Host/GrasshopperParametricSkillSource.cs" Link="Host/GrasshopperParametricSkillSource.cs" />
     <ProjectReference Include="../../src/MikiRhino.Tools.Project/MikiRhino.Tools.Project.csproj" />
     <None Update="Fixtures/*.ghx" CopyToOutputDirectory="PreserveNewest" />
     <Using Include="Xunit" />

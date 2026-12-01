@@ -6,6 +6,7 @@ import { isViewportImage } from '../bridge/viewportImage';
 export { renderMarkdown } from '../rendering/safeMarkdown';
 import type { AppState } from '../state/store';
 import { createInlineSliderCard } from './InlineSliderCard';
+import { createOptionExplorerCard } from './OptionExplorerCard';
 
 const outcomeKeys = new Map<string, TranslationKey>([
   ['idle', 'outcome.idle'],
@@ -41,6 +42,7 @@ function messageView(openImage: (image: string) => void, send: SendRequest) {
   element.append(role, body, capture.element);
   let previous: string | undefined; let locale = '';
   let card: ReturnType<typeof createInlineSliderCard> | null = null; let cardKey = '';
+  let options: ReturnType<typeof createOptionExplorerCard> | null = null; let optionKey = ''; let optionLocale = '';
   return {
     element,
     update(message: ChatMessage, state: AppState) {
@@ -54,6 +56,15 @@ function messageView(openImage: (image: string) => void, send: SendRequest) {
         body.replaceChildren(renderMarkdown(message.text));
         previous = message.text; locale = state.locale;
       }
+      const designOptions = message.designOptions;
+      const nextOptions = designOptions ? JSON.stringify(designOptions) : '';
+      if (nextOptions !== optionKey) {
+        if (options && designOptions) options.update(designOptions);
+        else { options?.dispose(); options = designOptions ? createOptionExplorerCard(designOptions, send, openImage) : null; if (options) element.append(options.element); }
+        optionKey = nextOptions;
+      }
+      if (optionLocale !== state.locale) { options?.updateLabels(); optionLocale = state.locale; }
+      options?.setStatus({ disabled: state.busy, stale: designOptions?.documentId !== state.documentId || !state.designOptionSets[designOptions?.setId ?? ''] });
       const controls = message.parameterControls;
       const nextKey = controls ? JSON.stringify(controls) : '';
       if (nextKey !== cardKey) {
@@ -70,7 +81,7 @@ function messageView(openImage: (image: string) => void, send: SendRequest) {
       card?.setStatus({ disabled: state.busy,
         stale: !controls || controls.documentId !== state.documentId || !state.activeParameterCardIds.includes(controls.cardId) });
     },
-    dispose() { card?.dispose(); card = null; element.remove(); },
+    dispose() { card?.dispose(); card = null; options?.dispose(); options = null; element.remove(); },
   };
 }
 

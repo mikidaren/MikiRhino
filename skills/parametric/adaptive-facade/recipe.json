@@ -1,0 +1,541 @@
+{
+  "recipeVersion": "1.0",
+  "name": "Adaptive Facade",
+  "description": "Glazed facade cells, solid mullions and solar-angle-driven louver blades with geometric WWR.",
+  "nodes": [
+    {
+      "id": "input_width_m",
+      "component": "NumberSlider",
+      "stageId": "01_inputs",
+      "nickName": "width_m",
+      "slider": {
+        "min": 12,
+        "max": 48,
+        "value": 24,
+        "decimals": 1,
+        "unit": "m"
+      }
+    },
+    {
+      "id": "pack_0",
+      "component": "Python3Script",
+      "stageId": "01_inputs",
+      "nickName": "Set width_m",
+      "scriptCode": "import json\np = {}\np['width_m'] = float(y)\na = json.dumps(p, sort_keys=True, separators=(\",\", \":\"))\n"
+    },
+    {
+      "id": "input_height_m",
+      "component": "NumberSlider",
+      "stageId": "01_inputs",
+      "nickName": "height_m",
+      "slider": {
+        "min": 12,
+        "max": 36,
+        "value": 18,
+        "decimals": 1,
+        "unit": "m"
+      }
+    },
+    {
+      "id": "pack_1",
+      "component": "Python3Script",
+      "stageId": "01_inputs",
+      "nickName": "Set height_m",
+      "scriptCode": "import json\np = json.loads(str(x))\np['height_m'] = float(y)\na = json.dumps(p, sort_keys=True, separators=(\",\", \":\"))\n"
+    },
+    {
+      "id": "input_column_count",
+      "component": "NumberSlider",
+      "stageId": "01_inputs",
+      "nickName": "column_count",
+      "slider": {
+        "min": 4,
+        "max": 24,
+        "value": 12,
+        "decimals": 0,
+        "unit": "count"
+      }
+    },
+    {
+      "id": "pack_2",
+      "component": "Python3Script",
+      "stageId": "01_inputs",
+      "nickName": "Set column_count",
+      "scriptCode": "import json\np = json.loads(str(x))\np['column_count'] = float(y)\na = json.dumps(p, sort_keys=True, separators=(\",\", \":\"))\n"
+    },
+    {
+      "id": "input_row_count",
+      "component": "NumberSlider",
+      "stageId": "01_inputs",
+      "nickName": "row_count",
+      "slider": {
+        "min": 3,
+        "max": 12,
+        "value": 6,
+        "decimals": 0,
+        "unit": "count"
+      }
+    },
+    {
+      "id": "pack_3",
+      "component": "Python3Script",
+      "stageId": "01_inputs",
+      "nickName": "Set row_count",
+      "scriptCode": "import json\np = json.loads(str(x))\np['row_count'] = float(y)\na = json.dumps(p, sort_keys=True, separators=(\",\", \":\"))\n"
+    },
+    {
+      "id": "input_louver_depth_m",
+      "component": "NumberSlider",
+      "stageId": "01_inputs",
+      "nickName": "louver_depth_m",
+      "slider": {
+        "min": 0.2,
+        "max": 0.8,
+        "value": 0.6,
+        "decimals": 2,
+        "unit": "m"
+      }
+    },
+    {
+      "id": "pack_4",
+      "component": "Python3Script",
+      "stageId": "01_inputs",
+      "nickName": "Set louver_depth_m",
+      "scriptCode": "import json\np = json.loads(str(x))\np['louver_depth_m'] = float(y)\na = json.dumps(p, sort_keys=True, separators=(\",\", \":\"))\n"
+    },
+    {
+      "id": "input_sun_elevation_deg",
+      "component": "NumberSlider",
+      "stageId": "01_inputs",
+      "nickName": "sun_elevation_deg",
+      "slider": {
+        "min": 5,
+        "max": 85,
+        "value": 45,
+        "decimals": 0,
+        "unit": "deg"
+      }
+    },
+    {
+      "id": "pack_5",
+      "component": "Python3Script",
+      "stageId": "01_inputs",
+      "nickName": "Set sun_elevation_deg",
+      "scriptCode": "import json\np = json.loads(str(x))\np['sun_elevation_deg'] = float(y)\na = json.dumps(p, sort_keys=True, separators=(\",\", \":\"))\n"
+    },
+    {
+      "id": "input_sun_azimuth_deg",
+      "component": "NumberSlider",
+      "stageId": "01_inputs",
+      "nickName": "sun_azimuth_deg",
+      "slider": {
+        "min": -80,
+        "max": 80,
+        "value": 30,
+        "decimals": 0,
+        "unit": "deg"
+      }
+    },
+    {
+      "id": "pack_6",
+      "component": "Python3Script",
+      "stageId": "01_inputs",
+      "nickName": "Set sun_azimuth_deg",
+      "scriptCode": "import json\np = json.loads(str(x))\np['sun_azimuth_deg'] = float(y)\na = json.dumps(p, sort_keys=True, separators=(\",\", \":\"))\n"
+    },
+    {
+      "id": "input_rotation_offset_deg",
+      "component": "NumberSlider",
+      "stageId": "01_inputs",
+      "nickName": "rotation_offset_deg",
+      "slider": {
+        "min": -30,
+        "max": 30,
+        "value": 0,
+        "decimals": 0,
+        "unit": "deg"
+      }
+    },
+    {
+      "id": "pack_7",
+      "component": "Python3Script",
+      "stageId": "01_inputs",
+      "nickName": "Set rotation_offset_deg",
+      "scriptCode": "import json\np = json.loads(str(x))\np['rotation_offset_deg'] = float(y)\na = json.dumps(p, sort_keys=True, separators=(\",\", \":\"))\n"
+    },
+    {
+      "id": "input_model_units_per_m",
+      "component": "NumberSlider",
+      "stageId": "01_inputs",
+      "nickName": "model_units_per_m",
+      "slider": {
+        "min": 1e-06,
+        "max": 1000,
+        "value": 1,
+        "decimals": 6,
+        "unit": "model units/m"
+      }
+    },
+    {
+      "id": "pack_8",
+      "component": "Python3Script",
+      "stageId": "01_inputs",
+      "nickName": "Set model_units_per_m",
+      "scriptCode": "import json\np = json.loads(str(x))\np['model_units_per_m'] = float(y)\na = json.dumps(p, sort_keys=True, separators=(\",\", \":\"))\n"
+    },
+    {
+      "id": "input_tolerance_m",
+      "component": "NumberSlider",
+      "stageId": "01_inputs",
+      "nickName": "tolerance_m",
+      "slider": {
+        "min": 1e-06,
+        "max": 0.01,
+        "value": 0.001,
+        "decimals": 6,
+        "unit": "m"
+      }
+    },
+    {
+      "id": "pack_9",
+      "component": "Python3Script",
+      "stageId": "01_inputs",
+      "nickName": "Set tolerance_m",
+      "scriptCode": "import json\np = json.loads(str(x))\np['tolerance_m'] = float(y)\na = json.dumps(p, sort_keys=True, separators=(\",\", \":\"))\n"
+    },
+    {
+      "id": "glass_panels",
+      "component": "Python3Script",
+      "stageId": "02_massing",
+      "nickName": "Inset glazed facade panels",
+      "scriptCode": "import json\nimport math\nimport Rhino\nimport Rhino.Geometry as rg\np = json.loads(str(x))\nmessages = {\n    'template.units': ('Set model_units_per_m to match the explicitly bound Rhino document.', '请将每米模型单位数设置为与显式绑定的 Rhino 文档一致。'),\n    'template.feature': ('The smallest feature must exceed ten construction tolerances.', '最小构造尺寸必须大于十倍构造公差。'),\n    'template.geometry': ('Exact geometry construction failed validation.', '精确几何构造未通过校验。')\n}\ndef fail(key):\n    raise ValueError(messages[key][0])\nu = p['model_units_per_m']\ntol_m = p['tolerance_m']\ndoc = globals().get('__rhino_doc__')\nif doc is not None:\n    if str(doc.ModelUnitSystem) in ('None', 'Unset', 'CustomUnits'):\n        fail('template.units')\n    expected = Rhino.RhinoMath.UnitScale(Rhino.UnitSystem.Meters, doc.ModelUnitSystem)\n    if abs(u - expected) > max(0.000001, expected * 0.000001):\n        fail('template.units')\n    tol_m = max(tol_m, doc.ModelAbsoluteTolerance / u)\ntol = tol_m * u\ndef feature(value):\n    if value <= 10 * tol_m:\n        fail('template.feature')\ndef checked(geometry, solid=False):\n    if geometry is None or not geometry.IsValid or (solid and not geometry.IsSolid):\n        fail('template.geometry')\n    return geometry\nw, h = p['width_m'], p['height_m']\ncolumns, rows = int(p['column_count']), int(p['row_count'])\ncw, ch, frame = w / columns, h / rows, 0.06\naltitude = math.radians(p['sun_elevation_deg'])\nazimuth = math.radians(p['sun_azimuth_deg'])\nangle = min(85.0, max(0.0, math.degrees(math.atan2(math.cos(azimuth) * math.cos(altitude), math.sin(altitude))) + p['rotation_offset_deg']))\n\nfeature(min(frame, cw - 2 * frame, ch - 2 * frame))\na = []\nfor row in range(rows):\n    for column in range(columns):\n        left, right = -w / 2 + column * cw + frame, -w / 2 + (column + 1) * cw - frame\n        bottom, top = row * ch + frame, (row + 1) * ch - frame\n        corners = [rg.Point3d(left * u, 0, bottom * u), rg.Point3d(right * u, 0, bottom * u), rg.Point3d(right * u, 0, top * u), rg.Point3d(left * u, 0, top * u)]\n        a.append(checked(rg.Brep.CreateFromCornerPoints(corners[0], corners[1], corners[2], corners[3], tol)))\n"
+    },
+    {
+      "id": "louver_blades",
+      "component": "Python3Script",
+      "stageId": "03_facade",
+      "nickName": "Solar aligned solid louver blades",
+      "scriptCode": "import json\nimport math\nimport Rhino\nimport Rhino.Geometry as rg\np = json.loads(str(x))\nmessages = {\n    'template.units': ('Set model_units_per_m to match the explicitly bound Rhino document.', '请将每米模型单位数设置为与显式绑定的 Rhino 文档一致。'),\n    'template.feature': ('The smallest feature must exceed ten construction tolerances.', '最小构造尺寸必须大于十倍构造公差。'),\n    'template.geometry': ('Exact geometry construction failed validation.', '精确几何构造未通过校验。')\n}\ndef fail(key):\n    raise ValueError(messages[key][0])\nu = p['model_units_per_m']\ntol_m = p['tolerance_m']\ndoc = globals().get('__rhino_doc__')\nif doc is not None:\n    if str(doc.ModelUnitSystem) in ('None', 'Unset', 'CustomUnits'):\n        fail('template.units')\n    expected = Rhino.RhinoMath.UnitScale(Rhino.UnitSystem.Meters, doc.ModelUnitSystem)\n    if abs(u - expected) > max(0.000001, expected * 0.000001):\n        fail('template.units')\n    tol_m = max(tol_m, doc.ModelAbsoluteTolerance / u)\ntol = tol_m * u\ndef feature(value):\n    if value <= 10 * tol_m:\n        fail('template.feature')\ndef checked(geometry, solid=False):\n    if geometry is None or not geometry.IsValid or (solid and not geometry.IsSolid):\n        fail('template.geometry')\n    return geometry\nw, h = p['width_m'], p['height_m']\ncolumns, rows = int(p['column_count']), int(p['row_count'])\ncw, ch, frame = w / columns, h / rows, 0.06\naltitude = math.radians(p['sun_elevation_deg'])\nazimuth = math.radians(p['sun_azimuth_deg'])\nangle = min(85.0, max(0.0, math.degrees(math.atan2(math.cos(azimuth) * math.cos(altitude), math.sin(altitude))) + p['rotation_offset_deg']))\n\nthickness = 0.04\nfeature(thickness)\na = []\nfor row in range(rows):\n    for column in range(columns):\n        blade = checked(rg.Box(rg.Plane.WorldXY, rg.Interval(-(cw - 0.04) / 2 * u, (cw - 0.04) / 2 * u), rg.Interval(-p['louver_depth_m'] / 2 * u, p['louver_depth_m'] / 2 * u), rg.Interval(-thickness / 2 * u, thickness / 2 * u)).ToBrep(), True)\n        blade.Transform(rg.Transform.Rotation(math.radians(angle), rg.Vector3d.XAxis, rg.Point3d.Origin))\n        blade.Transform(rg.Transform.Translation((-w / 2 + (column + 0.5) * cw) * u, -(p['louver_depth_m'] / 2 + 0.1) * u, (row + 0.5) * ch * u))\n        a.append(checked(blade, True))\n"
+    },
+    {
+      "id": "facade_frames",
+      "component": "Python3Script",
+      "stageId": "03_facade",
+      "nickName": "Continuous solid mullions and transoms",
+      "scriptCode": "import json\nimport math\nimport Rhino\nimport Rhino.Geometry as rg\np = json.loads(str(x))\nmessages = {\n    'template.units': ('Set model_units_per_m to match the explicitly bound Rhino document.', '请将每米模型单位数设置为与显式绑定的 Rhino 文档一致。'),\n    'template.feature': ('The smallest feature must exceed ten construction tolerances.', '最小构造尺寸必须大于十倍构造公差。'),\n    'template.geometry': ('Exact geometry construction failed validation.', '精确几何构造未通过校验。')\n}\ndef fail(key):\n    raise ValueError(messages[key][0])\nu = p['model_units_per_m']\ntol_m = p['tolerance_m']\ndoc = globals().get('__rhino_doc__')\nif doc is not None:\n    if str(doc.ModelUnitSystem) in ('None', 'Unset', 'CustomUnits'):\n        fail('template.units')\n    expected = Rhino.RhinoMath.UnitScale(Rhino.UnitSystem.Meters, doc.ModelUnitSystem)\n    if abs(u - expected) > max(0.000001, expected * 0.000001):\n        fail('template.units')\n    tol_m = max(tol_m, doc.ModelAbsoluteTolerance / u)\ntol = tol_m * u\ndef feature(value):\n    if value <= 10 * tol_m:\n        fail('template.feature')\ndef checked(geometry, solid=False):\n    if geometry is None or not geometry.IsValid or (solid and not geometry.IsSolid):\n        fail('template.geometry')\n    return geometry\nw, h = p['width_m'], p['height_m']\ncolumns, rows = int(p['column_count']), int(p['row_count'])\ncw, ch, frame = w / columns, h / rows, 0.06\naltitude = math.radians(p['sun_elevation_deg'])\nazimuth = math.radians(p['sun_azimuth_deg'])\nangle = min(85.0, max(0.0, math.degrees(math.atan2(math.cos(azimuth) * math.cos(altitude), math.sin(altitude))) + p['rotation_offset_deg']))\n\nfeature(frame)\na = []\nfor column in range(columns + 1):\n    center = -w / 2 + column * cw\n    left, right = max(-w / 2, center - frame), min(w / 2, center + frame)\n    a.append(checked(rg.Box(rg.Plane.WorldXY, rg.Interval(left * u, right * u), rg.Interval(-0.05 * u, 0.05 * u), rg.Interval(0, h * u)).ToBrep(), True))\nfor row in range(rows + 1):\n    center = row * ch\n    bottom, top = max(0, center - frame), min(h, center + frame)\n    a.append(checked(rg.Box(rg.Plane.WorldXY, rg.Interval(-w / 2 * u, w / 2 * u), rg.Interval(-0.05 * u, 0.05 * u), rg.Interval(bottom * u, top * u)).ToBrep(), True))\n"
+    },
+    {
+      "id": "metric_summary",
+      "component": "Python3Script",
+      "stageId": "04_metrics",
+      "nickName": "Design metrics",
+      "scriptCode": "import json\nimport math\np = json.loads(str(x))\nw, h = p['width_m'], p['height_m']\ncolumns, rows = int(p['column_count']), int(p['row_count'])\ncw, ch, frame = w / columns, h / rows, 0.06\naltitude = math.radians(p['sun_elevation_deg'])\nazimuth = math.radians(p['sun_azimuth_deg'])\nangle = min(85.0, max(0.0, math.degrees(math.atan2(math.cos(azimuth) * math.cos(altitude), math.sin(altitude))) + p['rotation_offset_deg']))\n\nglass = columns * rows * (cw - 2 * frame) * (ch - 2 * frame)\na = 'Glazed area (m2): {:.2f}\\nGeometric WWR (%): {:.2f}\\nPanel and louver count: {}\\nLouver tilt from horizontal (deg): {:.2f}\\nFacade area (m2): {:.2f}'.format(glass, 100 * glass / (w * h), columns * rows, angle, w * h)\n"
+    },
+    {
+      "id": "metrics_output",
+      "component": "Panel",
+      "stageId": "05_output",
+      "nickName": "Design metrics (SI units)",
+      "panelText": ""
+    },
+    {
+      "id": "wwr_scalar",
+      "component": "Python3Script",
+      "stageId": "04_metrics",
+      "nickName": "WWR_pct",
+      "scriptCode": "import json\nimport math\np = json.loads(str(x))\nw, h = p['width_m'], p['height_m']\ncolumns, rows = int(p['column_count']), int(p['row_count'])\ncw, ch, frame = w / columns, h / rows, 0.06\naltitude = math.radians(p['sun_elevation_deg'])\nazimuth = math.radians(p['sun_azimuth_deg'])\nangle = min(85.0, max(0.0, math.degrees(math.atan2(math.cos(azimuth) * math.cos(altitude), math.sin(altitude))) + p['rotation_offset_deg']))\n\nglass = columns * rows * (cw - 2 * frame) * (ch - 2 * frame)\na = 100 * glass / (w * h)\n"
+    },
+    {
+      "id": "wwr_scalar_readout",
+      "component": "Panel",
+      "stageId": "05_output",
+      "nickName": "WWR pct total",
+      "panelText": ""
+    },
+    {
+      "id": "measured_area",
+      "component": "Area",
+      "stageId": "04_metrics",
+      "nickName": "Glazed cell area (model units squared)"
+    },
+    {
+      "id": "area_in_m2",
+      "component": "Python3Script",
+      "stageId": "04_metrics",
+      "nickName": "Glazed cell area (m2)",
+      "scriptCode": "import json\np = json.loads(str(y))\na = float(x) / p['model_units_per_m'] ** 2\n"
+    },
+    {
+      "id": "area_output",
+      "component": "Panel",
+      "stageId": "05_output",
+      "nickName": "Glazed cell area (m2, one value per part)",
+      "panelText": ""
+    },
+    {
+      "id": "glass_output",
+      "component": "BrepParam",
+      "stageId": "05_output",
+      "nickName": "Glazed panels"
+    },
+    {
+      "id": "louvers_output",
+      "component": "BrepParam",
+      "stageId": "05_output",
+      "nickName": "Louver blades"
+    },
+    {
+      "id": "frames_output",
+      "component": "BrepParam",
+      "stageId": "05_output",
+      "nickName": "Facade framing"
+    }
+  ],
+  "wires": [
+    {
+      "fromNodeId": "input_width_m",
+      "fromOutput": "Value",
+      "toNodeId": "pack_0",
+      "toInput": "y"
+    },
+    {
+      "fromNodeId": "input_height_m",
+      "fromOutput": "Value",
+      "toNodeId": "pack_1",
+      "toInput": "y"
+    },
+    {
+      "fromNodeId": "pack_0",
+      "fromOutput": "a",
+      "toNodeId": "pack_1",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "input_column_count",
+      "fromOutput": "Value",
+      "toNodeId": "pack_2",
+      "toInput": "y"
+    },
+    {
+      "fromNodeId": "pack_1",
+      "fromOutput": "a",
+      "toNodeId": "pack_2",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "input_row_count",
+      "fromOutput": "Value",
+      "toNodeId": "pack_3",
+      "toInput": "y"
+    },
+    {
+      "fromNodeId": "pack_2",
+      "fromOutput": "a",
+      "toNodeId": "pack_3",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "input_louver_depth_m",
+      "fromOutput": "Value",
+      "toNodeId": "pack_4",
+      "toInput": "y"
+    },
+    {
+      "fromNodeId": "pack_3",
+      "fromOutput": "a",
+      "toNodeId": "pack_4",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "input_sun_elevation_deg",
+      "fromOutput": "Value",
+      "toNodeId": "pack_5",
+      "toInput": "y"
+    },
+    {
+      "fromNodeId": "pack_4",
+      "fromOutput": "a",
+      "toNodeId": "pack_5",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "input_sun_azimuth_deg",
+      "fromOutput": "Value",
+      "toNodeId": "pack_6",
+      "toInput": "y"
+    },
+    {
+      "fromNodeId": "pack_5",
+      "fromOutput": "a",
+      "toNodeId": "pack_6",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "input_rotation_offset_deg",
+      "fromOutput": "Value",
+      "toNodeId": "pack_7",
+      "toInput": "y"
+    },
+    {
+      "fromNodeId": "pack_6",
+      "fromOutput": "a",
+      "toNodeId": "pack_7",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "input_model_units_per_m",
+      "fromOutput": "Value",
+      "toNodeId": "pack_8",
+      "toInput": "y"
+    },
+    {
+      "fromNodeId": "pack_7",
+      "fromOutput": "a",
+      "toNodeId": "pack_8",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "input_tolerance_m",
+      "fromOutput": "Value",
+      "toNodeId": "pack_9",
+      "toInput": "y"
+    },
+    {
+      "fromNodeId": "pack_8",
+      "fromOutput": "a",
+      "toNodeId": "pack_9",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "pack_9",
+      "fromOutput": "a",
+      "toNodeId": "glass_panels",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "pack_9",
+      "fromOutput": "a",
+      "toNodeId": "louver_blades",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "pack_9",
+      "fromOutput": "a",
+      "toNodeId": "facade_frames",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "pack_9",
+      "fromOutput": "a",
+      "toNodeId": "metric_summary",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "metric_summary",
+      "fromOutput": "a",
+      "toNodeId": "metrics_output",
+      "toInput": "Text"
+    },
+    {
+      "fromNodeId": "pack_9",
+      "fromOutput": "a",
+      "toNodeId": "wwr_scalar",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "wwr_scalar",
+      "fromOutput": "a",
+      "toNodeId": "wwr_scalar_readout",
+      "toInput": "Text"
+    },
+    {
+      "fromNodeId": "glass_panels",
+      "fromOutput": "a",
+      "toNodeId": "measured_area",
+      "toInput": "Geometry"
+    },
+    {
+      "fromNodeId": "pack_9",
+      "fromOutput": "a",
+      "toNodeId": "area_in_m2",
+      "toInput": "y"
+    },
+    {
+      "fromNodeId": "measured_area",
+      "fromOutput": "Area",
+      "toNodeId": "area_in_m2",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "area_in_m2",
+      "fromOutput": "a",
+      "toNodeId": "area_output",
+      "toInput": "Text"
+    },
+    {
+      "fromNodeId": "glass_panels",
+      "fromOutput": "a",
+      "toNodeId": "glass_output",
+      "toInput": "Brep"
+    },
+    {
+      "fromNodeId": "louver_blades",
+      "fromOutput": "a",
+      "toNodeId": "louvers_output",
+      "toInput": "Brep"
+    },
+    {
+      "fromNodeId": "facade_frames",
+      "fromOutput": "a",
+      "toNodeId": "frames_output",
+      "toInput": "Brep"
+    }
+  ],
+  "stages": [
+    {
+      "id": "01_inputs",
+      "title": "Inputs",
+      "colorHex": "#1e40af"
+    },
+    {
+      "id": "02_massing",
+      "title": "Massing / Form",
+      "colorHex": "#047857"
+    },
+    {
+      "id": "03_facade",
+      "title": "Facade / Detail",
+      "colorHex": "#0f766e"
+    },
+    {
+      "id": "04_metrics",
+      "title": "Metrics",
+      "colorHex": "#b45309"
+    },
+    {
+      "id": "05_output",
+      "title": "Output",
+      "colorHex": "#6d28d9"
+    }
+  ],
+  "bakeTargets": [
+    {
+      "nodeId": "glass_output",
+      "outputName": "Brep",
+      "layerName": "Miki::Adaptive Facade::Glazed panels",
+      "displayColorHex": "#8bb7c9"
+    },
+    {
+      "nodeId": "louvers_output",
+      "outputName": "Brep",
+      "layerName": "Miki::Adaptive Facade::Louver blades",
+      "displayColorHex": "#b0a084"
+    },
+    {
+      "nodeId": "frames_output",
+      "outputName": "Brep",
+      "layerName": "Miki::Adaptive Facade::Facade framing",
+      "displayColorHex": "#5f707c"
+    }
+  ]
+}

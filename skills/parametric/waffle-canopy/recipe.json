@@ -1,0 +1,452 @@
+{
+  "recipeVersion": "1.0",
+  "name": "Waffle Canopy",
+  "description": "Exact quadratic canopy patches and solid orthogonal ribs around an open central skylight.",
+  "nodes": [
+    {
+      "id": "input_span_x_m",
+      "component": "NumberSlider",
+      "stageId": "01_inputs",
+      "nickName": "span_x_m",
+      "slider": {
+        "min": 12,
+        "max": 36,
+        "value": 24,
+        "decimals": 1,
+        "unit": "m"
+      }
+    },
+    {
+      "id": "pack_0",
+      "component": "Python3Script",
+      "stageId": "01_inputs",
+      "nickName": "Set span_x_m",
+      "scriptCode": "import json\np = {}\np['span_x_m'] = float(y)\na = json.dumps(p, sort_keys=True, separators=(\",\", \":\"))\n"
+    },
+    {
+      "id": "input_span_y_m",
+      "component": "NumberSlider",
+      "stageId": "01_inputs",
+      "nickName": "span_y_m",
+      "slider": {
+        "min": 10,
+        "max": 30,
+        "value": 18,
+        "decimals": 1,
+        "unit": "m"
+      }
+    },
+    {
+      "id": "pack_1",
+      "component": "Python3Script",
+      "stageId": "01_inputs",
+      "nickName": "Set span_y_m",
+      "scriptCode": "import json\np = json.loads(str(x))\np['span_y_m'] = float(y)\na = json.dumps(p, sort_keys=True, separators=(\",\", \":\"))\n"
+    },
+    {
+      "id": "input_rise_m",
+      "component": "NumberSlider",
+      "stageId": "01_inputs",
+      "nickName": "rise_m",
+      "slider": {
+        "min": 1,
+        "max": 6,
+        "value": 3,
+        "decimals": 1,
+        "unit": "m"
+      }
+    },
+    {
+      "id": "pack_2",
+      "component": "Python3Script",
+      "stageId": "01_inputs",
+      "nickName": "Set rise_m",
+      "scriptCode": "import json\np = json.loads(str(x))\np['rise_m'] = float(y)\na = json.dumps(p, sort_keys=True, separators=(\",\", \":\"))\n"
+    },
+    {
+      "id": "input_rib_spacing_m",
+      "component": "NumberSlider",
+      "stageId": "01_inputs",
+      "nickName": "rib_spacing_m",
+      "slider": {
+        "min": 0.8,
+        "max": 3,
+        "value": 1.5,
+        "decimals": 1,
+        "unit": "m"
+      }
+    },
+    {
+      "id": "pack_3",
+      "component": "Python3Script",
+      "stageId": "01_inputs",
+      "nickName": "Set rib_spacing_m",
+      "scriptCode": "import json\np = json.loads(str(x))\np['rib_spacing_m'] = float(y)\na = json.dumps(p, sort_keys=True, separators=(\",\", \":\"))\n"
+    },
+    {
+      "id": "input_rib_depth_m",
+      "component": "NumberSlider",
+      "stageId": "01_inputs",
+      "nickName": "rib_depth_m",
+      "slider": {
+        "min": 0.25,
+        "max": 1,
+        "value": 0.5,
+        "decimals": 2,
+        "unit": "m"
+      }
+    },
+    {
+      "id": "pack_4",
+      "component": "Python3Script",
+      "stageId": "01_inputs",
+      "nickName": "Set rib_depth_m",
+      "scriptCode": "import json\np = json.loads(str(x))\np['rib_depth_m'] = float(y)\na = json.dumps(p, sort_keys=True, separators=(\",\", \":\"))\n"
+    },
+    {
+      "id": "input_rib_width_m",
+      "component": "NumberSlider",
+      "stageId": "01_inputs",
+      "nickName": "rib_width_m",
+      "slider": {
+        "min": 0.08,
+        "max": 0.3,
+        "value": 0.12,
+        "decimals": 2,
+        "unit": "m"
+      }
+    },
+    {
+      "id": "pack_5",
+      "component": "Python3Script",
+      "stageId": "01_inputs",
+      "nickName": "Set rib_width_m",
+      "scriptCode": "import json\np = json.loads(str(x))\np['rib_width_m'] = float(y)\na = json.dumps(p, sort_keys=True, separators=(\",\", \":\"))\n"
+    },
+    {
+      "id": "input_skylight_ratio",
+      "component": "NumberSlider",
+      "stageId": "01_inputs",
+      "nickName": "skylight_ratio",
+      "slider": {
+        "min": 0.1,
+        "max": 0.4,
+        "value": 0.2,
+        "decimals": 2,
+        "unit": "ratio"
+      }
+    },
+    {
+      "id": "pack_6",
+      "component": "Python3Script",
+      "stageId": "01_inputs",
+      "nickName": "Set skylight_ratio",
+      "scriptCode": "import json\np = json.loads(str(x))\np['skylight_ratio'] = float(y)\na = json.dumps(p, sort_keys=True, separators=(\",\", \":\"))\n"
+    },
+    {
+      "id": "input_model_units_per_m",
+      "component": "NumberSlider",
+      "stageId": "01_inputs",
+      "nickName": "model_units_per_m",
+      "slider": {
+        "min": 1e-06,
+        "max": 1000,
+        "value": 1,
+        "decimals": 6,
+        "unit": "model units/m"
+      }
+    },
+    {
+      "id": "pack_7",
+      "component": "Python3Script",
+      "stageId": "01_inputs",
+      "nickName": "Set model_units_per_m",
+      "scriptCode": "import json\np = json.loads(str(x))\np['model_units_per_m'] = float(y)\na = json.dumps(p, sort_keys=True, separators=(\",\", \":\"))\n"
+    },
+    {
+      "id": "input_tolerance_m",
+      "component": "NumberSlider",
+      "stageId": "01_inputs",
+      "nickName": "tolerance_m",
+      "slider": {
+        "min": 1e-06,
+        "max": 0.01,
+        "value": 0.001,
+        "decimals": 6,
+        "unit": "m"
+      }
+    },
+    {
+      "id": "pack_8",
+      "component": "Python3Script",
+      "stageId": "01_inputs",
+      "nickName": "Set tolerance_m",
+      "scriptCode": "import json\np = json.loads(str(x))\np['tolerance_m'] = float(y)\na = json.dumps(p, sort_keys=True, separators=(\",\", \":\"))\n"
+    },
+    {
+      "id": "canopy_shell",
+      "component": "Python3Script",
+      "stageId": "02_massing",
+      "nickName": "Quadratic shell with skylight opening",
+      "scriptCode": "import json\nimport math\nimport Rhino\nimport Rhino.Geometry as rg\np = json.loads(str(x))\nmessages = {\n    'template.units': ('Set model_units_per_m to match the explicitly bound Rhino document.', '请将每米模型单位数设置为与显式绑定的 Rhino 文档一致。'),\n    'template.feature': ('The smallest feature must exceed ten construction tolerances.', '最小构造尺寸必须大于十倍构造公差。'),\n    'template.geometry': ('Exact geometry construction failed validation.', '精确几何构造未通过校验。')\n}\ndef fail(key):\n    raise ValueError(messages[key][0])\nu = p['model_units_per_m']\ntol_m = p['tolerance_m']\ndoc = globals().get('__rhino_doc__')\nif doc is not None:\n    if str(doc.ModelUnitSystem) in ('None', 'Unset', 'CustomUnits'):\n        fail('template.units')\n    expected = Rhino.RhinoMath.UnitScale(Rhino.UnitSystem.Meters, doc.ModelUnitSystem)\n    if abs(u - expected) > max(0.000001, expected * 0.000001):\n        fail('template.units')\n    tol_m = max(tol_m, doc.ModelAbsoluteTolerance / u)\ntol = tol_m * u\ndef feature(value):\n    if value <= 10 * tol_m:\n        fail('template.feature')\ndef checked(geometry, solid=False):\n    if geometry is None or not geometry.IsValid or (solid and not geometry.IsSolid):\n        fail('template.geometry')\n    return geometry\nlx, ly = p['span_x_m'], p['span_y_m']\nfeature(min(p['rib_width_m'], p['rib_depth_m']))\nsurface = rg.NurbsSurface.Create(3, False, 3, 3, 3, 3)\nsurface.KnotsU.CreateUniformKnots(1.0)\nsurface.KnotsV.CreateUniformKnots(1.0)\nfor i in range(3):\n    for j in range(3):\n        z = 4.0 + (4 * p['rise_m'] if i == 1 and j == 1 else 0)\n        surface.Points.SetPoint(i, j, (i - 1) * lx / 2 * u, (j - 1) * ly / 2 * u, z * u)\nchecked(surface)\nlo, hi = (1 - p['skylight_ratio']) / 2, (1 + p['skylight_ratio']) / 2\ndomains = [(0, lo, 0, 1), (hi, 1, 0, 1), (lo, hi, 0, lo), (lo, hi, hi, 1)]\na = [checked(surface.Trim(rg.Interval(u0, u1), rg.Interval(v0, v1)).ToBrep()) for u0, u1, v0, v1 in domains]\n"
+    },
+    {
+      "id": "waffle_ribs",
+      "component": "Python3Script",
+      "stageId": "03_facade",
+      "nickName": "Exact closed quadratic ribs",
+      "scriptCode": "import json\nimport math\nimport Rhino\nimport Rhino.Geometry as rg\np = json.loads(str(x))\nmessages = {\n    'template.units': ('Set model_units_per_m to match the explicitly bound Rhino document.', '请将每米模型单位数设置为与显式绑定的 Rhino 文档一致。'),\n    'template.feature': ('The smallest feature must exceed ten construction tolerances.', '最小构造尺寸必须大于十倍构造公差。'),\n    'template.geometry': ('Exact geometry construction failed validation.', '精确几何构造未通过校验。')\n}\ndef fail(key):\n    raise ValueError(messages[key][0])\nu = p['model_units_per_m']\ntol_m = p['tolerance_m']\ndoc = globals().get('__rhino_doc__')\nif doc is not None:\n    if str(doc.ModelUnitSystem) in ('None', 'Unset', 'CustomUnits'):\n        fail('template.units')\n    expected = Rhino.RhinoMath.UnitScale(Rhino.UnitSystem.Meters, doc.ModelUnitSystem)\n    if abs(u - expected) > max(0.000001, expected * 0.000001):\n        fail('template.units')\n    tol_m = max(tol_m, doc.ModelAbsoluteTolerance / u)\ntol = tol_m * u\ndef feature(value):\n    if value <= 10 * tol_m:\n        fail('template.feature')\ndef checked(geometry, solid=False):\n    if geometry is None or not geometry.IsValid or (solid and not geometry.IsSolid):\n        fail('template.geometry')\n    return geometry\nlx, ly = p['span_x_m'], p['span_y_m']\nopening, width = p['skylight_ratio'], p['rib_width_m']\nsegments = []\nfor axis, span, across in ((0, lx, ly), (1, ly, lx)):\n    count = int(math.ceil(across / p['rib_spacing_m'])) + 1\n    for i in range(count):\n        fixed = -across / 2 + width / 2 + (across - width) * i / (count - 1)\n        intervals = [(-span / 2, -span * opening / 2), (span * opening / 2, span / 2)] if abs(fixed) < across * opening / 2 + width / 2 else [(-span / 2, span / 2)]\n        segments.extend((axis, fixed, start, end) for start, end in intervals)\n\nfeature(min(width, p['rib_depth_m']))\ndef z_at(s, fixed, axis):\n    px, py = (s, fixed) if axis == 0 else (fixed, s)\n    return 4.0 + p['rise_m'] * (1 - (2 * px / lx) ** 2) * (1 - (2 * py / ly) ** 2)\na = []\nfor axis, fixed, start, end in segments:\n    middle = (start + end) / 2\n    heights = [z_at(start, fixed, axis), 2 * z_at(middle, fixed, axis) - (z_at(start, fixed, axis) + z_at(end, fixed, axis)) / 2, z_at(end, fixed, axis)]\n    points = [rg.Point3d(s * u, (fixed - width / 2) * u, z * u) if axis == 0 else rg.Point3d((fixed - width / 2) * u, s * u, z * u) for s, z in zip((start, middle, end), heights)]\n    top = checked(rg.NurbsCurve.Create(False, 2, points))\n    bottom = top.DuplicateCurve()\n    bottom.Transform(rg.Transform.Translation(0, 0, -p['rib_depth_m'] * u))\n    bottom.Reverse()\n    edges = [top, rg.LineCurve(top.PointAtEnd, bottom.PointAtStart), bottom, rg.LineCurve(bottom.PointAtEnd, top.PointAtStart)]\n    joined = rg.Curve.JoinCurves(edges, tol)\n    if joined is None or len(joined) != 1 or not joined[0].IsClosed:\n        fail('template.geometry')\n    vector = rg.Vector3d(0, width * u, 0) if axis == 0 else rg.Vector3d(width * u, 0, 0)\n    extrusion = checked(rg.Surface.CreateExtrusion(joined[0], vector))\n    a.append(checked(extrusion.ToBrep().CapPlanarHoles(tol), True))\n"
+    },
+    {
+      "id": "metric_summary",
+      "component": "Python3Script",
+      "stageId": "04_metrics",
+      "nickName": "Design metrics",
+      "scriptCode": "import json\nimport math\np = json.loads(str(x))\nlx, ly = p['span_x_m'], p['span_y_m']\nopening, width = p['skylight_ratio'], p['rib_width_m']\nsegments = []\nfor axis, span, across in ((0, lx, ly), (1, ly, lx)):\n    count = int(math.ceil(across / p['rib_spacing_m'])) + 1\n    for i in range(count):\n        fixed = -across / 2 + width / 2 + (across - width) * i / (count - 1)\n        intervals = [(-span / 2, -span * opening / 2), (span * opening / 2, span / 2)] if abs(fixed) < across * opening / 2 + width / 2 else [(-span / 2, span / 2)]\n        segments.extend((axis, fixed, start, end) for start, end in intervals)\n\ngross_volume = sum(end - start for axis, fixed, start, end in segments) * width * p['rib_depth_m']\na = 'Covered plan area (m2): {:.2f}\\nSkylight opening (m): {:.2f} x {:.2f}\\nRib segments: {}\\nGross rib volume before joints (m3): {:.3f}\\nEave height (m): 4.00'.format(lx * ly * (1 - opening ** 2), lx * opening, ly * opening, len(segments), gross_volume)\n"
+    },
+    {
+      "id": "metrics_output",
+      "component": "Panel",
+      "stageId": "05_output",
+      "nickName": "Design metrics (SI units)",
+      "panelText": ""
+    },
+    {
+      "id": "measured_area",
+      "component": "Area",
+      "stageId": "04_metrics",
+      "nickName": "Curved shell patch area (model units squared)"
+    },
+    {
+      "id": "area_in_m2",
+      "component": "Python3Script",
+      "stageId": "04_metrics",
+      "nickName": "Curved shell patch area (m2)",
+      "scriptCode": "import json\np = json.loads(str(y))\na = float(x) / p['model_units_per_m'] ** 2\n"
+    },
+    {
+      "id": "area_output",
+      "component": "Panel",
+      "stageId": "05_output",
+      "nickName": "Curved shell patch area (m2, one value per part)",
+      "panelText": ""
+    },
+    {
+      "id": "shell_output",
+      "component": "BrepParam",
+      "stageId": "05_output",
+      "nickName": "Open skylight shell"
+    },
+    {
+      "id": "ribs_output",
+      "component": "BrepParam",
+      "stageId": "05_output",
+      "nickName": "Solid waffle ribs"
+    }
+  ],
+  "wires": [
+    {
+      "fromNodeId": "input_span_x_m",
+      "fromOutput": "Value",
+      "toNodeId": "pack_0",
+      "toInput": "y"
+    },
+    {
+      "fromNodeId": "input_span_y_m",
+      "fromOutput": "Value",
+      "toNodeId": "pack_1",
+      "toInput": "y"
+    },
+    {
+      "fromNodeId": "pack_0",
+      "fromOutput": "a",
+      "toNodeId": "pack_1",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "input_rise_m",
+      "fromOutput": "Value",
+      "toNodeId": "pack_2",
+      "toInput": "y"
+    },
+    {
+      "fromNodeId": "pack_1",
+      "fromOutput": "a",
+      "toNodeId": "pack_2",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "input_rib_spacing_m",
+      "fromOutput": "Value",
+      "toNodeId": "pack_3",
+      "toInput": "y"
+    },
+    {
+      "fromNodeId": "pack_2",
+      "fromOutput": "a",
+      "toNodeId": "pack_3",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "input_rib_depth_m",
+      "fromOutput": "Value",
+      "toNodeId": "pack_4",
+      "toInput": "y"
+    },
+    {
+      "fromNodeId": "pack_3",
+      "fromOutput": "a",
+      "toNodeId": "pack_4",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "input_rib_width_m",
+      "fromOutput": "Value",
+      "toNodeId": "pack_5",
+      "toInput": "y"
+    },
+    {
+      "fromNodeId": "pack_4",
+      "fromOutput": "a",
+      "toNodeId": "pack_5",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "input_skylight_ratio",
+      "fromOutput": "Value",
+      "toNodeId": "pack_6",
+      "toInput": "y"
+    },
+    {
+      "fromNodeId": "pack_5",
+      "fromOutput": "a",
+      "toNodeId": "pack_6",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "input_model_units_per_m",
+      "fromOutput": "Value",
+      "toNodeId": "pack_7",
+      "toInput": "y"
+    },
+    {
+      "fromNodeId": "pack_6",
+      "fromOutput": "a",
+      "toNodeId": "pack_7",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "input_tolerance_m",
+      "fromOutput": "Value",
+      "toNodeId": "pack_8",
+      "toInput": "y"
+    },
+    {
+      "fromNodeId": "pack_7",
+      "fromOutput": "a",
+      "toNodeId": "pack_8",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "pack_8",
+      "fromOutput": "a",
+      "toNodeId": "canopy_shell",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "pack_8",
+      "fromOutput": "a",
+      "toNodeId": "waffle_ribs",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "pack_8",
+      "fromOutput": "a",
+      "toNodeId": "metric_summary",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "metric_summary",
+      "fromOutput": "a",
+      "toNodeId": "metrics_output",
+      "toInput": "Text"
+    },
+    {
+      "fromNodeId": "canopy_shell",
+      "fromOutput": "a",
+      "toNodeId": "measured_area",
+      "toInput": "Geometry"
+    },
+    {
+      "fromNodeId": "pack_8",
+      "fromOutput": "a",
+      "toNodeId": "area_in_m2",
+      "toInput": "y"
+    },
+    {
+      "fromNodeId": "measured_area",
+      "fromOutput": "Area",
+      "toNodeId": "area_in_m2",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "area_in_m2",
+      "fromOutput": "a",
+      "toNodeId": "area_output",
+      "toInput": "Text"
+    },
+    {
+      "fromNodeId": "canopy_shell",
+      "fromOutput": "a",
+      "toNodeId": "shell_output",
+      "toInput": "Brep"
+    },
+    {
+      "fromNodeId": "waffle_ribs",
+      "fromOutput": "a",
+      "toNodeId": "ribs_output",
+      "toInput": "Brep"
+    }
+  ],
+  "stages": [
+    {
+      "id": "01_inputs",
+      "title": "Inputs",
+      "colorHex": "#1e40af"
+    },
+    {
+      "id": "02_massing",
+      "title": "Massing / Form",
+      "colorHex": "#047857"
+    },
+    {
+      "id": "03_facade",
+      "title": "Facade / Detail",
+      "colorHex": "#0f766e"
+    },
+    {
+      "id": "04_metrics",
+      "title": "Metrics",
+      "colorHex": "#b45309"
+    },
+    {
+      "id": "05_output",
+      "title": "Output",
+      "colorHex": "#6d28d9"
+    }
+  ],
+  "bakeTargets": [
+    {
+      "nodeId": "shell_output",
+      "outputName": "Brep",
+      "layerName": "Miki::Waffle Canopy::Open skylight shell",
+      "displayColorHex": "#b9c8c5"
+    },
+    {
+      "nodeId": "ribs_output",
+      "outputName": "Brep",
+      "layerName": "Miki::Waffle Canopy::Solid waffle ribs",
+      "displayColorHex": "#aa8458"
+    }
+  ]
+}

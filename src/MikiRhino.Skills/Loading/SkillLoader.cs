@@ -7,19 +7,25 @@ public sealed record SkillLoadResult(IReadOnlyList<SkillDefinition> Skills, IRea
 
 public sealed class SkillLoader
 {
-    private readonly SkillFrontmatterParser _parser = new();
-    private readonly SkillValidator _validator = new();
+    private readonly SkillParser _parser = new();
 
-    public SkillLoadResult Load(string builtInRoot, string? userGlobalRoot = null, string? projectLocalRoot = null)
+    public SkillLoadResult Load(string builtInRoot, string? userGlobalRoot = null, string? projectLocalRoot = null) =>
+        Load([builtInRoot], userGlobalRoot, projectLocalRoot);
+
+    public SkillLoadResult Load(IEnumerable<string> builtInRoots, string? userGlobalRoot = null, string? projectLocalRoot = null)
     {
+        ArgumentNullException.ThrowIfNull(builtInRoots);
         var selected = new List<SkillDefinition>();
         var errors = new List<SkillValidationError>();
-        var roots = new[] { (builtInRoot, SkillScope.BuiltIn), (userGlobalRoot, SkillScope.UserGlobal), (projectLocalRoot, SkillScope.ProjectLocal) };
+        var roots = builtInRoots.Select(root => ((string?)root, SkillScope.BuiltIn)).Concat(
+            [(userGlobalRoot, SkillScope.UserGlobal), (projectLocalRoot, SkillScope.ProjectLocal)]);
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        var commands = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var previousScope = SkillScope.BuiltIn;
         foreach (var (root, scope) in roots)
         {
             if (string.IsNullOrWhiteSpace(root)) continue;
-            var ids = new HashSet<string>(StringComparer.Ordinal);
-            var commands = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (scope != previousScope) { ids.Clear(); commands.Clear(); previousScope = scope; }
             foreach (var folder in FindFolders(root, errors))
             {
                 var path = Path.Combine(folder, "SKILL.md");
@@ -35,9 +41,7 @@ public sealed class SkillLoader
                     if (markdown is null) { errors.Add(new("skill.tooLarge", SourcePath: path)); continue; }
                     var parsed = _parser.Parse(markdown, folder, scope);
                     if (!parsed.IsValid) { errors.AddRange(parsed.Errors.Select(error => error with { SourcePath = path })); continue; }
-                    var validated = _validator.Validate(parsed.Skill!);
-                    if (!validated.IsValid) { errors.AddRange(validated.Errors.Select(error => error with { SourcePath = path })); continue; }
-                    var skill = validated.Skill!;
+                    var skill = parsed.Skill!;
                     if (ids.Contains(skill.Id) || commands.Contains(skill.SlashCommand))
                     {
                         errors.Add(new("skill.scopeConflict", ids.Contains(skill.Id) ? "id" : "slashCommand", path));

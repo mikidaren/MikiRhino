@@ -16,15 +16,25 @@ public static class ToolArgumentValidator
         {
             case "object":
                 if (value.ValueKind != JsonValueKind.Object) return false;
-                var properties = rule.GetProperty("properties");
+                rule.TryGetProperty("properties", out var properties);
+                rule.TryGetProperty("additionalProperties", out var additional);
                 var names = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var property in value.EnumerateObject())
-                    if (!names.Add(property.Name) || !properties.TryGetProperty(property.Name, out var child) || !Validate(property.Value, child, depth + 1)) return false;
-                return !rule.TryGetProperty("required", out var required) || required.EnumerateArray().All(p => names.Contains(p.GetString()!));
+                {
+                    if (!names.Add(property.Name) || names.Count > 1000) return false;
+                    if (properties.ValueKind == JsonValueKind.Object && properties.TryGetProperty(property.Name, out var child))
+                    { if (!Validate(property.Value, child, depth + 1)) return false; }
+                    else if (additional.ValueKind != JsonValueKind.Object || string.IsNullOrWhiteSpace(property.Name) || property.Name.Length > 128 ||
+                        property.Name.Any(char.IsControl) || property.Name is "__proto__" or "prototype" or "constructor" ||
+                        !Validate(property.Value, additional, depth + 1)) return false;
+                }
+                return Bound(names.Count, rule, "minProperties", "maxProperties") &&
+                    (!rule.TryGetProperty("required", out var required) || required.EnumerateArray().All(p => names.Contains(p.GetString()!)));
             case "string":
                 if (value.ValueKind != JsonValueKind.String) return false;
                 var text = value.GetString()!;
-                if (string.IsNullOrWhiteSpace(text) || !Bound(text.Length, rule, "minLength", "maxLength")) return false;
+                if (string.IsNullOrWhiteSpace(text) && (!rule.TryGetProperty("minLength", out var minimumText) || minimumText.GetInt32() != 0) ||
+                    !Bound(text.Length, rule, "minLength", "maxLength")) return false;
                 return !rule.TryGetProperty("format", out var format) || format.GetString() == "uuid" && Guid.TryParse(text, out var id) && id != Guid.Empty;
             case "number":
             case "integer":

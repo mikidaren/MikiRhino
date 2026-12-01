@@ -143,9 +143,17 @@ try {
     $repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
     $notice = Join-Path $StagePath 'THIRD-PARTY-NOTICES.YamlDotNet.txt'
     Assert-PackageTest ((Get-FileHash -LiteralPath $notice).Hash -eq (Get-FileHash -LiteralPath (Join-Path $repo 'src/MikiRhino.Skills/THIRD-PARTY-NOTICES.YamlDotNet.txt')).Hash) 'The complete MIT notice must be preserved.'
-    foreach ($skill in Get-PackageFiles (Join-Path $repo 'skills/builtin')) {
-        $relative = Get-PackageRelativePath (Join-Path $repo 'skills/builtin') $skill
-        Assert-PackageTest ((Get-FileHash -LiteralPath (Join-Path $StagePath "skills/builtin/$relative")).Hash -eq (Get-FileHash -LiteralPath $skill).Hash) "Built-in skill content must be preserved: $relative."
+    foreach ($collection in @('builtin', 'parametric')) {
+        $skills = Join-Path $repo "skills/$collection"
+        foreach ($skill in Get-PackageFiles $skills) {
+            $relative = Get-PackageRelativePath $skills $skill
+            Assert-PackageTest ((Get-FileHash -LiteralPath (Join-Path $StagePath "skills/$collection/$relative")).Hash -eq (Get-FileHash -LiteralPath $skill).Hash) "Packaged skill content must be preserved: $collection/$relative."
+        }
+    }
+    foreach ($slug in @('twisted-tower', 'solar-courtyard', 'waffle-canopy', 'adaptive-facade')) {
+        foreach ($asset in @('SKILL.md', 'recipe.json', "$slug.ghx")) {
+            Assert-PackageTest (Test-Path -LiteralPath (Join-Path $StagePath "skills/parametric/$slug/$asset") -PathType Leaf) "Missing parametric asset $slug/$asset."
+        }
     }
     $zip1, $zip2 = (Join-Path $workspace 'one.zip'), (Join-Path $workspace 'two.zip')
     New-PackageZip $StagePath $zip1

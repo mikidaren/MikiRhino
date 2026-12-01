@@ -17,6 +17,7 @@ public sealed class SkillFrontmatterParser
     {
         "id", "name", "nameZh", "version", "slashCommand", "description", "descriptionZh",
         "executionMode", "readOnly", "rhinoVersions", "tags", "entryScript", "parameters",
+        "name_zh", "description_zh", "ghx",
     };
     private static readonly Regex JsonNumber = new(@"^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$",
         RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
@@ -58,6 +59,10 @@ public sealed class SkillFrontmatterParser
             parser.Consume<StreamEnd>();
             if (document is not Dictionary<string, object?> map || map.Keys.Any(key => !Fields.Contains(key)))
                 throw new ParseFailure("skill.invalidMetadata");
+            Alias(map, "name_zh", "nameZh");
+            Alias(map, "description_zh", "descriptionZh");
+            var hasGhx = map.ContainsKey("ghx");
+            Alias(map, "ghx", "entryScript");
             var mode = String(map, "executionMode");
             var executionMode = mode switch
             {
@@ -67,10 +72,15 @@ public sealed class SkillFrontmatterParser
                 "grasshopper" => SkillExecutionMode.Grasshopper,
                 _ => throw new ParseFailure("skill.invalidMetadata", "executionMode"),
             };
+            if (hasGhx && executionMode != SkillExecutionMode.Grasshopper)
+                throw new ParseFailure("skill.invalidMetadata", "ghx");
+            IReadOnlyList<SkillParameterMetadata> metadata = [];
             var parameters = map.TryGetValue("parameters", out var schema)
                 ? schema is Dictionary<string, object?> schemaMap
                     ? JsonSerializer.SerializeToElement(schemaMap)
-                    : throw new ParseFailure("skill.invalidMetadata", "parameters")
+                    : schema is List<object?> list
+                        ? NormalizeParameters(list, out metadata)
+                        : throw new ParseFailure("skill.invalidMetadata", "parameters")
                 : JsonSerializer.SerializeToElement(new { type = "object", properties = new { } });
             var skill = new SkillDefinition
             {
@@ -79,7 +89,7 @@ public sealed class SkillFrontmatterParser
                 Description = String(map, "description"), DescriptionZh = String(map, "descriptionZh"),
                 ExecutionMode = executionMode, ReadOnly = Boolean(map, "readOnly"),
                 RhinoVersions = Strings(map, "rhinoVersions"), Tags = Strings(map, "tags"),
-                EntryScript = NullableString(map, "entryScript"), Parameters = parameters,
+                EntryScript = NullableString(map, "entryScript"), Parameters = parameters, ParameterMetadata = metadata,
                 BodyMarkdown = body, RootDirectory = rootDirectory ?? "", Scope = scope,
             };
             return new(skill, Array.Empty<SkillValidationError>());
@@ -87,6 +97,51 @@ public sealed class SkillFrontmatterParser
         catch (ParseFailure failure) { return Failure(failure.Code, failure.Field); }
         catch (YamlException) { return Failure("skill.invalidYaml"); }
         catch (JsonException) { return Failure("skill.invalidMetadata"); }
+    }
+
+    private static void Alias(Dictionary<string, object?> map, string alias, string canonical)
+    {
+        if (!map.Remove(alias, out var value)) return;
+        if (!map.TryAdd(canonical, value)) throw new ParseFailure("skill.duplicateField", canonical);
+    }
+
+    private static JsonElement NormalizeParameters(List<object?> list, out IReadOnlyList<SkillParameterMetadata> metadata)
+    {
+        const string field = "parameters";
+        if (list.Count is < 1 or > 256) throw new ParseFailure("skill.invalidMetadata", field);
+        var entries = new List<SkillParameterMetadata>();
+        var properties = new Dictionary<string, object>(StringComparer.Ordinal);
+        var fields = new HashSet<string>(["name", "label", "label_zh", "min", "max", "step", "default", "unit"], StringComparer.Ordinal);
+        foreach (var item in list)
+        {
+            if (item is not Dictionary<string, object?> entry || entry.Count != fields.Count || entry.Keys.Any(key => !fields.Contains(key)))
+                throw new ParseFailure("skill.invalidMetadata", field);
+            var name = String(entry, "name");
+            var label = String(entry, "label");
+            var labelZh = String(entry, "label_zh");
+            var unit = String(entry, "unit");
+            if (name.Length is < 1 or > 256 || name.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('_' or '-')) ||
+                string.IsNullOrWhiteSpace(label) || label.Length > 256 || string.IsNullOrWhiteSpace(labelZh) || labelZh.Length > 256 ||
+                string.IsNullOrWhiteSpace(unit) || unit.Length > 64 || unit.Any(char.IsControl))
+                throw new ParseFailure("skill.invalidMetadata", field);
+            decimal Number(string key) => entry[key] is JsonElement { ValueKind: JsonValueKind.Number } number && number.TryGetDecimal(out var value)
+                ? value : throw new ParseFailure("skill.invalidMetadata", field);
+            var min = Number("min"); var max = Number("max"); var step = Number("step"); var initial = Number("default");
+            if (min >= max || step <= 0 || initial < min || initial > max)
+                throw new ParseFailure("skill.invalidMetadata", field);
+            // Decimal arithmetic gives an exact authoring grid without floating-point modulo errors.
+            try
+            {
+                if ((initial - min) % step != 0) throw new ParseFailure("skill.invalidMetadata", field);
+            }
+            catch (OverflowException) { throw new ParseFailure("skill.invalidMetadata", field); }
+            var type = decimal.Truncate(min) == min && decimal.Truncate(max) == max && decimal.Truncate(step) == step ? "integer" : "number";
+            if (!properties.TryAdd(name, new { type, title = label, minimum = min, maximum = max }))
+                throw new ParseFailure("skill.duplicateField", field);
+            entries.Add(new(name, label, labelZh, min, max, step, initial, unit));
+        }
+        metadata = Array.AsReadOnly(entries.ToArray());
+        return JsonSerializer.SerializeToElement(new { type = "object", properties, additionalProperties = false });
     }
 
     private static object? ReadNode(IParser parser, int depth, ref int nodeCount)
