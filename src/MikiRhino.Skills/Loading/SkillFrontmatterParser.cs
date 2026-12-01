@@ -17,7 +17,7 @@ public sealed class SkillFrontmatterParser
     {
         "id", "name", "nameZh", "version", "slashCommand", "description", "descriptionZh",
         "executionMode", "readOnly", "rhinoVersions", "tags", "entryScript", "parameters",
-        "name_zh", "description_zh", "ghx",
+        "name_zh", "description_zh", "ghx", "category", "tools", "always_on",
     };
     private static readonly Regex JsonNumber = new(@"^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$",
         RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
@@ -89,6 +89,8 @@ public sealed class SkillFrontmatterParser
                 Description = String(map, "description"), DescriptionZh = String(map, "descriptionZh"),
                 ExecutionMode = executionMode, ReadOnly = Boolean(map, "readOnly"),
                 RhinoVersions = Strings(map, "rhinoVersions"), Tags = Strings(map, "tags"),
+                Category = map.ContainsKey("category") ? String(map, "category") : "general",
+                Tools = Strings(map, "tools"), AlwaysOn = Boolean(map, "always_on"),
                 EntryScript = NullableString(map, "entryScript"), Parameters = parameters, ParameterMetadata = metadata,
                 BodyMarkdown = body, RootDirectory = rootDirectory ?? "", Scope = scope,
             };

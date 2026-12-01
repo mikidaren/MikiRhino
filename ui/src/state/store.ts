@@ -223,6 +223,7 @@ export function reducer(state: AppState, action: StoreAction): AppState {
         skills: payload.skills.map(skill => ({
           id: skill.id, slashCommand: skill.slashCommand, name: skill.name, nameZh: skill.nameZh,
           description: skill.description, descriptionZh: skill.descriptionZh, scope: skill.scope,
+          category: skill.category ?? 'general', enabled: skill.enabled !== false, alwaysOn: skill.alwaysOn === true,
         })),
         yolo: payload.yolo, documentName: payload.documentName, units: payload.units,
         documentId: payload.documentId, canUndoLastTurn: payload.canUndoLastTurn,
@@ -231,6 +232,12 @@ export function reducer(state: AppState, action: StoreAction): AppState {
         selection: payload.selection ? copySelection(payload.selection) : emptySelection(),
       };
     }
+    case 'skillsUpdated':
+      return { ...state, canUndoLastTurn: false, skills: action.payload.skills.map(skill => ({
+        id: skill.id, slashCommand: skill.slashCommand, name: skill.name, nameZh: skill.nameZh,
+        description: skill.description, descriptionZh: skill.descriptionZh, scope: skill.scope,
+        category: skill.category ?? 'general', enabled: skill.enabled !== false, alwaysOn: skill.alwaysOn === true,
+      })) };
     case 'constraintsUpdated':
       return state.documentId === action.payload.documentId ? { ...state, constraintsUnavailable: action.payload.constraintsUnavailable === true, constraints: action.payload.constraintsUnavailable ? [] : action.payload.constraints.map(row => ({ ...row })) } : state;
     case 'connectionTested':

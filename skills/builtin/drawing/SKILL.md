@@ -10,6 +10,9 @@ executionMode: prompt
 readOnly: false
 rhinoVersions: ["8", "9"]
 tags: ["drawing", "sections", "layout", "pdf"]
+category: documentation
+tools: ["drawing_create_section_cut", "drawing_create_section", "drawing_generate_make2d", "drawing_compose_layout", "drawing_create_layout", "drawing_add_dimensions", "drawing_export_pdf"]
+always_on: false
 entryScript: null
 parameters:
   type: object

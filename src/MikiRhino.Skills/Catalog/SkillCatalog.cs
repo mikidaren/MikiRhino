@@ -18,10 +18,12 @@ public sealed class SkillCatalog
 {
     private readonly IReadOnlyList<SkillDefinition> _skills;
     private readonly IReadOnlyDictionary<string, SkillDefinition> _commands;
+    private readonly HashSet<string> _disabled;
 
-    public SkillCatalog(IEnumerable<SkillDefinition> skills)
+    public SkillCatalog(IEnumerable<SkillDefinition> skills, IEnumerable<string>? disabledSkillIds = null)
     {
         ArgumentNullException.ThrowIfNull(skills);
+        _disabled = new(disabledSkillIds ?? [], StringComparer.Ordinal);
         var validator = new SkillValidator();
         var accepted = new List<SkillDefinition>();
         var ids = new HashSet<string>(StringComparer.Ordinal);
@@ -33,6 +35,10 @@ public sealed class SkillCatalog
             var validation = validator.Validate(skill);
             if (!validation.IsValid) throw SkillI18n.Error("skill.invalidCatalog");
             var copy = validation.Skill!;
+            // Pinning is a host policy for the shipped audit core, never a permission
+            // that a user/project override or optional pack can grant itself.
+            copy = copy with { AlwaysOn = copy.AlwaysOn && copy.Scope == SkillScope.BuiltIn &&
+                copy.Id == "geometry-audit" && copy.SlashCommand == "/audit" && copy.Category == "core" };
             if (!ids.Add(copy.Id) || !commands.TryAdd(copy.SlashCommand, copy) || !toolNames.Add(ToolName(copy.Id)))
                 throw SkillI18n.Error("skill.invalidCatalog");
             accepted.Add(copy);
@@ -42,17 +48,16 @@ public sealed class SkillCatalog
     }
 
     public IReadOnlyList<SkillDefinition> Skills => _skills;
+    public IReadOnlyList<SkillDefinition> EnabledSkills => Array.AsReadOnly(_skills.Where(skill => IsEnabled(skill.Id)).ToArray());
+    public SkillDefinition? GetById(string id) => _skills.FirstOrDefault(skill => skill.Id == id);
+    public bool IsEnabled(string id) => GetById(id) is { } skill && (skill.AlwaysOn || !_disabled.Contains(id));
 
     public SkillDefinition? GetBySlashCommand(string? command) => command is not null &&
-        _commands.TryGetValue(command.Trim(), out var skill) ? skill : null;
+        _commands.TryGetValue(command.Trim(), out var skill) && IsEnabled(skill.Id) ? skill : null;
 
     public IReadOnlyList<SkillDefinition> Search(string? query, string locale = "en")
     {
-        query = query?.Trim() ?? "";
-        return Array.AsReadOnly(_skills.Where(skill => new[] { skill.Id, skill.SlashCommand, skill.Name, skill.NameZh,
-                skill.Description, skill.DescriptionZh }.Concat(skill.Tags).Any(value => value.Contains(query, StringComparison.OrdinalIgnoreCase)))
-            .OrderBy(skill => Localized(skill.Name, skill.NameZh, locale), StringComparer.OrdinalIgnoreCase)
-            .ThenBy(skill => skill.Id, StringComparer.Ordinal).ToArray());
+        return new SkillSearchEngine(this).Search(query, limit: int.MaxValue).Select(match => match.Skill).ToArray();
     }
 
     public SkillInvocation? ResolveSlashInvocation(string? input)
@@ -79,19 +84,19 @@ public sealed class SkillCatalog
         return new(skill, argumentText, new ReadOnlyDictionary<string, string>(arguments));
     }
 
-    public IReadOnlyList<SkillSlashCommandMetadata> ToSlashCommands(string locale = "en") => Array.AsReadOnly(_skills.Select(skill =>
+    public IReadOnlyList<SkillSlashCommandMetadata> ToSlashCommands(string locale = "en") => Array.AsReadOnly(EnabledSkills.Select(skill =>
         new SkillSlashCommandMetadata(skill.Id, skill.SlashCommand, Localized(skill.Name, skill.NameZh, locale),
             Localized(skill.Description, skill.DescriptionZh, locale), skill.Name, Fallback(skill.NameZh, skill.Name),
             skill.Description, Fallback(skill.DescriptionZh, skill.Description))).ToArray());
 
-    public IReadOnlyList<SkillToolDescription> ToToolDescriptions(string locale = "en") => Array.AsReadOnly(_skills.Select(skill =>
+    public IReadOnlyList<SkillToolDescription> ToToolDescriptions(string locale = "en") => Array.AsReadOnly(EnabledSkills.Select(skill =>
         new SkillToolDescription(ToolName(skill.Id), Localized(skill.Description, skill.DescriptionZh, locale), skill.Parameters.Clone(),
             skill.BodyMarkdown, skill.ReadOnly, skill.ExecutionMode, skill.Id)).ToArray());
 
     private static string Localized(string english, string chinese, string locale) => locale == "zh-CN" ? Fallback(chinese, english) : english;
     private static string Fallback(string translated, string english) => string.IsNullOrWhiteSpace(translated) ? english : translated;
 
-    private static string ToolName(string id)
+    public static string ToolName(string id)
     {
         var name = "skill_" + id.Replace('-', '_');
         return name.Length <= 64 ? name : name[..47] + "_" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(id)))[..16].ToLowerInvariant();

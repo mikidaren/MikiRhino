@@ -7,5 +7,6 @@
     <ProjectReference Include="../MikiRhino.Core/MikiRhino.Core.csproj" />
     <ProjectReference Include="../MikiRhino.Providers/MikiRhino.Providers.csproj" />
     <ProjectReference Include="../MikiRhino.Host.Abstractions/MikiRhino.Host.Abstractions.csproj" />
+    <ProjectReference Include="../MikiRhino.Skills/MikiRhino.Skills.csproj" />
   </ItemGroup>
 </Project>

@@ -10,6 +10,9 @@ executionMode: prompt
 readOnly: false
 rhinoVersions: ["8", "9"]
 tags: ["cad", "layers", "blocks", "metrics"]
+category: architecture
+tools: ["sync_audit_scene", "sync_plan_cleanup", "sync_apply_cleanup", "sync_compute_gfa", "sync_compute_wwr"]
+always_on: false
 entryScript: null
 parameters:
   type: object

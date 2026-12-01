@@ -22,6 +22,9 @@ export interface SkillMetadata {
   description: string;
   descriptionZh: string;
   scope: 'BuiltIn' | 'UserGlobal' | 'ProjectLocal';
+  category?: string;
+  enabled?: boolean;
+  alwaysOn?: boolean;
 }
 
 export interface PlanStep {
@@ -190,9 +193,11 @@ export type UiToHostRequest =
   | { type: 'saveSettings'; payload: { providerKind: string; baseUrl: string; modelId: string; apiKey?: string; locale: Locale } }
   | { type: 'undoLastTurn'; payload: Record<string, never> }
   | { type: 'reloadSkills'; payload: Record<string, never> }
+  | { type: 'setSkillEnabled'; payload: { skillId: string; enabled: boolean } }
   | { type: 'refreshModels'; payload: Record<string, never> };
 
 export type HostToUiEvent =
+  | { type: 'skillsUpdated'; payload: { skills: SkillMetadata[] } }
   | { type: 'connectionTested'; requestId?: string; payload: ConnectionTested }
   | { type: 'constraintsUpdated'; payload: { documentId: string; constraints: DesignConstraint[]; constraintsUnavailable?: boolean } }
   | { type: 'hydrated'; payload: { locale: Locale; settingsSummary: SettingsSummary; models: ModelDescriptor[]; skills: SkillMetadata[]; yolo: boolean; documentName: string; units: string; canUndoLastTurn: boolean; documentId: string; sessionSummary?: SessionSummary[]; selection?: SelectionSummary; constraints?: DesignConstraint[]; constraintsUnavailable?: boolean } }

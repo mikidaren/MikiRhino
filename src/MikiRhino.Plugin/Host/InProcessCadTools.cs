@@ -18,6 +18,8 @@ using MikiRhino.Tools.Project.Localization;
 using MikiRhino.Tools.Sync;
 using MikiRhino.Tools.Site;
 using MikiRhino.Tools.Site.Localization;
+using MikiRhino.Tools.Toolkit;
+using MikiRhino.Tools.Toolkit.Localization;
 using Rhino;
 
 namespace MikiRhino.Plugin.Host;
@@ -35,10 +37,12 @@ public sealed class InProcessCadTools(RhinoCadHost host, RhinoPreviewConduit pre
         .Concat(SiteToolDefinitions.ForLocale(locale))
         .Concat(OptionsToolDefinitions.ForLocale(locale))
         .Concat(AnalysisToolDefinitions.ForLocale(locale))
+        .Concat(ToolkitToolDefinitions.ForLocale(locale))
         .ToArray();
     private readonly SyncToolsAdapter _sync = new(host, preview, locale);
     private readonly IfcToolsAdapter _ifc = new(host, locale);
     private readonly SiteToolsAdapter _site = new(host, preview, locale);
+    private readonly ToolkitToolsAdapter _toolkit = new(host, preview, locale);
     internal OptionsToolsAdapter Options { get; } = new(host, preview, locale);
 
     public IReadOnlyList<ToolDescriptor> ListTools() => _ifc.Available
@@ -73,10 +77,11 @@ public sealed class InProcessCadTools(RhinoCadHost host, RhinoPreviewConduit pre
             if (name is "options_present" or "options_preview" or "options_commit" or "options_discard")
                 return Options.Invoke(name, ownedArguments, context.CancellationToken);
             if (!ToolArgumentValidator.IsValid(ownedArguments, descriptor.Parameters)) throw HostMessages.Error("host.invalidArguments", locale);
+            if (name.StartsWith("toolkit_", StringComparison.Ordinal)) return _toolkit.Invoke(name, ownedArguments, context.CancellationToken);
             if (name is "project_link_files" or "project_query_linked_files" or "render_apply_viewport_style" or "render_capture_views")
                 return new ProjectAndRenderToolsAdapter(host, locale).Invoke(name, ownedArguments, context.CancellationToken);
             return Dispatch(name, ownedArguments, context.CancellationToken);
-        }, context, preserveCompletedResult: name is "options_present" or "options_preview" or "options_commit" or "options_discard" or "openbim_apply" or "project_link_files" or "render_apply_viewport_style" or "render_capture_views" or "drawing_export_pdf" or "drawing_create_section_cut" or "drawing_create_section" or "drawing_generate_make2d" or "drawing_compose_layout" or "drawing_create_layout" or "drawing_add_dimensions" or "gh_inspect_graph" or "gh_set_parameters" or "gh_patch_script_component" or "gh_build_graph" or "gh_patch_graph" or "gh_bake_outputs");
+        }, context, preserveCompletedResult: name.StartsWith("toolkit_", StringComparison.Ordinal) || name is "options_present" or "options_preview" or "options_commit" or "options_discard" or "openbim_apply" or "project_link_files" or "render_apply_viewport_style" or "render_capture_views" or "drawing_export_pdf" or "drawing_create_section_cut" or "drawing_create_section" or "drawing_generate_make2d" or "drawing_compose_layout" or "drawing_create_layout" or "drawing_add_dimensions" or "gh_inspect_graph" or "gh_set_parameters" or "gh_patch_script_component" or "gh_build_graph" or "gh_patch_graph" or "gh_bake_outputs");
     }
 
     public Task<ToolCallResult> InvokePythonSkillAsync(PythonSkillDispatch skill, JsonElement arguments, ToolExecutionContext context,
@@ -114,7 +119,8 @@ public sealed class InProcessCadTools(RhinoCadHost host, RhinoPreviewConduit pre
                 var key = exception.Data["i18nKey"] as string ?? "host.toolFailed";
                 completion.TrySetResult(new(false, JsonSerializer.Serialize(new
                 {
-                    error = key.StartsWith("options.", StringComparison.Ordinal) ? OptionsI18n.Text(key, locale)
+                    error = key.StartsWith("toolkit.", StringComparison.Ordinal) ? ToolkitI18n.Text(key, locale)
+                        : key.StartsWith("options.", StringComparison.Ordinal) ? OptionsI18n.Text(key, locale)
                         : key.StartsWith("analysis.", StringComparison.Ordinal) ? AnalysisI18n.Text(key, locale)
                         : key.StartsWith("drawing.", StringComparison.Ordinal) ? DrawingI18n.Text(key, locale)
                         : key.StartsWith("gh.", StringComparison.Ordinal) ? GhI18n.Text(key, locale)

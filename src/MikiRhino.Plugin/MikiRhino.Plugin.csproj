@@ -30,6 +30,7 @@
     <ProjectReference Include="../MikiRhino.Tools.Site/MikiRhino.Tools.Site.csproj" />
     <ProjectReference Include="../MikiRhino.Tools.Grasshopper/MikiRhino.Tools.Grasshopper.csproj" />
     <ProjectReference Include="../MikiRhino.Tools.Options/MikiRhino.Tools.Options.csproj" />
+    <ProjectReference Include="../MikiRhino.Tools.Toolkit/MikiRhino.Tools.Toolkit.csproj" />
     <ProjectReference Include="../MikiRhino.Tools.Analysis/MikiRhino.Tools.Analysis.csproj" />
     <!-- Rhino supplies these SDK assemblies at runtime. Keep the reference-only boundary
          and the scoped compatibility setting prescribed by S2-01. -->
@@ -38,6 +39,7 @@
     <FrameworkReference Include="Microsoft.WindowsDesktop.App.WindowsForms" />
     <EmbeddedResource Include="../../ui/dist/index.html" LogicalName="MikiRhino.Plugin.Panel.html" Condition="Exists('../../ui/dist/index.html')" />
     <Content Include="../../skills/parametric/**/*" Link="skills/parametric/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../skills/packs/**/SKILL.md" Link="skills/packs/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../skills/builtin/**/SKILL.md" Link="skills/builtin/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <Target Name="ValidateRhinoTarget" BeforeTargets="PrepareForBuild">

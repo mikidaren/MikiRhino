@@ -5,6 +5,8 @@ internal static class PluginI18n
     private static readonly IReadOnlyDictionary<string, (string En, string Zh)> Messages =
         new Dictionary<string, (string, string)>(StringComparer.Ordinal)
         {
+            ["panel.skillUnavailable"] = ("This skill is unavailable. Reload the skill catalog.", "此技能不可用，请重新加载技能目录。"),
+            ["panel.skillPinned"] = ("This core skill stays enabled.", "此核心技能保持启用。"),
             ["panel.constraintsUnavailable"] = ("Open Pinned design constraints and replace the unreadable list before modeling.", "请打开“固定设计约束”并替换无法读取的列表后再建模。"),
             ["panel.constraintsSaveFailed"] = ("The pinned constraints could not be saved.", "无法保存固定设计约束。"),
             ["panel.undoUnavailable"] = ("The last turn can no longer be undone safely. Review Rhino's undo history; the document or its undo records changed.", "无法安全撤销上一回合。文档或撤销记录已经改变，请检查 Rhino 的撤销历史。"),

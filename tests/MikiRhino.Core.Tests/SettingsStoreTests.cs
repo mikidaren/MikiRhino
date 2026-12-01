@@ -22,7 +22,7 @@ public sealed class SettingsStoreTests : IDisposable
         {
             Endpoint = new(ProviderKind.MagpieGateway, "http://localhost:8080", "model-one", "work", true,
                 new Dictionary<string, string> { ["OpenAI-Project"] = "project-one" }),
-            Locale = "zh-CN", Yolo = true
+            Locale = "zh-CN", Yolo = true, DisabledSkillIds = ["terrain", "panelize"]
         };
         await store.SaveAsync(settings);
         var copy = await store.LoadAsync();
@@ -34,10 +34,11 @@ public sealed class SettingsStoreTests : IDisposable
         Assert.Equal("project-one", copy.Endpoint.Headers["OpenAI-Project"]);
         Assert.Equal("zh-CN", copy.Locale);
         Assert.True(copy.Yolo);
+        Assert.Equal(new[] { "panelize", "terrain" }, copy.DisabledSkillIds);
         var json = await File.ReadAllTextAsync(FilePath);
         Assert.DoesNotContain("api-key-sentinel", json);
         using var document = JsonDocument.Parse(json);
-        Assert.Equal(new[] { "Endpoint", "Locale", "Yolo" }, document.RootElement.EnumerateObject().Select(p => p.Name));
+        Assert.Equal(new[] { "Endpoint", "Locale", "Yolo", "DisabledSkillIds" }, document.RootElement.EnumerateObject().Select(p => p.Name));
         Assert.Equal(new[] { "Kind", "BaseUrl", "ModelId", "ProfileId", "AllowMissingKeyForLoopback", "Headers" },
             document.RootElement.GetProperty("Endpoint").EnumerateObject().Select(p => p.Name));
         Assert.Single(Directory.GetFiles(directory));
@@ -49,6 +50,7 @@ public sealed class SettingsStoreTests : IDisposable
         var settings = await new SettingsStore(FilePath).LoadAsync();
         Assert.Equal("en", settings.Locale);
         Assert.False(settings.Yolo);
+        Assert.Empty(settings.DisabledSkillIds);
         Assert.Equal("https://api.openai.com/v1", settings.Endpoint.BaseUrl);
         Assert.False(File.Exists(FilePath));
     }

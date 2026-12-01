@@ -12,6 +12,9 @@ public sealed class SkillLoader
     public SkillLoadResult Load(string builtInRoot, string? userGlobalRoot = null, string? projectLocalRoot = null) =>
         Load([builtInRoot], userGlobalRoot, projectLocalRoot);
 
+    public SkillLoadResult LoadInstallation(string skillsRoot, string? userGlobalRoot = null, string? projectLocalRoot = null) =>
+        Load(new[] { "builtin", "parametric", "packs" }.Select(folder => Path.Combine(skillsRoot, folder)), userGlobalRoot, projectLocalRoot);
+
     public SkillLoadResult Load(IEnumerable<string> builtInRoots, string? userGlobalRoot = null, string? projectLocalRoot = null)
     {
         ArgumentNullException.ThrowIfNull(builtInRoots);

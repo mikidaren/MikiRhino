@@ -10,6 +10,9 @@ executionMode: prompt
 readOnly: false
 rhinoVersions: ["8", "9"]
 tags: ["architecture", "openbim", "circulation"]
+category: architecture
+tools: ["openbim_catalog", "openbim_apply", "openbim_inspect", "openbim_review_spatial", "openbim_export_ifc"]
+always_on: false
 entryScript: null
 parameters:
   type: object

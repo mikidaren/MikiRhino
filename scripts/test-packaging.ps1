@@ -137,18 +137,21 @@ try {
     $StagePath = [IO.Path]::GetFullPath($StagePath)
     Test-PackageChecksums $StagePath
     Assert-PackageTest (@(Get-ChildItem -LiteralPath $StagePath -File | Where-Object { $_.Name -match '^(?i:Rhino.*|Eto.*|Ed\.Eto.*|Grasshopper|GH_IO)\.dll$' }).Count -eq 0) 'Host assemblies must be excluded.'
-    foreach ($name in @('MikiRhino.Core.dll', 'MikiRhino.Providers.dll', 'MikiRhino.Host.Abstractions.dll', 'MikiRhino.Agent.dll', 'MikiRhino.Skills.dll', 'YamlDotNet.dll')) {
+    foreach ($name in @('MikiRhino.Core.dll', 'MikiRhino.Providers.dll', 'MikiRhino.Host.Abstractions.dll', 'MikiRhino.Agent.dll', 'MikiRhino.Skills.dll', 'MikiRhino.Tools.Toolkit.dll', 'YamlDotNet.dll')) {
         Assert-PackageTest (Test-Path -LiteralPath (Join-Path $StagePath $name) -PathType Leaf) "Missing private dependency $name."
     }
     $repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
     $notice = Join-Path $StagePath 'THIRD-PARTY-NOTICES.YamlDotNet.txt'
     Assert-PackageTest ((Get-FileHash -LiteralPath $notice).Hash -eq (Get-FileHash -LiteralPath (Join-Path $repo 'src/MikiRhino.Skills/THIRD-PARTY-NOTICES.YamlDotNet.txt')).Hash) 'The complete MIT notice must be preserved.'
-    foreach ($collection in @('builtin', 'parametric')) {
+    foreach ($collection in @('builtin', 'parametric', 'packs')) {
         $skills = Join-Path $repo "skills/$collection"
         foreach ($skill in Get-PackageFiles $skills) {
             $relative = Get-PackageRelativePath $skills $skill
             Assert-PackageTest ((Get-FileHash -LiteralPath (Join-Path $StagePath "skills/$collection/$relative")).Hash -eq (Get-FileHash -LiteralPath $skill).Hash) "Packaged skill content must be preserved: $collection/$relative."
         }
+    }
+    foreach ($pack in @('panelize', 'diagram', 'cad-clean', 'terrain')) {
+        Assert-PackageTest (Test-Path -LiteralPath (Join-Path $StagePath "skills/packs/$pack/SKILL.md") -PathType Leaf) "Missing AEC toolkit pack $pack."
     }
     foreach ($slug in @('twisted-tower', 'solar-courtyard', 'waffle-canopy', 'adaptive-facade')) {
         foreach ($asset in @('SKILL.md', 'recipe.json', "$slug.ghx")) {

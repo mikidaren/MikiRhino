@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using Eto.Drawing;
 using Eto.Forms;
 using MikiRhino.Agent.Safety;
+using MikiRhino.Core.Configuration;
 using MikiRhino.McpServer;
 using MikiRhino.McpServer.Localization;
 using MikiRhino.Plugin.Host;
@@ -79,9 +80,14 @@ internal sealed class NativeMcpServer
             var builtIn = Path.Combine(Path.GetDirectoryName(typeof(NativeMcpServer).Assembly.Location)!, "skills", "builtin");
             var global = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config", "miki-rhino", "skills");
             var project = string.IsNullOrWhiteSpace(document.Path) ? null : Path.Combine(Path.GetDirectoryName(document.Path)!, ".miki-rhino", "skills");
-            var catalog = new SkillCatalog(new SkillLoader().Load([builtIn, Path.Combine(Path.GetDirectoryName(builtIn)!, "parametric")], global, project).Skills);
+            var settingsPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MikiRhino", "settings.json");
+            // The command is synchronous on Rhino's UI thread; load without capturing its context.
+            var settings = Task.Run(() => new SettingsStore(settingsPath).LoadAsync()).GetAwaiter().GetResult();
+            var catalog = new SkillCatalog(new SkillLoader().LoadInstallation(Path.GetDirectoryName(builtIn)!, global, project).Skills,
+                settings.DisabledSkillIds);
             var tools = new SkillToolRegistry(new InProcessCadTools(_host, _preview, Locale), catalog, Locale);
             _server = new McpServerHost(tools, new SafetyGate(ExecutionMode.InteractiveApproval, ApproveAsync), document.RuntimeSerialNumber, locale: Locale);
+            _host.MonitorPreview(Stop);
             _server.Start();
             RhinoDoc.ActiveDocumentChanged += ActiveDocumentChanged;
         }

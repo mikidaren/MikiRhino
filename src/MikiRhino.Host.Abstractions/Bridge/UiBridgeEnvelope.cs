@@ -43,7 +43,8 @@ public sealed record MarkupCapturedEvent(string ViewportName, string CameraSumma
 
 public sealed record SettingsSummary(bool HasApiKey, string ProviderKind, string BaseUrl, string ModelId, string? MaskedKeyHint = null);
 public sealed record BridgeModelDescriptor(string Id, string DisplayName, string ProviderKind);
-public sealed record BridgeSkillMetadata(string Id, string SlashCommand, string Name, string NameZh, string Description, string DescriptionZh, string Scope = "BuiltIn");
+public sealed record BridgeSkillMetadata(string Id, string SlashCommand, string Name, string NameZh, string Description, string DescriptionZh,
+    string Scope = "BuiltIn", string Category = "general", bool Enabled = true, bool AlwaysOn = false);
 public sealed record BridgePlanStep(string Id, string Title, string Status);
 public sealed record BridgeChatMessage(string Id, string Role, string Text, bool? IsError = null, IReadOnlyList<BridgePlanStep>? Plan = null, string? ViewportImage = null, ParameterControlsEvent? ParameterControls = null, DesignOptionSetPayload? DesignOptions = null);
 public sealed record BridgeSessionSummary(string Role, string Text);
@@ -81,6 +82,7 @@ public static partial class UiBridgeCodec
     };
     private static readonly IReadOnlyDictionary<string, Type> Requests = new Dictionary<string, Type>(StringComparer.Ordinal)
     {
+        ["setSkillEnabled"] = typeof(SetSkillEnabledRequest),
         ["testConnection"] = typeof(TestConnectionRequest), ["updateConstraints"] = typeof(UpdateConstraintsRequest),
         ["previewDesignOption"] = typeof(PreviewDesignOptionRequest), ["commitDesignOption"] = typeof(CommitDesignOptionRequest),
         ["discardDesignOptions"] = typeof(DiscardDesignOptionsRequest),
@@ -96,6 +98,7 @@ public static partial class UiBridgeCodec
     };
     private static readonly IReadOnlyDictionary<string, Type> Events = new Dictionary<string, Type>(StringComparer.Ordinal)
     {
+        ["skillsUpdated"] = typeof(SkillsUpdatedEvent),
         ["connectionTested"] = typeof(ConnectionTestedEvent), ["constraintsUpdated"] = typeof(ConstraintsUpdatedEvent),
         ["designOptionsUpdated"] = typeof(DesignOptionSetPayload),
         ["ghCanvasExplained"] = typeof(GhCanvasExplainedEvent), ["ghTidyRejected"] = typeof(GhTidyRejectedEvent),
@@ -163,6 +166,7 @@ public static partial class UiBridgeCodec
 
     private static bool ValidPayload(string type, JsonElement p) => type switch
     {
+        "setSkillEnabled" or "skillsUpdated" => SkillTogglePayload(type, p),
         "testConnection" or "connectionTested" or "updateConstraints" or "constraintsUpdated" => OnboardingPayload(type, p),
         "ghInspectWorkbench" or "ghDiagnoseNode" or "ghBakeOutputs" or "ghSaveAsSkill" or "ghWorkbenchUpdated" or "ghSkillSaved" => GhWorkbenchPayload(type, p),
         "ready" or "stopRun" or "newChat" or "refreshModels" or "undoLastTurn" or "reloadSkills" => Object(p),
@@ -226,7 +230,8 @@ public static partial class UiBridgeCodec
 
     private static bool Settings(JsonElement p) => Object(p, Required("hasApiKey", Boolean), Required("providerKind", Text), Required("baseUrl", Text), Required("modelId", Text), Optional("maskedKeyHint", Text));
     private static bool Model(JsonElement p) => Object(p, Required("id", Text), Required("displayName", Text), Required("providerKind", Text));
-    private static bool Skill(JsonElement p) => Object(p, Required("id", Id), Required("slashCommand", Text), Required("name", Text), Required("nameZh", Text), Required("description", Text), Required("descriptionZh", Text), Required("scope", x => Choice(x, "BuiltIn", "UserGlobal", "ProjectLocal")));
+    private static bool Skill(JsonElement p) => Object(p, Required("id", Id), Required("slashCommand", Text), Required("name", Text), Required("nameZh", Text), Required("description", Text), Required("descriptionZh", Text), Required("scope", x => Choice(x, "BuiltIn", "UserGlobal", "ProjectLocal")),
+        Optional("category", x => NonEmptyText(x) && BoundedText(x, 64)), Optional("enabled", Boolean), Optional("alwaysOn", Boolean));
     private static bool Plan(JsonElement p) => Object(p, Required("id", Id), Required("title", Text), Required("status", x => Choice(x, "pending", "running", "done", "error")));
     private static bool Message(JsonElement p) => Object(p, Required("id", Id), Required("role", x => Choice(x, "user", "assistant", "system")), Required("text", Text), Optional("isError", Boolean), Optional("plan", x => Array(x, Plan)), Optional("viewportImage", ViewportImage), Optional("parameterControls", ParameterCard), Optional("designOptions", DesignOptionContract.SetJson));
     private static bool SessionSummary(JsonElement p) => Object(p, Required("role", x => Choice(x, "user", "assistant")), Required("text", x => Text(x) && x.GetString()!.Length <= 1200));

@@ -10,7 +10,8 @@ public sealed record ModelingRunOptions(
     int MaxOutputTokens = 4096,
     string Locale = "en",
     bool ParametricMode = false,
-    IReadOnlyList<DesignConstraint>? Constraints = null)
+    IReadOnlyList<DesignConstraint>? Constraints = null,
+    bool ProgressiveSkillDiscovery = false)
 {
     public void Validate()
     {

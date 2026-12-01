@@ -114,6 +114,7 @@ public sealed partial class MikiRhinoPanel : Panel
                 case DiscardDesignOptionsRequest options: await HandleDesignOptionAsync(options.SetId, null, false).ConfigureAwait(false); break;
                 case ApplyParametersRequest parameters: await ApplyParametersAsync(parameters).ConfigureAwait(false); break;
                 case ReloadSkillsRequest: await ReloadSkillsAsync().ConfigureAwait(false); break;
+                case SetSkillEnabledRequest toggle: await SetSkillEnabledAsync(toggle).ConfigureAwait(false); break;
                 case GhInspectWorkbenchRequest inspect: await TrackWorkbench(InspectWorkbenchAsync(inspect)).ConfigureAwait(false); break;
                 case GhDiagnoseNodeRequest diagnose: await TrackWorkbench(DiagnoseWorkbenchAsync(diagnose)).ConfigureAwait(false); break;
                 case GhTidyCanvasRequest tidy: await TrackWorkbench(TidyWorkbenchAsync(tidy)).ConfigureAwait(false); break;
@@ -219,8 +220,7 @@ public sealed partial class MikiRhinoPanel : Panel
             if (_disposed || (document?.RuntimeSerialNumber ?? 0) != serial) return;
             BindSelectionHost(document);
             if (_host is null || _host.DocumentSerial != serial) ReloadSkills(document);
-            var skills = _skills.ToSlashCommands().Select(skill => new BridgeSkillMetadata(skill.Id, skill.SlashCommand,
-                skill.NameEn, skill.NameZh, skill.DescriptionEn, skill.DescriptionZh, _skills.GetBySlashCommand(skill.SlashCommand)!.Scope.ToString())).ToArray();
+            var skills = SkillMetadata();
             var summary = _lastHydratedDocument != serial && _summaries.TryGetValue(serial, out var rows)
                 ? rows.Select(row => new BridgeSessionSummary(row.Role, row.Text)).ToArray() : null;
             _lastHydratedDocument = serial;
@@ -262,8 +262,8 @@ public sealed partial class MikiRhinoPanel : Panel
         var builtIn = Path.Combine(Path.GetDirectoryName(typeof(MikiRhinoPanel).Assembly.Location)!, "skills", "builtin");
         var global = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config", "miki-rhino", "skills");
         var project = string.IsNullOrWhiteSpace(document?.Path) ? null : Path.Combine(Path.GetDirectoryName(document.Path)!, ".miki-rhino", "skills");
-        var loaded = new SkillLoader().Load([builtIn, Path.Combine(Path.GetDirectoryName(builtIn)!, "parametric")], global, project);
-        _skills = new SkillCatalog(loaded.Skills);
+        var loaded = new SkillLoader().LoadInstallation(Path.GetDirectoryName(builtIn)!, global, project);
+        _skills = new SkillCatalog(loaded.Skills, _settings.DisabledSkillIds);
         foreach (var issue in loaded.Errors) Message(issue.GetMessage(_settings.Locale), isError: true);
     }
 
@@ -286,7 +286,7 @@ public sealed partial class MikiRhinoPanel : Panel
             _options.Updated += payload => Emit(payload);
             _parameters = new ParameterInteractionController(_host, _preview, cadTools, _skills, _settings.Locale);
             var tools = new ParameterObservingToolRegistry(new SkillToolRegistry(cadTools, _skills, _settings.Locale), ObserveParametersAsync);
-            _session = new ModelingSession(_router.GetProvider, _secrets, tools, _safety);
+            _session = new ModelingSession(_router.GetProvider, _secrets, tools, _safety, skillCatalog: _skills);
         }
         return _host;
     }
@@ -376,7 +376,7 @@ public sealed partial class MikiRhinoPanel : Panel
             };
             var result = await setup.Session.RunAsync(setup.Prompt, setup.Settings.Endpoint, setup.Document,
                 new ModelingRunOptions(ArchitecturalMode: request.ArchitecturalMode, EnablePromptCaching: true, Locale: setup.Settings.Locale,
-                    ParametricMode: request.ParametricMode, Constraints: setup.Constraints), events, setup.Token, markup).ConfigureAwait(false);
+                    ParametricMode: request.ParametricMode, Constraints: setup.Constraints, ProgressiveSkillDiscovery: true), events, setup.Token, markup).ConfigureAwait(false);
             outcome = result.Outcome;
             await UiThread.Run(() =>
             {
@@ -437,6 +437,7 @@ public sealed partial class MikiRhinoPanel : Panel
     private string ExpandPrompt(SendPromptRequest request, SelectionSummary selection)
     {
         var skill = _skills.ResolveSlashInvocation(request.Text)?.Skill ?? _skills.GetBySlashCommand(request.SlashCommand);
+        if (skill is not null) _session?.SkillActivation?.Activate(skill.Id);
         var guidance = skill?.BodyMarkdown;
         var prompt = guidance is null ? request.Text : PluginI18n.Text("panel.skillGuidance", _settings.Locale) + "\n" + guidance + "\n\n" +
             PluginI18n.Text("panel.userRequest", _settings.Locale) + "\n" + request.Text;

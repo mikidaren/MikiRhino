@@ -40,7 +40,7 @@ try {
     foreach ($name in @('MikiRhino.Plugin.rhp', 'MikiRhino.Plugin.deps.json', 'MikiRhino.Plugin.runtimeconfig.json')) {
         Copy-PackageFile (Join-Path $built $name) $stage $name
     }
-    foreach ($collection in @('builtin', 'parametric')) {
+    foreach ($collection in @('builtin', 'parametric', 'packs')) {
         $skills = Join-Path $repo "skills/$collection"
         foreach ($file in Get-PackageFiles $skills) {
             Copy-PackageFile $file $stage ("skills/$collection/" + (Get-PackageRelativePath $skills $file))

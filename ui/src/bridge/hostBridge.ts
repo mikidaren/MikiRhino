@@ -37,6 +37,14 @@ function only(value: Record<string, unknown>, ...keys: string[]): boolean {
 function rows(value: unknown, validate: (row: Record<string, unknown>) => boolean): boolean {
   return Array.isArray(value) && value.every((row: unknown) => record(row) && validate(row));
 }
+function skillMetadata(row: Record<string, unknown>): boolean {
+  return only(row, 'id', 'slashCommand', 'name', 'nameZh', 'description', 'descriptionZh', 'scope', 'category', 'enabled', 'alwaysOn') &&
+    strings(row, 'id', 'slashCommand', 'name', 'nameZh', 'description', 'descriptionZh') &&
+    ['BuiltIn', 'UserGlobal', 'ProjectLocal'].includes(String(row.scope)) &&
+    (row.category === undefined || boundedText(row.category, 64)) &&
+    (row.enabled === undefined || typeof row.enabled === 'boolean') &&
+    (row.alwaysOn === undefined || typeof row.alwaysOn === 'boolean');
+}
 function count(value: unknown): boolean {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0;
 }
@@ -185,6 +193,7 @@ export function decodeHostEvent(input: unknown): HostToUiEvent | null {
   const payload = value.payload;
   let valid = false;
   switch (value.type) {
+    case 'skillsUpdated': valid = only(payload, 'skills') && rows(payload.skills, skillMetadata); break;
     case 'constraintsUpdated':
       valid = only(payload, 'documentId', 'constraints', 'constraintsUnavailable') && (payload.constraintsUnavailable === undefined || typeof payload.constraintsUnavailable === 'boolean') && boundedText(payload.documentId, 128) && constraints(payload.constraints); break;
     case 'connectionTested':
@@ -205,7 +214,7 @@ export function decodeHostEvent(input: unknown): HostToUiEvent | null {
         (summary.maskedKeyHint === undefined || typeof summary.maskedKeyHint === 'string') &&
         only(summary, 'providerKind', 'baseUrl', 'modelId', 'hasApiKey', 'maskedKeyHint') &&
         rows(payload.models, (row) => only(row, 'id', 'displayName', 'providerKind') && strings(row, 'id', 'displayName', 'providerKind')) &&
-        rows(payload.skills, (row) => only(row, 'id', 'slashCommand', 'name', 'nameZh', 'description', 'descriptionZh', 'scope') && strings(row, 'id', 'slashCommand', 'name', 'nameZh', 'description', 'descriptionZh') && ['BuiltIn', 'UserGlobal', 'ProjectLocal'].includes(String(row.scope)));
+        rows(payload.skills, skillMetadata);
       break;
     }
     case 'selectionChanged': valid = only(payload, 'selection') && selection(payload.selection); break;
@@ -318,6 +327,7 @@ const mockSkills: SkillMetadata[] = [
 export function createMockBridge(receive: Receiver): HostBridge {
   let locale: Locale = 'en';
   let mockConstraints: DesignConstraint[] = [];
+  const disabledSkills = new Set<string>();
   let yolo = false;
   let settings: SettingsSummary = {
     providerKind: 'OpenAiCompatible', baseUrl: 'https://api.openai.com/v1', modelId: 'preview-model', hasApiKey: false,
@@ -336,7 +346,7 @@ export function createMockBridge(receive: Receiver): HostBridge {
     type: 'hydrated', payload: {
       locale, settingsSummary: { ...settings }, constraints: mockConstraints, yolo, documentName: t('mock.document'), units: 'mm', documentId: 'mock-doc', canUndoLastTurn: false,
       models: [{ id: 'preview-model', displayName: t('mock.model'), providerKind: settings.providerKind }],
-      skills: mockSkills.map((skill) => ({ ...skill })),
+      skills: mockSkills.map((skill) => ({ ...skill, enabled: !disabledSkills.has(skill.id) })),
     },
   });
   const cancelTimers = (): void => { for (const timer of timers) clearTimeout(timer); timers.clear(); };
@@ -372,6 +382,13 @@ export function createMockBridge(receive: Receiver): HostBridge {
           hydrate();
           break;
         case 'refreshModels': case 'reloadSkills': hydrate(); break;
+        case 'setSkillEnabled': {
+          const skill = mockSkills.find(row => row.id === request.payload.skillId);
+          if (busy || !skill || skill.alwaysOn && !request.payload.enabled) throw new Error(t('bridge.sendFailed'));
+          if (request.payload.enabled) disabledSkills.delete(skill.id); else disabledSkills.add(skill.id);
+          emit({ type: 'skillsUpdated', payload: { skills: mockSkills.map(row => ({ ...row, enabled: !disabledSkills.has(row.id) })) } });
+          break;
+        }
         case 'undoLastTurn': break; // The demo never changes native geometry.
         case 'previewDesignOption': case 'commitDesignOption': case 'discardDesignOptions':
         case 'captureForMarkup': case 'applyParameters': throw new Error(t('bridge.sendFailed'));

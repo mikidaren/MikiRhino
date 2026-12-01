@@ -35,6 +35,12 @@ public sealed class SkillValidator
         if (skill.Tags is null || skill.Tags.Any(string.IsNullOrWhiteSpace) ||
             skill.Tags.Distinct(StringComparer.OrdinalIgnoreCase).Count() != skill.Tags.Count)
             Reject("skill.invalidTags", "tags");
+        if (string.IsNullOrWhiteSpace(skill.Category) || skill.Category.Length > 64 || !IdPattern.IsMatch(skill.Category))
+            Reject("skill.invalidMetadata", "category");
+        if (skill.Tools is null || skill.Tools.Count > 128 || skill.Tools.Any(name => string.IsNullOrWhiteSpace(name) ||
+                name.Length > 64 || name.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('_' or '-'))) ||
+            skill.Tools.Distinct(StringComparer.Ordinal).Count() != skill.Tools.Count)
+            Reject("skill.invalidMetadata", "tools");
         if (!TryCloneSchema(skill.Parameters, out var parameters)) Reject("skill.invalidParameters", "parameters");
         if (skill.ParameterMetadata is null || skill.ParameterMetadata.Any(item => item is null))
             Reject("skill.invalidParameters", "parameters");
@@ -52,6 +58,7 @@ public sealed class SkillValidator
             NameZh = skill.NameZh ?? "", DescriptionZh = skill.DescriptionZh ?? "",
             RhinoVersions = Array.AsReadOnly(skill.RhinoVersions!.ToArray()),
             Tags = Array.AsReadOnly(skill.Tags!.ToArray()),
+            Tools = Array.AsReadOnly(skill.Tools!.ToArray()),
             ParameterMetadata = Array.AsReadOnly(skill.ParameterMetadata!.ToArray()),
         }, Array.Empty<SkillValidationError>());
     }
