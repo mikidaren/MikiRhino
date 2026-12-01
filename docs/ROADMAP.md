@@ -45,8 +45,13 @@
 - [x] **S3-03 (Project Context & `/render`)**: Cross-file `.3dm` project manifest (`File3dm.Read`) + viewport display presets & batch captures (`MikiRhino.Tools.Project`) — `PR #23`.
 - [x] **S3-04 (Benchmarks & Global Release Kit)**: 6-case reproducible AEC benchmark CLI (`MikiRhino.Benchmarks`), `QUICKSTART.md`, `FOOD4RHINO.md`, and `verify-release.ps1` — `PR #26` (`792` .NET + `50` Vitest tests green, `6/6` offline-replay passing).
 
-### Milestone 4 — Commercial Polish, MCP Interop & Live Rhino 8/9 Launch (Sprint 4: `S4-01` – `S4-04`)
-- [ ] **S4-01 (Win PS 5.1 & macOS Keychain)**: Stock Windows PowerShell 5.1 compatibility for all scripts + `MacOsKeychainSecretStore` & `SecretStoreFactory`.
-- [ ] **S4-02 (Built-in Standard MCP Server)**: Loopback-only Streamable HTTP MCP hub (`MikiRhino.McpServer`) with Bearer token auth & `SafetyGate` enforcement.
-- [ ] **S4-03 (Commercial Panel UI)**: XSS-safe Markdown tables & code copy, viewport lightbox, Skills Explorer drawer, 1-click Undo Last Turn, and sanitized per-doc session history.
-- [ ] **S4-04 (`MikiRhinoSelfTest` Hardware UAT)**: Built-in non-destructive 7-step Rhino 8.20+/9 live self-test command + Food4Rhino/Yak launch readiness.
+### Milestone 4 — Commercial Polish, MCP Interop & Live Rhino 8/9 Launch (Sprint 4: `S4-01` – `S4-04` — Code Complete)
+- [x] **S4-01 (Win PS 5.1 & macOS Keychain)**: Stock Windows PowerShell 5.1 compatibility for all scripts + `MacOsKeychainSecretStore` & `SecretStoreFactory` — `PR #31`.
+- [x] **S4-02 (Built-in Standard MCP Server)**: Loopback-only Streamable HTTP MCP hub (`MikiRhino.McpServer`) with Bearer token auth & `SafetyGate` enforcement — `PR #33`.
+- [x] **S4-03 (Commercial Panel UI)**: XSS-safe Markdown tables & code copy, viewport lightbox, Skills Explorer drawer, 1-click Undo Last Turn, and sanitized per-doc session history — `PR #34`.
+- [x] **S4-04 (`MikiRhinoSelfTest` Hardware UAT)**: Built-in non-destructive 7-step Rhino 8.20+/9 live self-test command — `PR #32` (`887` .NET + `83` Vitest + `89` PS 5.1 packaging checks + real `rh8` & `rh9` `.yak` packages built!).
+
+### Milestone 5 — Live Rhino 8/9 Hardware UAT & v0.2.0 Public Launch (Sprint 5: `S5-01` – `S5-02`)
+- [ ] **S5-01 (Automated Release Pipeline & Flagship Docs)**: `.github/workflows/release.yml` on `v*` tags + flagship `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CHANGELOG.md`.
+- [ ] **S5-02 (Community Example Skills & Live BYOK Bench)**: 3 architectural example skills (`prompt` / `python` / `grasshopper`) + `--live` BYOK benchmark mode for head-to-head **MikiRhino vs. Reer AI** evaluation.
+- [ ] **Live Hardware UAT**: Local Rhino 8.30 & Rhino 9.0 `MikiRhinoSelfTest` + real `.3dm` walkthrough sign-off -> tag `v0.2.0` -> publish to Yak & Food4Rhino.
