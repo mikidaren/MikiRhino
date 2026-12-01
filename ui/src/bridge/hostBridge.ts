@@ -5,6 +5,7 @@ import { t } from '../i18n';
 import { isViewportImage } from './viewportImage';
 import { isMarkupImage } from './markupImage';
 import { isDesignOptions } from './designOptions';
+import { isMagpieGatewayProbe, isMcpBridgeStatus } from './magpieBridge';
 
 type Receiver = (event: HostToUiEvent) => void;
 type MessageListener = (event: MessageEvent) => void;
@@ -185,6 +186,8 @@ export function decodeHostEvent(input: unknown): HostToUiEvent | null {
   const payload = value.payload;
   let valid = false;
   switch (value.type) {
+    case 'mcpBridgeStatusUpdated': case 'mcpBridgeStatus': valid = isMcpBridgeStatus(payload); break;
+    case 'magpieGatewayProbed': valid = isMagpieGatewayProbe(payload); break;
     case 'constraintsUpdated':
       valid = only(payload, 'documentId', 'constraints', 'constraintsUnavailable') && (payload.constraintsUnavailable === undefined || typeof payload.constraintsUnavailable === 'boolean') && boundedText(payload.documentId, 128) && constraints(payload.constraints); break;
     case 'connectionTested':
@@ -193,7 +196,8 @@ export function decodeHostEvent(input: unknown): HostToUiEvent | null {
         count(payload.modelCount) && boundedText(payload.message, 256); break;
     case 'hydrated': {
       const summary = payload.settingsSummary;
-      valid = only(payload, 'locale', 'settingsSummary', 'models', 'skills', 'yolo', 'documentName', 'units', 'documentId', 'canUndoLastTurn', 'sessionSummary', 'selection', 'constraints', 'constraintsUnavailable', 'theme') &&
+      valid = only(payload, 'locale', 'settingsSummary', 'models', 'skills', 'yolo', 'documentName', 'units', 'documentId', 'canUndoLastTurn', 'sessionSummary', 'selection', 'constraints', 'constraintsUnavailable', 'mcpBridge', 'theme') &&
+        (payload.mcpBridge === undefined || isMcpBridgeStatus(payload.mcpBridge)) &&
         (payload.theme === undefined || payload.theme === 'system' || payload.theme === 'light' || payload.theme === 'dark') &&
         (payload.constraintsUnavailable === undefined || typeof payload.constraintsUnavailable === 'boolean') &&
         (payload.constraints === undefined || constraints(payload.constraints)) &&
@@ -204,8 +208,10 @@ export function decodeHostEvent(input: unknown): HostToUiEvent | null {
         record(summary) && strings(summary, 'providerKind', 'baseUrl', 'modelId') &&
         typeof summary.hasApiKey === 'boolean' &&
         (summary.maskedKeyHint === undefined || typeof summary.maskedKeyHint === 'string') &&
-        only(summary, 'providerKind', 'baseUrl', 'modelId', 'hasApiKey', 'maskedKeyHint') &&
-        rows(payload.models, (row) => only(row, 'id', 'displayName', 'providerKind') && strings(row, 'id', 'displayName', 'providerKind')) &&
+        (summary.autoStartMcpBridge === undefined || typeof summary.autoStartMcpBridge === 'boolean') &&
+        only(summary, 'providerKind', 'baseUrl', 'modelId', 'hasApiKey', 'maskedKeyHint', 'autoStartMcpBridge') &&
+        rows(payload.models, (row) => only(row, 'id', 'displayName', 'providerKind', 'group', 'strategy') && strings(row, 'id', 'displayName', 'providerKind') &&
+          (row.group === undefined || boundedText(row.group, 256, true)) && (row.strategy === undefined || boundedText(row.strategy, 256, true))) &&
         rows(payload.skills, (row) => only(row, 'id', 'slashCommand', 'name', 'nameZh', 'description', 'descriptionZh', 'scope') && strings(row, 'id', 'slashCommand', 'name', 'nameZh', 'description', 'descriptionZh') && ['BuiltIn', 'UserGlobal', 'ProjectLocal'].includes(String(row.scope)));
       break;
     }
@@ -259,7 +265,7 @@ export function decodeHostEvent(input: unknown): HostToUiEvent | null {
     case 'runStateChanged':
       valid = only(payload, 'busy', 'outcome', 'canUndoLastTurn') && typeof payload.busy === 'boolean' && typeof payload.canUndoLastTurn === 'boolean' && (!payload.busy || !payload.canUndoLastTurn) && (payload.outcome === undefined || typeof payload.outcome === 'string'); break;
   }
-  return valid ? { type: value.type, payload, ...(value.type === 'connectionTested' ? { requestId: value.id } : {}) } as HostToUiEvent : null;
+  return valid ? { type: value.type, payload, ...(value.type === 'connectionTested' || value.type === 'magpieGatewayProbed' ? { requestId: value.id } : {}) } as HostToUiEvent : null;
 }
 
 export function createHostBridge(receive: Receiver, browser: Window = window): HostBridge {
@@ -288,7 +294,7 @@ export function createHostBridge(receive: Receiver, browser: Window = window): H
     send(request) {
       if (disposed) throw new Error(t('bridge.sendFailed'));
       const envelope: BridgeEnvelope = {
-        kind: 'request', id: request.type === 'testConnection' && request.requestId ? request.requestId : `ui-${Date.now().toString(36)}-${++sequence}`, type: request.type, payload: request.payload,
+        kind: 'request', id: (request.type === 'testConnection' || request.type === 'probeMagpieGateway') && request.requestId ? request.requestId : `ui-${Date.now().toString(36)}-${++sequence}`, type: request.type, payload: request.payload,
       };
       try {
         if (webview) webview.postMessage(envelope);
@@ -357,6 +363,12 @@ export function createMockBridge(receive: Receiver): HostBridge {
     send(request) {
       if (disposed) return;
       switch (request.type) {
+        case 'startMcpBridge': case 'stopMcpBridge': case 'setMcpBridge': case 'setMcpBridgeAutoStart':
+          message(t('magpie.nativeRequired'), 'system');
+          emit({ type: 'mcpBridgeStatusUpdated', payload: { running: false, autoStart: false } }); break;
+        case 'probeMagpieGateway':
+          emit({ type: 'magpieGatewayProbed', requestId: request.requestId,
+            payload: { reachable: false, normalizedBaseUrl: '', models: [], errorKey: 'magpie.unreachable' } }); break;
         case 'ready': hydrate(); message(t('mock.welcome'), 'system'); break;
         case 'testConnection':
           emit({ type: 'connectionTested', requestId: request.requestId, payload: { ok: false, latencyMs: 0, modelCount: 0, message: t('settings.mockTest') } }); break;

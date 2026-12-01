@@ -1,0 +1,83 @@
+using System.Text.Json;
+using MikiRhino.Core.Security;
+using MikiRhino.Providers.Http;
+
+namespace MikiRhino.Providers.Discovery;
+
+public sealed record MagpieDiscoveredModel(string Id, string? Group = null, string? Strategy = null);
+public sealed record MagpieGatewayProbeResult(bool Reachable, string NormalizedBaseUrl, IReadOnlyList<MagpieDiscoveredModel> Models, string? ErrorKey);
+
+public static class MagpieGatewayDiscovery
+{
+    public const string DefaultBaseUrl = "http://127.0.0.1:8787/v1";
+    public const int MaximumResponseBytes = 1024 * 1024;
+
+    public static async Task<MagpieGatewayProbeResult> ProbeAsync(string? baseUrl, HttpMessageInvoker? http = null, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        string normalized;
+        try { normalized = LocalBridgeEndpoint.Validate(baseUrl ?? DefaultBaseUrl).AbsoluteUri.TrimEnd('/'); }
+        catch (InvalidOperationException) { return new(false, "", [], "magpie.unsafeEndpoint"); }
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(2));
+        using var owned = http is null ? new HttpMessageInvoker(HardenedHttpClientFactory.CreateHandler(), disposeHandler: true) : null;
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, normalized + "/models");
+            request.Headers.Accept.ParseAdd("application/json");
+            // Invoker avoids HttpClient's default whole-body buffering. A supplied client uses headers-only mode too.
+            using var response = await SendAsync(http ?? owned!, request, timeout.Token).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode) return Failed("magpie.unreachable");
+            if (response.Content.Headers.ContentLength > MaximumResponseBytes) return Failed("magpie.responseTooLarge");
+            using var stream = await response.Content.ReadAsStreamAsync(timeout.Token).WaitAsync(timeout.Token).ConfigureAwait(false);
+            var bytes = new byte[MaximumResponseBytes + 1];
+            var length = await stream.ReadAtLeastAsync(bytes, bytes.Length, throwOnEndOfStream: false, timeout.Token).AsTask().WaitAsync(timeout.Token).ConfigureAwait(false);
+            if (length > MaximumResponseBytes) return Failed("magpie.responseTooLarge");
+            using var document = JsonDocument.Parse(bytes.AsMemory(0, length), new JsonDocumentOptions { MaxDepth = 12 });
+            if (!document.RootElement.TryGetProperty("data", out var models) || models.ValueKind != JsonValueKind.Array || models.GetArrayLength() > 4096)
+                return Failed("magpie.invalidResponse");
+            var result = new List<MagpieDiscoveredModel>();
+            var ids = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var model in models.EnumerateArray())
+            {
+                if (model.ValueKind != JsonValueKind.Object || !model.TryGetProperty("id", out var id) || !Text(id, 256) ||
+                    string.IsNullOrWhiteSpace(id.GetString()) || !ids.Add(id.GetString()!)) return Failed("magpie.invalidResponse");
+                if (!Metadata(model, "group", out var group) || !Metadata(model, "strategy", out var strategy)) return Failed("magpie.invalidResponse");
+                result.Add(new(id.GetString()!, group, strategy));
+            }
+            return new(true, normalized, result.AsReadOnly(), null);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (OperationCanceledException) { return Failed("magpie.timeout"); }
+        catch (Exception error) when (error is HttpRequestException or IOException) { return Failed("magpie.unreachable"); }
+        catch (Exception error) when (error is JsonException or InvalidOperationException) { return Failed("magpie.invalidResponse"); }
+        MagpieGatewayProbeResult Failed(string key) => new(false, normalized, [], key);
+    }
+
+    private static async Task<HttpResponseMessage> SendAsync(HttpMessageInvoker http, HttpRequestMessage request, CancellationToken ct)
+    {
+        var pending = http is HttpClient client ? client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct) : http.SendAsync(request, ct);
+        try { return await pending.WaitAsync(ct).ConfigureAwait(false); }
+        catch (OperationCanceledException)
+        {
+            // An injected transport may ignore cancellation; dispose any late response without extending the deadline.
+            _ = pending.ContinueWith(completed =>
+            {
+                if (completed.IsCompletedSuccessfully) completed.Result.Dispose();
+                else _ = completed.Exception;
+            }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            throw;
+        }
+    }
+
+    private static bool Text(JsonElement value, int max) => value.ValueKind == JsonValueKind.String &&
+        value.GetString()!.Length <= max && !value.GetString()!.Any(char.IsControl);
+    private static bool Metadata(JsonElement model, string name, out string? value)
+    {
+        value = null;
+        if (!model.TryGetProperty(name, out var property) || property.ValueKind == JsonValueKind.Null) return true;
+        if (!Text(property, 256)) return false;
+        value = property.GetString();
+        return true;
+    }
+}
