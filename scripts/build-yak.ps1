@@ -1,4 +1,4 @@
-#Requires -Version 7.2
+#Requires -Version 5.1
 [CmdletBinding()]
 param(
     [ValidateSet('rh8', 'rh9')][string] $RhinoTarget = 'rh8',
@@ -8,7 +8,7 @@ param(
 . "$PSScriptRoot/packaging-common.ps1"
 
 $repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
-$output = [IO.Path]::GetFullPath($OutputDir, $repo)
+$output = [IO.Path]::GetFullPath([IO.Path]::Combine($repo, $OutputDir))
 Assert-NoPackageLink $output
 if ($YakPath) {
     $YakPath = [IO.Path]::GetFullPath($YakPath)
@@ -28,7 +28,7 @@ try {
         Invoke-PackageCommand 'npm' @('run', 'build')
     } finally { Pop-Location }
     $built = Join-Path $work 'compiled'
-    Invoke-PackageCommand 'dotnet' @('build', (Join-Path $repo 'src/MikiRhino.Plugin/MikiRhino.Plugin.csproj'), '-c', 'Release', "-p:RhinoTarget=$RhinoTarget", '-o', $built)
+    Invoke-PackageCommand 'dotnet' @('build', (Join-Path $repo 'src/MikiRhino.Plugin/MikiRhino.Plugin.csproj'), '-m:1', '-c', 'Release', "-p:RhinoTarget=$RhinoTarget", '-o', $built)
     # Host-supplied assemblies must never shadow Rhino's own runtime. No native dependencies are used.
     foreach ($file in Get-ChildItem -LiteralPath $built -File) {
         if ($file.Name -match '^(?i:Rhino.*|Eto.*|Ed\.Eto.*|Grasshopper|GH_IO)\.dll$') { continue }
@@ -42,14 +42,14 @@ try {
     }
     $skills = Join-Path $repo 'skills/builtin'
     foreach ($file in Get-PackageFiles $skills) {
-        Copy-PackageFile $file $stage ('skills/builtin/' + [IO.Path]::GetRelativePath($skills, $file).Replace('\', '/'))
+        Copy-PackageFile $file $stage ('skills/builtin/' + (Get-PackageRelativePath $skills $file))
     }
     Copy-PackageFile (Join-Path $repo 'LICENSE') $stage 'LICENSE'
     Copy-PackageFile (Join-Path $repo 'src/MikiRhino.Skills/THIRD-PARTY-NOTICES.YamlDotNet.txt') $stage 'THIRD-PARTY-NOTICES.YamlDotNet.txt'
     Copy-PackageFile (Join-Path $repo 'rhino-package/manifest.yml') $stage 'manifest.yml'
-    [xml] $project = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/MikiRhino.Plugin/MikiRhino.Plugin.csproj')
+    [xml] $project = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $repo 'src/MikiRhino.Plugin/MikiRhino.Plugin.csproj')
     $version = [string] $project.Project.PropertyGroup.Version
-    $manifest = Get-Content -Raw -LiteralPath (Join-Path $stage 'manifest.yml')
+    $manifest = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $stage 'manifest.yml')
     if ($version -notmatch '^\d+\.\d+\.\d+(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?$' -or $manifest -notmatch "(?m)^version: $([regex]::Escape($version))\r?$" -or $manifest -notmatch '(?m)^name: miki-rhino\r?$') {
         Stop-Package 'manifestMismatch' 'The package manifest name or version does not match the plugin project.'
     }
@@ -81,7 +81,7 @@ try {
         $target = Join-Path $output $archive.Name
         Assert-NoPackageLink $target
         Assert-NoPackageLink "$target.sha256"
-        [IO.File]::Move($archive.FullName, $target, $true)
+        Move-PackageFile $archive.FullName $target
         [IO.File]::WriteAllText("$target.sha256", (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLowerInvariant() + "  " + $archive.Name + "`n", [Text.UTF8Encoding]::new($false))
     }
     Write-Host "Verified staging: $destination [package.built]"

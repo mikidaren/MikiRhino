@@ -50,3 +50,13 @@ jobs:
       - name: Verify package staging and local installation
         shell: pwsh
         run: ./scripts/test-packaging.ps1
+
+      - name: Verify stock Windows PowerShell 5.1 release and packaging
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          if ($PSVersionTable.PSVersion.Major -ne 5 -or $PSVersionTable.PSVersion.Minor -ne 1) { throw 'Windows PowerShell 5.1 is required for this check.' }
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-release.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-packaging.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

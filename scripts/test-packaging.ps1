@@ -1,4 +1,4 @@
-#Requires -Version 7.2
+#Requires -Version 5.1
 [CmdletBinding()]
 param([string] $StagePath)
 . "$PSScriptRoot/packaging-common.ps1"
@@ -13,12 +13,119 @@ function Assert-PackageTest([bool] $Condition, [string] $Description) {
 function Assert-PackageFailure([scriptblock] $Action, [string] $Key) {
     $failed = $false
     try { & $Action | Out-Null } catch {
-        if (-not $_.Exception.Message.Contains("[package.$Key]", [StringComparison]::Ordinal)) { throw }
+        if ($_.Exception.Message.IndexOf("[package.$Key]", [StringComparison]::Ordinal) -lt 0) { throw }
         $failed = $true
     }
     Assert-PackageTest $failed "Expected package.$Key rejection."
 }
+function Test-IfcAudit {
+    $runtime = Join-Path $workspace 'runtime %20 [brackets]'
+    $shell = (Get-Process -Id $PID).Path
+    function Assert-IfcResult([int] $ExitCode, [string] $Key) {
+        $json = & $shell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot/check-ifc-runtime.ps1" -RuntimeRoot $runtime
+        Assert-PackageTest ($LASTEXITCODE -eq $ExitCode) "IFC audit expected exit $ExitCode and $Key; received ${LASTEXITCODE}: $json"
+        $result = $json | ConvertFrom-Json
+        Assert-PackageTest ($result.diagnosticKey -ceq $Key -and $result.validated -eq ($ExitCode -eq 0)) 'The IFC audit must preserve its validation result.'
+    }
+    Assert-IfcResult 1 'ifc.runtimeMissing'
+    [IO.Directory]::CreateDirectory((Join-Path $runtime 'Lib/site-packages')) | Out-Null
+    $python = Join-Path $runtime 'python.exe'
+    [IO.File]::WriteAllText($python, 'audit fixture; never executed', [Text.UTF8Encoding]::new($false))
+    $manifest = [ordered]@{
+        schemaVersion = 1; runtimeVersion = 'test'; licenseProfile = 'OCC-Only-Permissive-LGPL'
+        geometryKernels = @('opencascade'); forbiddenModules = @('cgal', 'manifold')
+        files = @(@{ relativePath = 'python.exe'; bytes = ([IO.FileInfo]::new($python)).Length; sha256 = (Get-FileHash -LiteralPath $python).Hash; license = 'PSF-2.0' })
+    }
+    $manifestPath = Join-Path $runtime 'runtime-manifest.json'
+    $validJson = $manifest | ConvertTo-Json -Depth 8 -Compress
+    [IO.File]::WriteAllText($manifestPath, $validJson, [Text.UTF8Encoding]::new($false))
+    Assert-IfcResult 0 'ifc.runtimeReady'
+    foreach ($invalid in @(
+        $validJson.Replace('"schemaVersion":1', '"schemaVersion":"1"'),
+        $validJson.Replace('"schemaVersion":1', '"schemaVersion":1.0'),
+        $validJson.Replace('"bytes":29', '"bytes":"29"'),
+        $validJson.Replace('PSF-2.0', 'GPL-3.0-only'),
+        $validJson.Replace('python.exe', '../python.exe'),
+        $validJson.Replace($manifest.files[0].sha256, ('0' * 64)))) {
+        [IO.File]::WriteAllText($manifestPath, $invalid, [Text.UTF8Encoding]::new($false))
+        Assert-IfcResult 1 'ifc.runtimeInvalid'
+    }
+    [IO.File]::WriteAllText($manifestPath, $validJson, [Text.UTF8Encoding]::new($false))
+    $extra = Join-Path $runtime 'unexpected.py'
+    [IO.File]::WriteAllText($extra, 'undeclared')
+    Assert-IfcResult 1 'ifc.runtimeInvalid'
+    [IO.File]::Delete($extra)
+    $runtimeLink = Join-Path $runtime 'linked'
+    $linkType = if (Test-PackageWindows) { 'Junction' } else { 'SymbolicLink' }
+    $linkTarget = Join-Path $workspace 'link-target'
+    [IO.Directory]::CreateDirectory($linkTarget) | Out-Null
+    New-Item -ItemType $linkType -Path $runtimeLink -Target $linkTarget | Out-Null
+    try {
+        Assert-IfcResult 1 'ifc.runtimeInvalid'
+        [IO.Directory]::Delete($linkTarget)
+        Assert-IfcResult 1 'ifc.runtimeInvalid'
+    } finally { Remove-Item -LiteralPath $runtimeLink -Force }
+    Assert-IfcResult 0 'ifc.runtimeReady'
+}
+function Test-NpmLicenseGate {
+    # Load the actual gate without executing the full release build inside this fixture.
+    $tokens = $null; $errors = $null
+    $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'verify-release.ps1'), [ref]$tokens, [ref]$errors)
+    if ($errors.Count) { throw 'The release script must parse before testing its license gate.' }
+    $definition = $ast.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Test-NpmLicenses' }, $false)
+    . ([scriptblock]::Create($definition.Extent.Text))
+    $fixture = Join-Path $workspace 'npm-license'
+    [IO.Directory]::CreateDirectory((Join-Path $fixture 'node_modules/test')) | Out-Null
+    $lock = Join-Path $fixture 'package-lock.json'
+    $installed = Join-Path $fixture 'node_modules/test/package.json'
+    $valid = '{"packages":{"":{},"node_modules/test":{"license":"MIT","version":"1.0.0"}}}'
+    [IO.File]::WriteAllText($lock, $valid, [Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText($installed, '{"license":"MIT","version":"1.0.0"}', [Text.UTF8Encoding]::new($false))
+    Push-Location $fixture
+    try {
+        $report = Test-NpmLicenses 6>&1 | Out-String
+        Assert-PackageTest ($report.Contains('(1 installed, 1 locked)')) 'The license gate must count dependencies while accepting npm empty root keys.'
+        foreach ($scenario in @('forbidden', 'version', 'license', 'missing')) {
+            [IO.File]::WriteAllText($lock, $valid, [Text.UTF8Encoding]::new($false))
+            [IO.File]::WriteAllText($installed, '{"license":"MIT","version":"1.0.0"}', [Text.UTF8Encoding]::new($false))
+            switch ($scenario) {
+                'forbidden' { [IO.File]::WriteAllText($lock, $valid.Replace('MIT', 'GPL-3.0-only')); $expected = 'Unreviewed or disallowed npm license' }
+                'version' { [IO.File]::WriteAllText($installed, '{"license":"MIT","version":"2.0.0"}'); $expected = 'Installed npm metadata differs' }
+                'license' { [IO.File]::WriteAllText($installed, '{"license":"BSD-3-Clause","version":"1.0.0"}'); $expected = 'Installed npm metadata differs' }
+                'missing' { [IO.File]::Delete($installed); $expected = 'Missing installed npm dependency' }
+            }
+            $rejected = $false
+            try { Test-NpmLicenses } catch {
+                if ($_.Exception.Message.IndexOf($expected, [StringComparison]::Ordinal) -lt 0) { throw }
+                $rejected = $true
+            }
+            Assert-PackageTest $rejected "The npm $scenario gate must reject the fixture."
+        }
+        [IO.File]::WriteAllText($lock, $valid.Replace('"license":"MIT"', '"optional":true,"license":"MIT"'))
+        $report = Test-NpmLicenses 6>&1 | Out-String
+        Assert-PackageTest ($report.Contains('(0 installed, 1 locked)')) 'An absent optional dependency must retain its existing treatment.'
+    } finally { Pop-Location }
+}
 try {
+    $literalRoot = Join-Path $workspace 'literal %20 [brackets] #'
+    $literalName = 'file %20 # ' + [char]0x5bc6 + '.txt'
+    [IO.Directory]::CreateDirectory($literalRoot) | Out-Null
+    $literalFile = Join-Path $literalRoot $literalName
+    [IO.File]::WriteAllText($literalFile, 'verified')
+    Assert-PackageTest ((Get-PackageRelativePath $literalRoot $literalFile) -ceq $literalName) 'Relative paths must preserve percent signs, spaces, brackets, hashes and Unicode.'
+    Assert-PackageFailure { Get-PackageRelativePath $literalRoot ($literalRoot + '-sibling/file') } 'unsafePath'
+    Assert-PackageFailure { Get-PackageRelativePath $literalRoot $literalRoot } 'unsafePath'
+    Assert-PackageFailure { Get-PackageRelativePath $literalRoot ($literalRoot + [IO.Path]::DirectorySeparatorChar) } 'unsafePath'
+    $replacement = Join-Path $literalRoot 'replacement'
+    [IO.File]::WriteAllText($replacement, 'updated')
+    Move-PackageFile $replacement $literalFile
+    Assert-PackageTest ([IO.File]::ReadAllText($literalFile) -ceq 'updated') 'Replacement must publish the new bytes.'
+    Assert-PackageTest (-not [IO.File]::Exists($replacement)) 'Replacement must consume its source.'
+    $fresh = Join-Path $literalRoot 'fresh'
+    Move-PackageFile $literalFile $fresh
+    Assert-PackageTest ([IO.File]::ReadAllText($fresh) -ceq 'updated') 'Moving to a new path must preserve bytes.'
+    Test-IfcAudit
+    Test-NpmLicenseGate
     if (-not $StagePath) { $StagePath = & "$PSScriptRoot/build-yak.ps1" -OutputDir (Join-Path $workspace 'build') }
     $StagePath = [IO.Path]::GetFullPath($StagePath)
     Test-PackageChecksums $StagePath
@@ -30,7 +137,7 @@ try {
     $notice = Join-Path $StagePath 'THIRD-PARTY-NOTICES.YamlDotNet.txt'
     Assert-PackageTest ((Get-FileHash -LiteralPath $notice).Hash -eq (Get-FileHash -LiteralPath (Join-Path $repo 'src/MikiRhino.Skills/THIRD-PARTY-NOTICES.YamlDotNet.txt')).Hash) 'The complete MIT notice must be preserved.'
     foreach ($skill in Get-PackageFiles (Join-Path $repo 'skills/builtin')) {
-        $relative = [IO.Path]::GetRelativePath((Join-Path $repo 'skills/builtin'), $skill)
+        $relative = Get-PackageRelativePath (Join-Path $repo 'skills/builtin') $skill
         Assert-PackageTest ((Get-FileHash -LiteralPath (Join-Path $StagePath "skills/builtin/$relative")).Hash -eq (Get-FileHash -LiteralPath $skill).Hash) "Built-in skill content must be preserved: $relative."
     }
     $zip1, $zip2 = (Join-Path $workspace 'one.zip'), (Join-Path $workspace 'two.zip')
@@ -41,8 +148,12 @@ try {
     [IO.Compression.ZipFile]::ExtractToDirectory($zip1, $extracted)
     Test-PackageChecksums $extracted
     Assert-PackageTest (@(Get-PackageFiles $extracted).Count -eq @(Get-PackageFiles $StagePath).Count) 'The ZIP must contain the complete verified staging.'
-    $install = Join-Path $workspace 'installed'
-    $info = Get-Content -Raw -LiteralPath (Join-Path $StagePath 'package-info.json') | ConvertFrom-Json
+    foreach ($textFile in @('SHA256SUMS', 'package-info.json')) {
+        $bytes = [IO.File]::ReadAllBytes((Join-Path $StagePath $textFile))
+        Assert-PackageTest (-not ($bytes.Length -ge 3 -and $bytes[0] -eq 239 -and $bytes[1] -eq 187 -and $bytes[2] -eq 191)) 'Package metadata must be UTF-8 without a BOM.'
+    }
+    $install = Join-Path $workspace 'installed %20 [brackets] #'
+    $info = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $StagePath 'package-info.json') | ConvertFrom-Json
     $rhinoVersion = if ($info.rhinoTarget -eq 'rh9') { '9' } else { '8' }
     $target = & "$PSScriptRoot/install-local.ps1" -StagePath $StagePath -InstallRoot $install -RhinoVersion $rhinoVersion
     Test-PackageChecksums $target
@@ -50,6 +161,19 @@ try {
     [IO.File]::WriteAllText((Join-Path $target 'obsolete.txt'), 'stale')
     & "$PSScriptRoot/install-local.ps1" -StagePath $StagePath -InstallRoot $install -RhinoVersion $rhinoVersion | Out-Null
     Assert-PackageTest (-not (Test-Path -LiteralPath (Join-Path $target 'obsolete.txt'))) 'An update must replace stale installation files.'
+    $selector = Join-Path $install 'miki-rhino/manifest.txt'
+    $retained = Join-Path $target 'retained.txt'
+    [IO.File]::WriteAllText($retained, 'previous installation')
+    [IO.File]::Delete($selector)
+    [IO.Directory]::CreateDirectory($selector) | Out-Null
+    try {
+        Assert-PackageFailure { & "$PSScriptRoot/install-local.ps1" -StagePath $StagePath -InstallRoot $install -RhinoVersion $rhinoVersion } 'installFailed'
+        Assert-PackageTest ([IO.File]::ReadAllText($retained) -ceq 'previous installation') 'Selector publication failure must restore the complete previous installation.'
+    } finally {
+        [IO.Directory]::Delete($selector)
+        [IO.File]::WriteAllText($selector, $info.version + "`n", [Text.UTF8Encoding]::new($false))
+        [IO.File]::Delete($retained)
+    }
     $bad = Join-Path $workspace 'bad'
     Copy-Item -LiteralPath $StagePath -Destination $bad -Recurse
     $plugin = Join-Path $bad 'MikiRhino.Plugin.rhp'
@@ -68,7 +192,7 @@ try {
     Assert-PackageFailure { Test-PackageChecksums $bad } 'unsafePath'
     [IO.File]::WriteAllText($sums, "invalid`n")
     Assert-PackageFailure { Test-PackageChecksums $bad } 'invalidChecksums'
-    foreach ($path in @('../escape.dll', '/root.dll', 'C:/escape.dll', '\\server\share\escape.dll', 'file:stream', 'dir\file', 'dir//file', './file', 'dir/../file', 'CON.txt', 'dir/NUL', 'COM¹.txt', 'file.', "bad`nname")) {
+    foreach ($path in @('../escape.dll', '/root.dll', 'C:/escape.dll', '\\server\share\escape.dll', 'file:stream', 'dir\file', 'dir//file', './file', 'dir/../file', 'CON.txt', 'dir/NUL', ('COM' + [char]0x00b9 + '.txt'), 'file.', "bad`nname")) {
         Assert-PackageFailure { Get-PackageChild $bad $path } 'unsafePath'
     }
     [IO.File]::Copy((Join-Path $StagePath 'SHA256SUMS'), $sums, $true)
@@ -85,8 +209,8 @@ try {
     [IO.File]::Copy((Join-Path $StagePath 'package-info.json'), $metadata, $true)
     [IO.File]::Copy((Join-Path $StagePath 'SHA256SUMS'), $sums, $true)
     $link = Join-Path $bad 'escape-link'
-    $linkType = if ($IsWindows) { 'Junction' } else { 'SymbolicLink' }
-    New-Item -ItemType $linkType -Path $link -Target $target | Out-Null
+    $linkType = if (Test-PackageWindows) { 'Junction' } else { 'SymbolicLink' }
+    New-Item -ItemType $linkType -Path $link -Target $StagePath | Out-Null
     try {
         Assert-PackageFailure { Test-PackageChecksums $bad } 'unsafePath'
         Assert-PackageFailure { Assert-NoPackageLink (Join-Path $link 'MikiRhino.Plugin.rhp') } 'unsafePath'

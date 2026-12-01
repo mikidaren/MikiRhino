@@ -1,4 +1,4 @@
-#Requires -Version 7.2
+#Requires -Version 5.1
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string] $StagePath,
@@ -10,20 +10,21 @@ param(
 $stage = [IO.Path]::GetFullPath($StagePath)
 Test-PackageChecksums $stage
 try {
-    $info = Get-Content -Raw -LiteralPath (Join-Path $stage 'package-info.json') | ConvertFrom-Json -AsHashtable
-    $valid = $info -is [Collections.IDictionary] -and $info.Count -eq 4 -and
-        $info['format'] -eq 1 -and $info['name'] -ceq 'miki-rhino' -and $info['version'] -is [string] -and
-        $info['version'] -cmatch '^\d+\.\d+\.\d+(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?$' -and
-        $info['rhinoTarget'] -cin @('rh8', 'rh9')
+    $info = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $stage 'package-info.json') | ConvertFrom-Json
+    $valid = $info -is [pscustomobject] -and @($info.PSObject.Properties).Count -eq 4 -and
+        ($info.format -is [int] -or $info.format -is [long]) -and $info.format -eq 1 -and
+        $info.name -ceq 'miki-rhino' -and $info.version -is [string] -and
+        $info.version -cmatch '^\d+\.\d+\.\d+(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?$' -and
+        $info.rhinoTarget -cin @('rh8', 'rh9')
 } catch { Stop-Package 'incompatiblePackage' 'The staged package metadata is missing or malformed.' }
-if (-not $valid -or ($info['rhinoTarget'] -eq 'rh9' -and $RhinoVersion -eq '8')) {
+if (-not $valid -or ($info.rhinoTarget -eq 'rh9' -and $RhinoVersion -eq '8')) {
     Stop-Package 'incompatiblePackage' 'The staged package identity or Rhino target is incompatible.'
 }
 foreach ($required in @('MikiRhino.Plugin.rhp', 'LICENSE', 'THIRD-PARTY-NOTICES.YamlDotNet.txt', 'manifest.yml', 'YamlDotNet.dll')) {
     if (-not (Test-Path -LiteralPath (Join-Path $stage $required) -PathType Leaf)) { Stop-Package 'incompletePackage' 'The staged package lacks a required runtime or license file.' }
 }
 if (-not $InstallRoot) {
-    if (-not $IsWindows -or [string]::IsNullOrWhiteSpace($env:APPDATA)) {
+    if (-not (Test-PackageWindows) -or [string]::IsNullOrWhiteSpace($env:APPDATA)) {
         Stop-Package 'installRootRequired' 'Specify InstallRoot for a local test installation outside Windows.'
     }
     $InstallRoot = Join-Path $env:APPDATA "McNeel/Rhinoceros/packages/$RhinoVersion.0"
@@ -47,7 +48,7 @@ $movedNew = $false
 try {
     [IO.Directory]::CreateDirectory($incoming) | Out-Null
     foreach ($file in Get-PackageFiles $stage) {
-        Copy-PackageFile $file $incoming ([IO.Path]::GetRelativePath($stage, $file).Replace('\', '/'))
+        Copy-PackageFile $file $incoming (Get-PackageRelativePath $stage $file)
     }
     # Verify the copied bytes again before changing an installed version.
     Test-PackageChecksums $incoming
@@ -59,7 +60,7 @@ try {
     }
     [IO.Directory]::Move($incoming, $target)
     $movedNew = $true
-    [IO.File]::Move($selector, (Join-Path $package 'manifest.txt'), $true)
+    Move-PackageFile $selector (Join-Path $package 'manifest.txt')
 } catch {
     if ($movedNew) { Remove-Item -LiteralPath $target -Recurse -Force }
     if ($movedOld) { [IO.Directory]::Move($backup, $target) }

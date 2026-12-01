@@ -1,6 +1,29 @@
-#Requires -Version 7.2
+#Requires -Version 5.1
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.IO.Compression
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+
+function Test-PackageWindows {
+    return [Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT
+}
+
+function Get-PackageRelativePath([string] $Root, [string] $Path) {
+    # Avoid URI conversion: it can unescape literal '%' and '#' in package filenames.
+    $prefix = [IO.Path]::GetFullPath($Root).TrimEnd([char[]]@([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar)) + [IO.Path]::DirectorySeparatorChar
+    $fullPath = [IO.Path]::GetFullPath($Path)
+    $comparison = if (Test-PackageWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+    if ($fullPath.Length -le $prefix.Length -or -not $fullPath.StartsWith($prefix, $comparison)) { Stop-Package 'unsafePath' 'The package path is outside its root.' }
+    return $fullPath.Substring($prefix.Length).Replace('\', '/')
+}
+
+function Move-PackageFile([string] $Source, [string] $Destination) {
+    Assert-NoPackageLink $Source
+    Assert-NoPackageLink $Destination
+    # File.Replace preserves atomic publication on .NET Framework as well as .NET 8.
+    if ([IO.File]::Exists($Destination)) { [IO.File]::Replace($Source, $Destination, [NullString]::Value) }
+    else { [IO.File]::Move($Source, $Destination) }
+}
 
 function Stop-Package([string] $Key, [string] $English) {
     throw [System.InvalidOperationException]::new("$English [package.$Key]")
@@ -43,7 +66,7 @@ function Get-PackageFiles([string] $Root) {
 function Get-PackageChild([string] $Root, [string] $Relative) {
     # Use the Windows path rules on every OS because the payload is a Windows plugin.
     $badSegments = @($Relative.Split('/') | Where-Object {
-            $_ -in @('', '.', '..') -or $_ -match '[. ]$' -or $_ -match '^(?i:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)'
+            $_ -in @('', '.', '..') -or $_ -match '[. ]$' -or $_ -match '^(?i:con|prn|aux|nul|com[1-9\u00b9\u00b2\u00b3]|lpt[1-9\u00b9\u00b2\u00b3])(?:\.|$)'
         })
     if ([string]::IsNullOrWhiteSpace($Relative) -or $Relative -match '[\\:\x00-\x1f<>"|?*]' -or
         $Relative.StartsWith('/') -or $badSegments.Count -gt 0) {
@@ -63,7 +86,7 @@ function Copy-PackageFile([string] $Source, [string] $Root, [string] $Relative) 
 
 function Write-PackageChecksums([string] $Root) {
     $lines = foreach ($file in Get-PackageFiles $Root) {
-        $relative = [IO.Path]::GetRelativePath($Root, $file).Replace('\', '/')
+        $relative = Get-PackageRelativePath $Root $file
         if ($relative -ne 'SHA256SUMS') {
             Get-PackageChild $Root $relative | Out-Null
             '{0}  {1}' -f (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant(), $relative
@@ -94,7 +117,7 @@ function Test-PackageChecksums([string] $Root) {
         }
     }
     foreach ($file in $files) {
-        $relative = [IO.Path]::GetRelativePath($Root, $file).Replace('\', '/')
+        $relative = Get-PackageRelativePath $Root $file
         if ($relative -ne 'SHA256SUMS' -and -not $expected.Contains($relative)) {
             Stop-Package 'unexpectedFile' 'The package contains a file absent from its checksum list.'
         }
@@ -110,7 +133,7 @@ function New-PackageZip([string] $Root, [string] $OutputPath) {
         $archive = [IO.Compression.ZipArchive]::new($stream, [IO.Compression.ZipArchiveMode]::Create, $true)
         try {
             foreach ($file in Get-PackageFiles $Root) {
-                $entry = $archive.CreateEntry([IO.Path]::GetRelativePath($Root, $file).Replace('\', '/'), [IO.Compression.CompressionLevel]::Optimal)
+                $entry = $archive.CreateEntry((Get-PackageRelativePath $Root $file), [IO.Compression.CompressionLevel]::Optimal)
                 $entry.LastWriteTime = [DateTimeOffset]::new(1980, 1, 1, 0, 0, 0, [TimeSpan]::Zero)
                 $entry.ExternalAttributes = 0
                 $input = [IO.File]::OpenRead($file)
