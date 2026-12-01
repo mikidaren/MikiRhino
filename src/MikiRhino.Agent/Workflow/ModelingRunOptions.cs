@@ -1,0 +1,17 @@
+using MikiRhino.Agent.Localization;
+
+namespace MikiRhino.Agent.Workflow;
+
+public sealed record ModelingRunOptions(
+    bool ArchitecturalMode = true,
+    bool EnablePromptCaching = false,
+    int MaxModelCalls = 12,
+    int MaxOutputTokens = 4096,
+    string Locale = "en")
+{
+    public void Validate()
+    {
+        if (MaxModelCalls is < 1 or > 100 || MaxOutputTokens is < 1 or > 1_000_000 || Locale is not ("en" or "zh-CN"))
+            throw AgentI18n.Error("run.invalidOptions");
+    }
+}

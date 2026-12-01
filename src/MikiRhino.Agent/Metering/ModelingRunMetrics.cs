@@ -1,0 +1,26 @@
+namespace MikiRhino.Agent.Metering;
+
+public sealed record ModelingRunMetrics(
+    long ModelCalls,
+    long ModelResponses,
+    long CallsWithUsage,
+    long CallsWithoutUsage,
+    long CallsWithCacheUsage,
+    long? InputTokens,
+    long? OutputTokens,
+    long? CachedInputTokens,
+    long? CacheWriteTokens,
+    long MessageJsonBytes,
+    long ToolSchemaJsonBytes,
+    long WallTimeMs,
+    long ModelTimeMs,
+    long MeteringTimeMs,
+    long? FirstTextMs,
+    long ToolDispatches,
+    long ToolErrors,
+    long UserQuestions,
+    long ApprovalChecks,
+    long DeclinedApprovals,
+    long ContinuationReminders,
+    long RepairReminders,
+    string Outcome);

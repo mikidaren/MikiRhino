@@ -1,0 +1,514 @@
+using System.Text;
+using System.Text.Json;
+using MikiRhino.Agent.Context;
+using MikiRhino.Agent.Localization;
+using MikiRhino.Agent.Metering;
+using MikiRhino.Agent.Safety;
+using MikiRhino.Agent.Workflow;
+using MikiRhino.Core.Configuration;
+using MikiRhino.Core.Security;
+using MikiRhino.Host.Abstractions;
+using MikiRhino.Providers;
+using MikiRhino.Providers.Contracts;
+
+namespace MikiRhino.Agent.Session;
+
+public sealed class ModelingSession
+{
+    private const int MaximumResponseCharacters = 4 * 1024 * 1024;
+    private const int MaximumToolCalls = 64;
+    private readonly Func<ProviderKind, IModelProvider> _resolveProvider;
+    private readonly ISecretStore _secrets;
+    private readonly IToolRegistry _tools;
+    private readonly ISafetyGate _safety;
+    private readonly ModelingContextProjection _projection;
+    private readonly List<ChatMessage> _history = [];
+    private readonly object _historyLock = new();
+    private string? _endpointFingerprint;
+    private uint? _documentSerial;
+    private long _sequence;
+    private int _running;
+
+    public ModelingSession(IModelProvider provider, ISecretStore secrets, IToolRegistry tools, ISafetyGate safety,
+        ProjectWorkflow? workflow = null, ModelingContextProjection? projection = null)
+        : this(kind => provider.Kind == kind ? provider : throw AgentI18n.Error("session.providerMismatch"),
+            secrets, tools, safety, workflow, projection)
+    {
+        ArgumentNullException.ThrowIfNull(provider);
+    }
+
+    public ModelingSession(Func<ProviderKind, IModelProvider> resolveProvider, ISecretStore secrets,
+        IToolRegistry tools, ISafetyGate safety, ProjectWorkflow? workflow = null, ModelingContextProjection? projection = null)
+    {
+        ArgumentNullException.ThrowIfNull(resolveProvider);
+        ArgumentNullException.ThrowIfNull(secrets);
+        ArgumentNullException.ThrowIfNull(tools);
+        ArgumentNullException.ThrowIfNull(safety);
+        _resolveProvider = resolveProvider;
+        _secrets = secrets;
+        _tools = tools;
+        _safety = safety;
+        Workflow = workflow ?? new();
+        _projection = projection ?? new();
+    }
+
+    public ProjectWorkflow Workflow { get; private set; }
+    public bool ToolCompletionUnknown { get; private set; }
+    public bool IsRunning => Volatile.Read(ref _running) != 0;
+    public IReadOnlyList<ChatMessage> History
+    {
+        get { lock (_historyLock) return Array.AsReadOnly(_history.ToArray()); }
+    }
+
+    public void Clear()
+    {
+        if (Interlocked.CompareExchange(ref _running, 1, 0) != 0) throw AgentI18n.Error("session.busy");
+        try
+        {
+            lock (_historyLock) _history.Clear();
+            _endpointFingerprint = null;
+            _documentSerial = null;
+            Workflow = new();
+            ToolCompletionUnknown = false;
+        }
+        finally { Volatile.Write(ref _running, 0); }
+    }
+
+    public async Task<ModelingSessionResult> RunAsync(string prompt, ProviderEndpointConfig config, DocumentSnapshot document,
+        ModelingRunOptions? options = null, ModelingSessionEvents? events = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(document);
+        options ??= new();
+        options.Validate();
+        if (string.IsNullOrWhiteSpace(prompt)) throw AgentI18n.Error("session.invalidPrompt", options.Locale);
+        if (Interlocked.CompareExchange(ref _running, 1, 0) != 0) throw AgentI18n.Error("session.busy", options.Locale);
+        var run = new RunState(options, events ?? new(), document);
+        try
+        {
+            string outcome;
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                outcome = await RunCoreAsync(prompt, config, run, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                outcome = "cancelled";
+            }
+            catch (Exception error)
+            {
+                var key = error.Data["i18nKey"] as string;
+                Add(new(ChatRole.System, [new TextPart(AgentI18n.Text(key ?? "agent.unknownError", options.Locale))]), run, visible: true);
+                outcome = "failed";
+            }
+            run.Meter.Finish(outcome);
+            var metrics = run.Meter.Snapshot();
+            run.Events.MetricsUpdated?.Invoke(metrics);
+            run.Events.StatusChanged?.Invoke(outcome);
+            return new(outcome, metrics, ToolCompletionUnknown);
+        }
+        finally { Volatile.Write(ref _running, 0); }
+    }
+
+    private async Task<string> RunCoreAsync(string prompt, ProviderEndpointConfig config, RunState run, CancellationToken cancellationToken)
+    {
+        if (run.Document.DocumentSerial == 0 || (_documentSerial.HasValue && _documentSerial != run.Document.DocumentSerial))
+            throw AgentI18n.Error("session.documentChanged", run.Options.Locale);
+        var fingerprint = ModelProviderRouter.GetEndpointFingerprint(config);
+        if (History.Count > 0 && _endpointFingerprint is not null && _endpointFingerprint != fingerprint)
+        {
+            if (!await ApproveAsync(ApprovalKind.EndpointSwitch, "session.endpointTitle",
+                    AgentI18n.Text("session.endpointDescription", run.Options.Locale) + "\n" + config.BaseUri.AbsoluteUri, run, cancellationToken).ConfigureAwait(false))
+                return "declined";
+        }
+        var provider = _resolveProvider(config.Kind);
+        if (provider is null || provider.Kind != config.Kind) throw AgentI18n.Error("session.providerMismatch", run.Options.Locale);
+        var descriptors = _tools.ListTools();
+        var definitions = BuildDefinitions(descriptors, run.Options.Locale);
+        Workflow.BeginRun(run.Document.Units);
+        Workflow.SetGoal(prompt);
+        _documentSerial = run.Document.DocumentSerial;
+        // Consent binds retained history even when credential retrieval fails before transmission.
+        _endpointFingerprint = fingerprint;
+        Add(new(ChatRole.User, [new TextPart(prompt)]), run);
+        run.Events.StatusChanged?.Invoke("running");
+        var system = AgentI18n.Text("session.basePrompt", run.Options.Locale) + "\n" +
+            (run.Options.ArchitecturalMode ? AgentI18n.Text("session.architecturalPrompt", run.Options.Locale) + "\n" : "") +
+            _projection.ProjectScene(run.Document, locale: run.Options.Locale);
+        for (var call = 0; call < run.Options.MaxModelCalls; call++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var request = new ChatCompletionRequest(_projection.CompactHistory(History, run.Options.Locale), system, definitions,
+                run.Options.EnablePromptCaching, run.Options.MaxOutputTokens);
+            var response = await ReadResponseAsync(provider, config, request, run, cancellationToken).ConfigureAwait(false);
+            if (response.Tools.Count == 0)
+            {
+                var verified = CanComplete(run);
+                if (verified)
+                    foreach (var chunk in response.TextChunks) run.Events.TextDelta?.Invoke(response.Id, chunk);
+                Add(new(ChatRole.Assistant, [new TextPart(response.Text)]), run, response.Id, verified);
+                if (verified)
+                {
+                    ToolCompletionUnknown = false;
+                    Workflow.RequestReview(run.Options.ArchitecturalMode);
+                    return "completed";
+                }
+                var reminder = Workflow.HasUnresolvedFailures ? "session.repairRequired" : run.NeedsBasis ? "session.basisRequired" : "session.readbackRequired";
+                if (Workflow.HasUnresolvedFailures) run.Meter.RecordRepairReminder(); else run.Meter.RecordContinuationReminder();
+                Add(new(ChatRole.User, [new TextPart(AgentI18n.Text(reminder, run.Options.Locale))]), run, visible: false);
+                continue;
+            }
+            var content = new List<ChatContentPart>();
+            if (response.Text.Length > 0) content.Add(new TextPart(response.Text));
+            content.AddRange(response.Tools);
+            // Text preceding a tool delta can claim work before approval. Keep it in the decision trail,
+            // but publish only a completed text-only answer after workflow verification.
+            Add(new(ChatRole.Assistant, content.AsReadOnly()), run, response.Id, visible: false);
+            var completed = new HashSet<string>(StringComparer.Ordinal);
+            run.InToolBatch = true;
+            try
+            {
+                foreach (var tool in response.Tools)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var result = await ExecuteToolAsync(tool, descriptors, run, cancellationToken).ConfigureAwait(false);
+                    completed.Add(tool.Id);
+                    if (result.Declined)
+                    {
+                        CompleteUnexecuted(response.Tools, completed, run);
+                        return "declined";
+                    }
+                }
+            }
+            catch
+            {
+                CompleteUnexecuted(response.Tools, completed, run);
+                throw;
+            }
+            finally
+            {
+                run.InToolBatch = false;
+                foreach (var image in run.PendingImages)
+                    Add(new(ChatRole.User, [new ImageDataPart("image/png", image)]), run, visible: false);
+                run.PendingImages.Clear();
+            }
+        }
+        Add(new(ChatRole.System, [new TextPart(AgentI18n.Text("session.limitReached", run.Options.Locale))]), run);
+        return "limitReached";
+    }
+
+    private bool CanComplete(RunState run) => !run.NeedsBasis && Workflow.CanComplete(run.Options.ArchitecturalMode);
+
+    private async Task<ModelResponse> ReadResponseAsync(IModelProvider provider, ProviderEndpointConfig config,
+        ChatCompletionRequest request, RunState run, CancellationToken cancellationToken)
+    {
+        var id = NextId("message");
+        var text = new StringBuilder();
+        var textChunks = new List<string>();
+        var calls = new SortedDictionary<int, ToolFragments>();
+        string? reason = null;
+        ChatUsage? usage = null;
+        var received = false;
+        var messageBytes = JsonSerializer.SerializeToUtf8Bytes(new { request.SystemPrompt,
+            Messages = request.Messages.Select(message => new { message.Role, Content = message.Content.Select(part => (object)part).ToArray() }) }).LongLength;
+        var schemaBytes = JsonSerializer.SerializeToUtf8Bytes(request.Tools).LongLength;
+        var apiKey = await _secrets.GetSecretAsync(config.ProfileId, cancellationToken).ConfigureAwait(false);
+        run.Meter.StartModelCall(messageBytes, schemaBytes);
+        try
+        {
+            await foreach (var delta in provider.StreamCompletionAsync(config, apiKey, request, cancellationToken).ConfigureAwait(false))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                switch (delta)
+                {
+                    case TextDelta chunk:
+                        if (reason is not null || chunk.Text.Length > MaximumResponseCharacters - text.Length)
+                            throw AgentI18n.Error("session.invalidResponse", run.Options.Locale);
+                        text.Append(chunk.Text);
+                        if (chunk.Text.Length > 0)
+                        {
+                            run.Meter.RecordFirstText();
+                            textChunks.Add(chunk.Text);
+                        }
+                        break;
+                    case ToolCallDelta fragment:
+                        if (reason is not null || fragment.Index < 0 || fragment.Index >= MaximumToolCalls)
+                            throw AgentI18n.Error("session.invalidResponse", run.Options.Locale);
+                        if (!calls.TryGetValue(fragment.Index, out var fragments)) calls.Add(fragment.Index, fragments = new());
+                        fragments.Append(fragment, run.Options.Locale);
+                        break;
+                    case UsageDelta snapshot:
+                        usage = new(snapshot.Usage.InputTokens ?? usage?.InputTokens, snapshot.Usage.OutputTokens ?? usage?.OutputTokens,
+                            snapshot.Usage.CachedInputTokens ?? usage?.CachedInputTokens, snapshot.Usage.CacheWriteTokens ?? usage?.CacheWriteTokens);
+                        break;
+                    case CompletedReason completion:
+                        if (reason is not null) throw AgentI18n.Error("session.invalidResponse", run.Options.Locale);
+                        reason = completion.Reason;
+                        break;
+                    default: throw AgentI18n.Error("session.invalidResponse", run.Options.Locale);
+                }
+            }
+            received = reason is not null;
+            if (reason is null) throw AgentI18n.Error("session.invalidResponse", run.Options.Locale);
+            if (reason is not ("stop" or "end_turn" or "stop_sequence" or "STOP" or "tool_calls" or "tool_use"))
+                throw AgentI18n.Error("session.truncated", run.Options.Locale);
+            if ((calls.Count == 0 && text.Length == 0) || (calls.Count == 0 && reason is "tool_calls" or "tool_use"))
+                throw AgentI18n.Error("session.invalidResponse", run.Options.Locale);
+            var used = History.SelectMany(message => message.Content).OfType<ToolUsePart>().Select(tool => tool.Id).ToHashSet(StringComparer.Ordinal);
+            var withinResponse = new HashSet<string>(StringComparer.Ordinal);
+            var tools = new List<ToolUsePart>();
+            foreach (var fragments in calls.Values)
+            {
+                var tool = fragments.Complete(run.Options.Locale);
+                if (!withinResponse.Add(tool.Id)) throw AgentI18n.Error("session.invalidResponse", run.Options.Locale);
+                while (!used.Add(tool.Id)) tool = tool with { Id = NextId("tool") };
+                tools.Add(tool);
+            }
+            return new(id, text.ToString(), tools.AsReadOnly(), textChunks.AsReadOnly());
+        }
+        finally
+        {
+            apiKey = null;
+            run.Meter.CompleteModelCall(usage, responseReceived: received);
+            run.Events.MetricsUpdated?.Invoke(run.Meter.Snapshot());
+        }
+    }
+
+    private async Task<ToolOutcome> ExecuteToolAsync(ToolUsePart tool, IReadOnlyList<ToolDescriptor> descriptors,
+        RunState run, CancellationToken cancellationToken)
+    {
+        using var json = JsonDocument.Parse(tool.ArgumentsJson);
+        var arguments = json.RootElement;
+        var descriptor = descriptors.FirstOrDefault(item => item.Name == tool.Name);
+        var internalTool = tool.Name is "set_design_basis" or "update_project_plan" or "resolve_failure";
+        var modifying = !internalTool && descriptor is not null &&
+            (descriptor.Destructive || ProjectWorkflow.IsModifyingTool(tool.Name, descriptor.ReadOnly));
+        if (descriptor is null && !internalTool)
+            return CompleteTool(tool, new(false, AgentI18n.Text("session.unknownTool", run.Options.Locale)), null, run);
+        if (modifying && run.Options.ArchitecturalMode && (!Workflow.IsBasisApproved(Workflow.Basis) || Workflow.Steps.Count == 0))
+        {
+            run.NeedsBasis = true;
+            return CompleteTool(tool, new(false, AgentI18n.Text("session.basisRequired", run.Options.Locale)), null, run);
+        }
+        var approvedBasis = Workflow.Basis;
+        var approvedPlan = Workflow.Steps.ToArray();
+        if (modifying && !await ApproveAsync(descriptor!.Destructive ? ApprovalKind.DestructiveChange : ApprovalKind.ToolWrite,
+                descriptor.Destructive ? "session.destructiveTitle" : "session.writeTitle",
+                descriptor.Description + "\n" + tool.Name + "\n" + tool.ArgumentsJson, run, cancellationToken).ConfigureAwait(false))
+            return CompleteTool(tool, new(false, AgentI18n.Text("session.approvalDeclined", run.Options.Locale)), null, run, declined: true);
+        if (modifying && (Workflow.CurrentUnits != run.Document.Units ||
+            (run.Options.ArchitecturalMode && (Workflow.Basis != approvedBasis || !Workflow.IsBasisApproved(approvedBasis) ||
+                Workflow.BasisUnits != run.Document.Units || !Workflow.Steps.SequenceEqual(approvedPlan)))))
+        {
+            run.NeedsBasis = true;
+            return CompleteTool(tool, new(false, AgentI18n.Text("session.basisChanged", run.Options.Locale)), null, run);
+        }
+        run.Events.ToolStarted?.Invoke(tool.Id, tool.Name);
+        run.Meter.RecordToolDispatch();
+        if (tool.Name == "ask_user") run.Meter.RecordUserQuestion();
+        string? operationId = null;
+        ToolCallResult result;
+        var invoked = false;
+        var declined = false;
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (internalTool)
+            {
+                var outcome = await ExecuteWorkflowToolAsync(tool, arguments, run, cancellationToken).ConfigureAwait(false);
+                result = outcome.Result;
+                declined = outcome.Declined;
+            }
+            else
+            {
+                if (modifying) Workflow.InvalidateReadback();
+                invoked = true;
+                result = await _tools.InvokeAsync(tool.Name, arguments, new(run.Document.DocumentSerial, cancellationToken)).ConfigureAwait(false);
+                operationId = Workflow.RecordOperation(tool.Name, !modifying, result.Success);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            if (invoked)
+            {
+                operationId = Workflow.RecordOperation(tool.Name, !modifying, false);
+                if (modifying) ToolCompletionUnknown = true;
+            }
+            CompleteTool(tool, new(false, AgentI18n.Text("session.toolCancelled", run.Options.Locale)), operationId, run);
+            throw;
+        }
+        catch (Exception error)
+        {
+            if (invoked)
+            {
+                operationId = Workflow.RecordOperation(tool.Name, !modifying, false);
+                if (modifying) ToolCompletionUnknown = true;
+            }
+            var key = error.Data["i18nKey"] as string;
+            result = new(false, AgentI18n.Text(key ?? "session.toolFailed", run.Options.Locale));
+        }
+        return CompleteTool(tool, result, operationId, run, declined);
+    }
+
+    private async Task<ToolOutcome> ExecuteWorkflowToolAsync(ToolUsePart tool, JsonElement arguments,
+        RunState run, CancellationToken cancellationToken)
+    {
+        switch (tool.Name)
+        {
+            case "set_design_basis":
+                var note = RequiredString(arguments, "note", run.Options.Locale);
+                Workflow.SetDesignBasis(note, run.Document.Units);
+                if (!await ApproveAsync(ApprovalKind.DesignBasis, "session.basisTitle", note, run, cancellationToken).ConfigureAwait(false))
+                    return new(new(false, AgentI18n.Text("session.approvalDeclined", run.Options.Locale)), true);
+                if (Workflow.Basis != note || Workflow.BasisUnits != run.Document.Units || Workflow.CurrentUnits != run.Document.Units)
+                {
+                    run.NeedsBasis = true;
+                    return new(new(false, AgentI18n.Text("session.basisChanged", run.Options.Locale)));
+                }
+                Workflow.RecordBasisApproval(note);
+                break;
+            case "update_project_plan":
+                if (!arguments.TryGetProperty("steps", out var steps) || steps.ValueKind != JsonValueKind.Array)
+                    throw AgentI18n.Error("session.invalidArguments", run.Options.Locale);
+                Workflow.UpdatePlan(steps.EnumerateArray().Select(step => new WorkflowStep(
+                    RequiredString(step, "id", run.Options.Locale), RequiredString(step, "title", run.Options.Locale))));
+                break;
+            case "resolve_failure":
+                Workflow.ResolveFailure(RequiredString(arguments, "failureId", run.Options.Locale),
+                    RequiredString(arguments, "correctiveOpId", run.Options.Locale),
+                    RequiredString(arguments, "readbackOpId", run.Options.Locale), RequiredString(arguments, "verification", run.Options.Locale));
+                break;
+        }
+        run.NeedsBasis = run.Options.ArchitecturalMode && (!Workflow.IsBasisApproved(Workflow.Basis) || Workflow.Steps.Count == 0);
+        return new(new(true, AgentI18n.Text("session.toolSucceeded", run.Options.Locale)));
+    }
+
+    private async Task<bool> ApproveAsync(ApprovalKind kind, string titleKey, string description, RunState run, CancellationToken cancellationToken)
+    {
+        var request = new ApprovalRequest(NextId("approval"), kind, AgentI18n.Text(titleKey, run.Options.Locale), description);
+        var approved = await _safety.RequestApprovalAsync(request, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        run.Meter.RecordApproval(approved);
+        var record = AgentI18n.Text("session.approvalRecord", run.Options.Locale, request.ApprovalId, kind, approved, description);
+        if (run.InToolBatch) run.PendingApprovalRecords.Add(record);
+        else Add(new(ChatRole.System, [new TextPart(record)]), run, visible: false);
+        return approved;
+    }
+
+    private ToolOutcome CompleteTool(ToolUsePart tool, ToolCallResult result, string? operationId, RunState run, bool declined = false)
+    {
+        if (!result.Success) run.Meter.RecordToolError();
+        var content = JsonSerializer.Serialize(new { operationId, success = result.Success, content = result.ContentText,
+            approvalRecords = run.PendingApprovalRecords.ToArray(),
+            createdIds = result.CreatedIds ?? [], modifiedIds = result.ModifiedIds ?? [], deletedIds = result.DeletedIds ?? [] });
+        run.PendingApprovalRecords.Clear();
+        Add(new(ChatRole.Tool, [new ToolResultPart(tool.Id, content, !result.Success)]), run);
+        if (result.ViewportImageBase64 is not null)
+            run.PendingImages.Add(result.ViewportImageBase64);
+        run.CompletedToolIds.Add(tool.Id);
+        run.Events.ToolCompleted?.Invoke(tool.Id, tool.Name, result);
+        run.Events.MetricsUpdated?.Invoke(run.Meter.Snapshot());
+        return new(result, declined);
+    }
+
+    private void CompleteUnexecuted(IReadOnlyList<ToolUsePart> tools, HashSet<string> completed, RunState run)
+    {
+        foreach (var tool in tools)
+            if (!completed.Contains(tool.Id) && !run.CompletedToolIds.Contains(tool.Id))
+                CompleteTool(tool, new(false, AgentI18n.Text("session.notExecuted", run.Options.Locale)), null, run);
+    }
+
+    private void Add(ChatMessage message, RunState run, string? id = null, bool visible = true)
+    {
+        message = message with { Content = Array.AsReadOnly(message.Content.ToArray()) };
+        lock (_historyLock) _history.Add(message);
+        if (visible) run.Events.MessageCommitted?.Invoke(id ?? NextId("message"), message);
+    }
+
+    private string NextId(string prefix) => prefix + "-" + Interlocked.Increment(ref _sequence).ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    private static string RequiredString(JsonElement value, string property, string locale)
+    {
+        if (value.ValueKind != JsonValueKind.Object || !value.TryGetProperty(property, out var field) || field.ValueKind != JsonValueKind.String ||
+            string.IsNullOrWhiteSpace(field.GetString())) throw AgentI18n.Error("session.invalidArguments", locale);
+        return field.GetString()!;
+    }
+
+    private static IReadOnlyList<ToolDefinition> BuildDefinitions(IReadOnlyList<ToolDescriptor> descriptors, string locale)
+    {
+        var definitions = new List<ToolDefinition>
+        {
+            new("set_design_basis", AgentI18n.Text("session.setBasisTool", locale), Schema("""{"type":"object","properties":{"note":{"type":"string"}},"required":["note"],"additionalProperties":false}""")),
+            new("update_project_plan", AgentI18n.Text("session.updatePlanTool", locale), Schema("""{"type":"object","properties":{"steps":{"type":"array","minItems":1,"items":{"type":"object","properties":{"id":{"type":"string"},"title":{"type":"string"}},"required":["id","title"],"additionalProperties":false}}},"required":["steps"],"additionalProperties":false}""")),
+            new("resolve_failure", AgentI18n.Text("session.resolveFailureTool", locale), Schema("""{"type":"object","properties":{"failureId":{"type":"string"},"correctiveOpId":{"type":"string"},"readbackOpId":{"type":"string"},"verification":{"type":"string"}},"required":["failureId","correctiveOpId","readbackOpId","verification"],"additionalProperties":false}""")),
+        };
+        if (descriptors is null || descriptors.Any(item => item is null || string.IsNullOrWhiteSpace(item.Name) ||
+                string.IsNullOrWhiteSpace(item.Description) || item.Parameters.ValueKind != JsonValueKind.Object))
+            throw AgentI18n.Error("session.invalidTools", locale);
+        definitions.AddRange(descriptors.Select(item => new ToolDefinition(item.Name, item.Description, item.Parameters.Clone())));
+        if (definitions.Select(item => item.Name).Distinct(StringComparer.Ordinal).Count() != definitions.Count)
+            throw AgentI18n.Error("session.invalidTools", locale);
+        return definitions.AsReadOnly();
+    }
+
+    private static JsonElement Schema(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        return document.RootElement.Clone();
+    }
+
+    private sealed record ModelResponse(string Id, string Text, IReadOnlyList<ToolUsePart> Tools, IReadOnlyList<string> TextChunks);
+    private sealed record ToolOutcome(ToolCallResult Result, bool Declined = false);
+    private sealed class RunState(ModelingRunOptions options, ModelingSessionEvents events, DocumentSnapshot document)
+    {
+        public ModelingRunOptions Options { get; } = options;
+        public ModelingSessionEvents Events { get; } = events;
+        public DocumentSnapshot Document { get; } = document;
+        public ModelingRunMeter Meter { get; } = new();
+        public HashSet<string> CompletedToolIds { get; } = new(StringComparer.Ordinal);
+        public List<string> PendingApprovalRecords { get; } = [];
+        public List<string> PendingImages { get; } = [];
+        public bool InToolBatch { get; set; }
+        public bool NeedsBasis { get; set; }
+    }
+
+    private sealed class ToolFragments
+    {
+        private string? _id;
+        private string? _name;
+        private string? _signature;
+        private readonly StringBuilder _arguments = new();
+        public void Append(ToolCallDelta delta, string locale)
+        {
+            if (delta.ArgumentsJsonDelta.Length > MaximumResponseCharacters - _arguments.Length)
+                throw AgentI18n.Error("session.invalidResponse", locale);
+            AppendIdentity(ref _id, delta.Id);
+            AppendIdentity(ref _name, delta.Name);
+            if (delta.ThoughtSignature is not null)
+            {
+                if (_signature is not null && _signature != delta.ThoughtSignature) throw AgentI18n.Error("session.invalidResponse", locale);
+                _signature = delta.ThoughtSignature;
+            }
+            _arguments.Append(delta.ArgumentsJsonDelta);
+        }
+        private static void AppendIdentity(ref string? current, string? fragment)
+        {
+            if (string.IsNullOrEmpty(fragment)) return;
+            if (current is null) current = fragment;
+            else if (current != fragment) current += fragment;
+        }
+        public ToolUsePart Complete(string locale)
+        {
+            if (string.IsNullOrWhiteSpace(_id) || string.IsNullOrWhiteSpace(_name)) throw AgentI18n.Error("session.invalidResponse", locale);
+            var arguments = _arguments.ToString();
+            try
+            {
+                using var json = JsonDocument.Parse(arguments);
+                if (json.RootElement.ValueKind != JsonValueKind.Object) throw AgentI18n.Error("session.invalidArguments", locale);
+            }
+            catch (JsonException) { throw AgentI18n.Error("session.invalidArguments", locale); }
+            return new(_id, _name, arguments, _signature);
+        }
+    }
+}
