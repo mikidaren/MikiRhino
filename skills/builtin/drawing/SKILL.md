@@ -2,10 +2,10 @@
 id: drawing-pack
 name: Drawing Preparation
 nameZh: 图纸准备
-version: 1.0.0
+version: 2.0.0
 slashCommand: /drawing
-description: Plan sections, organize Make2D output, and prepare checked layouts and PDF export instructions.
-descriptionZh: 规划剖面、组织 Make2D 输出，并准备经过核验的布局与 PDF 导出说明。
+description: Create section cuts, generate styled Make2D curves, compose scaled layouts, and export verified vector PDFs with native drawing tools.
+descriptionZh: 使用原生图纸工具创建剖切、生成带样式的二维线图、组合比例布局并导出已核验的矢量 PDF。
 executionMode: prompt
 readOnly: false
 rhinoVersions: ["8", "9"]
@@ -32,22 +32,40 @@ parameters:
 
 # Drawing Preparation
 
-License: MIT. This is a portable planning and guidance skill. It does not implement or execute PDF export, Make2D commands, or Grasshopper graph edits during loading.
+License: MIT. This prompt skill orchestrates the four in-process drawing tools. Loading the skill does not modify the document or write a file.
 
 ## Establish the drawing basis
 
-Inspect the explicitly bound document, its runtime serial, units, absolute tolerance, named views, layers, and selected objects. All future scripts must bind `__rhino_doc__`; never infer the target from implicit document state. Ask for the required drawing scope, sections, sheet size, scale, units, annotation convention, and output destination when those facts are missing.
+Inspect the explicitly bound document with `get_scene_summary`, `list_layers`, `list_objects`, and `inspect_geometry`. Retain its runtime serial, model units, absolute tolerance, source object IDs, required views, paper size, and output destination. Ask for missing drawing choices. Use an explicitly named parallel view supplied by the user, or the clipping-plane ID returned by stage 1; an orbitable active viewport is not a stable drawing basis.
 
-Record the exact design basis and a stable project plan. Obtain explicit approval of scale and dimensional assumptions; a generic answer or automatic execution mode does not approve them. Do not change document units, tolerance, model geometry, or existing sheets without the corresponding approval.
+If an additional reviewed Python inspection is needed, bind it to the injected `__rhino_doc__` and verify the document serial. Never use `scriptcontext.doc` or implicit `rhinoscriptsyntax` document state.
 
-## Sections and Make2D organization
+Record the design basis and project plan. Obtain explicit approval of dimensional and scale assumptions; an unrelated answer or automatic execution mode cannot approve them. Prefer an explicit scale denominator of 20, 50, 100, 200, or 500. If the user requests automatic fitting, explain and obtain approval for the largest-fitting-standard-scale rule, then report the exact returned denominator. Preserve document units and tolerance throughout.
 
-Identify section planes, clipping extents, target object IDs, and the source view before suggesting an operation. Prefer exact NURBS-compatible curves and inspect curve closure, joins, and section boundaries. Distinguish cut edges, visible edges, hidden lines, annotations, and reference geometry on named output layers. Preserve source geometry and its object IDs; do not silently flatten or replace the model.
+## 1. Create the section cut
 
-Preview proposed additions, modifications, and deletions using green, amber, and red. Present existing output that would be overwritten and require destructive-change approval. Future modifying operations must use an atomic undo transaction with cleanup on exceptions or cancellation. If a required host tool is unavailable, say which operation remains pending instead of claiming it ran.
+Call `drawing_create_section_cut` with a unique `name`, `plane`, `direction`, `widthM`, and `heightM`. For a plan (`plane: "xy"`), supply `elevationM`; for a vertical section (`"xz"` or `"yz"`), supply `offsetM`. Every position and clipping-plane display extent is in metres, even when the model uses millimetres, centimetres, feet, or another physical unit. Positive normals are +Z for xy, +Y for xz, and +X for yz; `direction: "negative"` reverses the normal. The clipping plane is infinite; its display rectangle does not crop the resulting drawing.
 
-## Layout and export checks
+Retain `clippingPlaneId`, the returned origin and normal, and the source object IDs. Confirm the plane is on the intended side of the model before continuing. Existing geometry and existing section objects are preserved.
 
-Verify sheet dimensions, detail viewport scale, clipping, orientation, lineweights, and annotation units by tool readback. Use an explicit scale denominator; never assume that model millimetres equal paper millimetres. Check that the intended layers and objects are visible in the target detail view.
+## 2. Generate the 2D drawing
 
-For `stage=export`, provide a reviewed export plan with destination, sheet selection, scale, and overwrite policy. Actual PDF export belongs to a later host capability and must not be fabricated by this guidance pack. Retain verification evidence and tool errors, and report a deliverable as exported only after an executing host tool confirms both the output and relevant checks.
+Call `drawing_generate_make2d` with a unique `viewName`, explicit `objectIds`, and `namedView`, `clippingPlaneId`, or both. With both, the named view supplies the projection and the clipping plane supplies the cut. Use `includeHidden: false` only when hidden lines are intentionally omitted. Native hidden-line computation keeps section-cut semantics and places new planar curves on `Drawing::<ViewName>::Cut|Visible|Hidden|Silhouette` layers. Cut, visible, and hidden print widths are 0.70, 0.35, and 0.18 mm; silhouettes use 0.50 mm. Centerline and Annotation layers are also prepared. Source objects, including supported nested block geometry, are retained.
+
+Retain returned curve IDs and role counts. Inspect representative curves and expected section boundaries with `inspect_geometry`; distinguish an open section from an expected closed boundary. A zero cut count is evidence that must be checked against the intended plane. Output names are never silently reused or overwritten.
+
+## 3. Compose the layout
+
+Call `drawing_compose_layout` with a unique `layoutName`, one to four generated `viewNames`, `paperFormat` (`A3`, `A2`, `A1`, `A0`, `ArchD`, or `Letter`), `orientation` (`Landscape` or `Portrait`), and the approved `scaleDenominator`. An optional `title` is printed in the titleblock. Omit the denominator only when automatic fitting was explicitly requested and approved.
+
+The planner reserves margins and a titleblock, searches non-overlapping detail arrangements, and converts physical lengths independently of model and page units. A requested scale that does not fit is rejected. Details show only their intended drawing, are set to the physical 1:N scale, and are locked. Review the returned paper dimensions, detail IDs, rectangles, and exact scales. Preserve `layoutId` for export; it identifies the page viewport, not a detail object.
+
+Each of stages 1–3 runs as one synchronous CAD transaction. Do not place a model request or approval wait inside an Undo record. A failed stage does not undo earlier committed stages; retain its error and inspect the document before corrective work.
+
+## 4. Export and verify the vector PDF
+
+Call `drawing_export_pdf` with only the reviewed `layoutIds`, an absolute local `.pdf` `path` in an existing directory, and explicit `overwrite: false` by default. Review this exact destination and sheet selection with the user. The export tool always requires destructive-change approval, including in automatic execution mode. To replace an existing PDF, obtain explicit approval for `overwrite: true` at that destination.
+
+The tool exports the selected pages through Rhino's vector PDF writer with print widths enabled, verifies a PDF header and nonzero bytes, and publishes through a temporary file in the same directory. If the destination changes during export, it preserves the racing file. Replacing an approved existing file briefly moves that file to a recovery path; the whole overwrite is not one indivisible filesystem operation. A retained `recoveryPath` or `temporaryPath` must be reported exactly so the user can recover the file.
+
+File writes are outside CAD Undo. Never claim cancellation or Ctrl+Z removes an exported PDF. Report success only from a successful tool result, with the artifact path, byte count, SHA-256, exported layout names, and any retained recovery path. Preserve all errors and readback evidence. Native drawing appearance, clipping direction, print layout, and Ctrl+Z behavior still require inspection in Rhino; compilation and portable tests do not substitute for that inspection.

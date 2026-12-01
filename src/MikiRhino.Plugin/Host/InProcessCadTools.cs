@@ -1,5 +1,7 @@
 using System.Text.Json;
 using MikiRhino.Host.Abstractions;
+using MikiRhino.Tools.Drawing;
+using MikiRhino.Tools.Drawing.Localization;
 using MikiRhino.Tools.Sync;
 using Rhino;
 
@@ -9,8 +11,12 @@ namespace MikiRhino.Plugin.Host;
 public sealed class InProcessCadTools(RhinoCadHost host, RhinoPreviewConduit preview, string locale = "en") : IToolRegistry
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
-    private readonly IReadOnlyList<ToolDescriptor> _tools = InProcessToolDefinitions.ForLocale(locale).Concat(SyncToolDefinitions.ForLocale(locale)).ToArray();
+    private readonly IReadOnlyList<ToolDescriptor> _tools = InProcessToolDefinitions.ForLocale(locale)
+        .Concat(DrawingToolDefinitions.ForLocale(locale))
+        .Concat(SyncToolDefinitions.ForLocale(locale))
+        .ToArray();
     private readonly SyncToolsAdapter _sync = new(host, preview, locale);
+
     public IReadOnlyList<ToolDescriptor> ListTools() => _tools;
 
     public Task<ToolCallResult> InvokeAsync(string name, JsonElement arguments, ToolExecutionContext context)
@@ -20,9 +26,9 @@ public sealed class InProcessCadTools(RhinoCadHost host, RhinoPreviewConduit pre
         {
             var descriptor = _tools.SingleOrDefault(tool => tool.Name == name)
                 ?? throw HostMessages.Error("host.invalidArguments", locale);
-            ValidateArguments(descriptor, ownedArguments);
+            if (!ToolArgumentValidator.IsValid(ownedArguments, descriptor.Parameters)) throw HostMessages.Error("host.invalidArguments", locale);
             return Dispatch(name, ownedArguments, context.CancellationToken);
-        }, context);
+        }, context, preserveCompletedResult: name == "drawing_export_pdf");
     }
 
     public Task<ToolCallResult> InvokePythonSkillAsync(PythonSkillDispatch skill, JsonElement arguments, ToolExecutionContext context)
@@ -32,7 +38,7 @@ public sealed class InProcessCadTools(RhinoCadHost host, RhinoPreviewConduit pre
             .ExecuteSkill(skill, ownedArguments, context.CancellationToken), context);
     }
 
-    private Task<ToolCallResult> ExecuteOnUiThread(Func<ToolCallResult> invoke, ToolExecutionContext context)
+    private Task<ToolCallResult> ExecuteOnUiThread(Func<ToolCallResult> invoke, ToolExecutionContext context, bool preserveCompletedResult = false)
     {
         var completion = new TaskCompletionSource<ToolCallResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         void Execute()
@@ -43,14 +49,19 @@ public sealed class InProcessCadTools(RhinoCadHost host, RhinoPreviewConduit pre
                 if (context.DocumentSerial != host.DocumentSerial) throw HostMessages.Error("host.documentChanged", locale);
                 host.BoundDocument();
                 var result = invoke();
-                context.CancellationToken.ThrowIfCancellationRequested();
+                if (!preserveCompletedResult) context.CancellationToken.ThrowIfCancellationRequested();
                 completion.TrySetResult(result);
             }
             catch (OperationCanceledException) { completion.TrySetCanceled(context.CancellationToken); }
             catch (Exception exception)
             {
                 var key = exception.Data["i18nKey"] as string ?? "host.toolFailed";
-                completion.TrySetResult(new(false, JsonSerializer.Serialize(new { error = HostMessages.Text(key, locale), i18nKey = key }, JsonOptions)));
+                completion.TrySetResult(new(false, JsonSerializer.Serialize(new
+                {
+                    error = key.StartsWith("drawing.", StringComparison.Ordinal) ? DrawingI18n.Text(key, locale) : HostMessages.Text(key, locale), i18nKey = key,
+                    recoveryPath = exception.Data["recoveryPath"], temporaryPath = exception.Data["temporaryPath"],
+                    filePublished = exception.Data["filePublished"], cadUndoable = exception.Data["cadUndoable"]
+                }, JsonOptions)));
             }
         }
         if (RhinoApp.InvokeRequired) RhinoApp.InvokeOnUiThread((Action)Execute);
@@ -83,6 +94,10 @@ public sealed class InProcessCadTools(RhinoCadHost host, RhinoPreviewConduit pre
                     host.CaptureViewportBase64(arguments.TryGetProperty("width", out var w) ? w.GetInt32() : 1280,
                         arguments.TryGetProperty("height", out var h) ? h.GetInt32() : 720));
             case "run_python_script": return new RhinoPythonRunner(host, locale, preview).Execute(arguments.GetProperty("code").GetString()!, cancellationToken);
+            case "drawing_create_section_cut":
+            case "drawing_generate_make2d":
+            case "drawing_compose_layout":
+            case "drawing_export_pdf": return new DrawingToolsAdapter(host, locale).Invoke(name, arguments, cancellationToken);
             case "sync_audit_scene":
             case "sync_plan_cleanup":
             case "sync_apply_cleanup":
@@ -95,45 +110,4 @@ public sealed class InProcessCadTools(RhinoCadHost host, RhinoPreviewConduit pre
 
     private static Guid[] ObjectIds(JsonElement arguments) => arguments.GetProperty("objectIds").EnumerateArray()
         .Select(value => Guid.Parse(value.GetString()!)).ToArray();
-
-    private void ValidateArguments(ToolDescriptor descriptor, JsonElement arguments)
-    {
-        if (arguments.ValueKind != JsonValueKind.Object) throw HostMessages.Error("host.invalidArguments", locale);
-        var schema = descriptor.Parameters;
-        var properties = schema.GetProperty("properties");
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var property in arguments.EnumerateObject())
-        {
-            if (!seen.Add(property.Name) || !properties.TryGetProperty(property.Name, out var rule))
-                throw HostMessages.Error("host.invalidArguments", locale);
-            bool valid = rule.GetProperty("type").GetString() switch
-            {
-                "string" => property.Value.ValueKind == JsonValueKind.String && ValidString(property.Value.GetString()!, rule),
-                "integer" => property.Value.ValueKind == JsonValueKind.Number && property.Value.TryGetInt32(out var number) && number >= rule.GetProperty("minimum").GetInt32() && number <= rule.GetProperty("maximum").GetInt32(),
-                "number" => property.Value.ValueKind == JsonValueKind.Number && property.Value.TryGetDouble(out var number) && double.IsFinite(number) && number >= rule.GetProperty("minimum").GetDouble() && number <= rule.GetProperty("maximum").GetDouble(),
-                "boolean" => property.Value.ValueKind is JsonValueKind.True or JsonValueKind.False,
-                "array" => ValidIds(property.Value),
-                _ => false
-            };
-            if (!valid) throw HostMessages.Error("host.invalidArguments", locale);
-        }
-        if (schema.GetProperty("required").EnumerateArray().Any(required => !seen.Contains(required.GetString()!)))
-            throw HostMessages.Error("host.invalidArguments", locale);
-    }
-
-    private static bool ValidString(string value, JsonElement rule)
-    {
-        if (rule.TryGetProperty("format", out _)) return Guid.TryParse(value, out var id) && id != Guid.Empty;
-        return !string.IsNullOrWhiteSpace(value) && value.Length <= rule.GetProperty("maxLength").GetInt32() &&
-            (!rule.TryGetProperty("minLength", out var minimum) || value.Length >= minimum.GetInt32()) &&
-            (!rule.TryGetProperty("enum", out var choices) || choices.EnumerateArray().Any(choice => choice.GetString() == value));
-    }
-
-    private static bool ValidIds(JsonElement value)
-    {
-        if (value.ValueKind != JsonValueKind.Array || value.GetArrayLength() is < 1 or > 1000) return false;
-        var ids = new HashSet<Guid>();
-        return value.EnumerateArray().All(item => item.ValueKind == JsonValueKind.String &&
-            Guid.TryParse(item.GetString(), out var id) && id != Guid.Empty && ids.Add(id));
-    }
 }
