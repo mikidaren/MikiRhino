@@ -1,4 +1,9 @@
 export const en = {
+  'theme.label': 'Theme',
+  'theme.system': 'System',
+  'theme.light': 'Light Frost',
+  'theme.dark': 'Dark Glass',
+  'theme.switch': 'Theme: {current}. Switch to {next}.',
   'settings.preset': 'Quick preset',
   'settings.custom': 'Custom',
   'settings.test': 'Test connection',

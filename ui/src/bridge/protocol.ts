@@ -1,4 +1,5 @@
 export type Locale = 'en' | 'zh-CN';
+export type ThemePreference = 'system' | 'light' | 'dark';
 
 export interface SettingsSummary {
   hasApiKey: boolean;
@@ -182,12 +183,13 @@ export type UiToHostRequest =
   | { type: 'stopRun'; payload: Record<string, never> }
   | { type: 'newChat'; payload: Record<string, never> }
   | { type: 'setExecutionMode'; payload: { yolo: boolean } }
+  | { type: 'setThemePreference'; payload: { theme: ThemePreference } }
   | { type: 'resolveApproval'; payload: { approvalId: string; approved: boolean; mode?: 'preview' | 'apply' } }
   | { type: 'focusObject'; payload: { objectId: string } }
   | { type: 'focusSelection'; payload: { documentId: string } }
   | { type: 'clearSelection'; payload: { documentId: string } }
   | { type: 'previewDiff'; payload: { enabled: boolean } }
-  | { type: 'saveSettings'; payload: { providerKind: string; baseUrl: string; modelId: string; apiKey?: string; locale: Locale } }
+  | { type: 'saveSettings'; payload: { providerKind: string; baseUrl: string; modelId: string; apiKey?: string; locale: Locale; theme?: ThemePreference } }
   | { type: 'undoLastTurn'; payload: Record<string, never> }
   | { type: 'reloadSkills'; payload: Record<string, never> }
   | { type: 'refreshModels'; payload: Record<string, never> };
@@ -195,7 +197,7 @@ export type UiToHostRequest =
 export type HostToUiEvent =
   | { type: 'connectionTested'; requestId?: string; payload: ConnectionTested }
   | { type: 'constraintsUpdated'; payload: { documentId: string; constraints: DesignConstraint[]; constraintsUnavailable?: boolean } }
-  | { type: 'hydrated'; payload: { locale: Locale; settingsSummary: SettingsSummary; models: ModelDescriptor[]; skills: SkillMetadata[]; yolo: boolean; documentName: string; units: string; canUndoLastTurn: boolean; documentId: string; sessionSummary?: SessionSummary[]; selection?: SelectionSummary; constraints?: DesignConstraint[]; constraintsUnavailable?: boolean } }
+  | { type: 'hydrated'; payload: { locale: Locale; settingsSummary: SettingsSummary; models: ModelDescriptor[]; skills: SkillMetadata[]; yolo: boolean; documentName: string; units: string; canUndoLastTurn: boolean; documentId: string; sessionSummary?: SessionSummary[]; selection?: SelectionSummary; constraints?: DesignConstraint[]; constraintsUnavailable?: boolean; theme?: ThemePreference } }
   | { type: 'selectionChanged'; payload: { selection: SelectionSummary } }
   | { type: 'markupCaptured'; payload: MarkupCaptured }
   | { type: 'parameterControls'; payload: ParameterControls }

@@ -1,0 +1,190 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { createThemeEngine } from '../src/styles/themeEngine';
+import { createHeaderBar } from '../src/components/HeaderBar';
+import { createSettingsModal } from '../src/components/SettingsModal';
+import { createMockBridge, decodeHostEvent } from '../src/bridge/hostBridge';
+import type { HostToUiEvent, UiToHostRequest } from '../src/bridge/protocol';
+import { createInitialState, createStore } from '../src/state/store';
+import { mountApp } from '../src/main';
+import { setLocale } from '../src/i18n';
+
+const css = readFileSync('src/styles/theme.css', 'utf8');
+
+const cleanup: (() => void)[] = [];
+afterEach(() => {
+  for (const dispose of cleanup.splice(0)) dispose();
+  document.body.replaceChildren();
+  delete document.documentElement.dataset.themePref;
+  delete document.documentElement.dataset.resolvedTheme;
+  setLocale('en'); vi.restoreAllMocks(); vi.unstubAllGlobals();
+});
+
+function mediaFixture(dark = false) {
+  const listeners = new Set<() => void>();
+  const media = {
+    matches: dark,
+    addEventListener: vi.fn((_type: string, listener: () => void) => listeners.add(listener)),
+    removeEventListener: vi.fn((_type: string, listener: () => void) => listeners.delete(listener)),
+  };
+  return { media, listeners, browser: { matchMedia: vi.fn(() => media) } as unknown as Window,
+    change(dark: boolean) { media.matches = dark; for (const listener of listeners) listener(); } };
+}
+
+describe('adaptive theme lifecycle', () => {
+  it.each([false, true])('follows system appearance live (initial dark: %s)', dark => {
+    const f = mediaFixture(dark); const engine = createThemeEngine(document.documentElement, f.browser); cleanup.push(engine.dispose);
+    expect(f.browser.matchMedia).toHaveBeenCalledWith('(prefers-color-scheme: dark)');
+    expect(document.documentElement.dataset).toMatchObject({ themePref: 'system', resolvedTheme: dark ? 'dark' : 'light' });
+    f.change(!dark); expect(document.documentElement.dataset.resolvedTheme).toBe(dark ? 'light' : 'dark');
+    engine.update('light'); f.change(true); expect(document.documentElement.dataset.resolvedTheme).toBe('light');
+    engine.update('dark'); f.change(false); expect(document.documentElement.dataset.resolvedTheme).toBe('dark');
+    engine.update('system'); expect(document.documentElement.dataset.resolvedTheme).toBe('light');
+    expect(f.listeners.size).toBe(1);
+    engine.dispose(); f.change(true); expect(f.listeners.size).toBe(0);
+    expect(document.documentElement.dataset.resolvedTheme).toBe('light');
+  });
+
+  it('handles missing matchMedia and older WebViews without leaking a legacy listener', () => {
+    const fallback = createThemeEngine(document.documentElement, {} as Window); cleanup.push(fallback.dispose);
+    expect(document.documentElement.dataset.resolvedTheme).toBe('light');
+    const legacy = { matches: true, addListener: vi.fn(), removeListener: vi.fn() };
+    const engine = createThemeEngine(document.documentElement, { matchMedia: () => legacy } as unknown as Window);
+    expect(document.documentElement.dataset.resolvedTheme).toBe('dark'); engine.dispose();
+    expect(legacy.removeListener).toHaveBeenCalledWith(legacy.addListener.mock.calls[0]![0]);
+  });
+
+  it('removes the actual app subscription across repeated mount/unmount cycles', () => {
+    // This lifecycle test never opens the unrelated canvas editor.
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const f = mediaFixture(true); vi.stubGlobal('matchMedia', f.browser.matchMedia);
+    const root = document.createElement('div'); document.body.append(root);
+    for (let i = 0; i < 3; i++) {
+      const unmount = mountApp(root); expect(f.listeners.size).toBe(1);
+      f.change(false); expect(document.documentElement.dataset.resolvedTheme).toBe('light');
+      unmount(); expect(f.listeners.size).toBe(0); f.change(true);
+      expect(document.documentElement.dataset.resolvedTheme).toBe('light');
+    }
+    expect(f.media.removeEventListener).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('persisted theme controls', () => {
+  it('cycles immediately through all modes while busy, preserves the chat, and localizes its accessible name', () => {
+    const store = createStore({ ...createInitialState(), busy: true, messages: [{ id: 'm', role: 'user', text: 'Keep this draft' }] });
+    const send = vi.fn((request: UiToHostRequest) => {
+      if (request.type === 'setThemePreference') expect(store.getState().theme).toBe(request.payload.theme);
+    });
+    const header = createHeaderBar(send, store.dispatch, vi.fn());
+    cleanup.push(store.subscribe(header.update)); header.update(store.getState()); document.body.append(header.element);
+    const button = header.element.querySelector<HTMLButtonElement>('[data-action="cycle-theme"]')!;
+    expect(button.getAttribute('aria-label')).toBe('Theme: System. Switch to Light Frost.');
+    for (const theme of ['light', 'dark', 'system'] as const) {
+      button.click(); expect(store.getState().theme).toBe(theme);
+      expect(send).toHaveBeenLastCalledWith({ type: 'setThemePreference', payload: { theme } });
+    }
+    expect(store.getState().messages[0]?.text).toBe('Keep this draft');
+    store.dispatch({ type: 'chatCleared', payload: {} }); expect(store.getState().theme).toBe('system');
+    setLocale('zh-CN'); header.update({ ...store.getState(), theme: 'dark' });
+    expect(button.textContent).toBe('深色液态玻璃');
+    expect(button.getAttribute('aria-label')).toBe('当前主题：深色液态玻璃。切换为跟随系统。');
+  });
+
+  it.each([false, 'throw'])('restores the last preference when quick-switch transport fails (%s)', failure => {
+    const store = createStore({ ...createInitialState(), theme: 'dark' });
+    const header = createHeaderBar(() => { if (failure === 'throw') throw new Error(); return false; }, store.dispatch, vi.fn());
+    cleanup.push(store.subscribe(header.update)); header.update(store.getState());
+    header.element.querySelector<HTMLButtonElement>('[data-action="cycle-theme"]')!.click();
+    expect(store.getState().theme).toBe('dark');
+  });
+
+  it('saves the selector through saveSettings, keeps unsaved choices across updates, and allows cancellation', () => {
+    const store = createStore(); const send = vi.fn();
+    const modal = createSettingsModal(send, store.dispatch); cleanup.push(modal.dispose, store.subscribe(modal.update));
+    modal.update(store.getState()); document.body.append(modal.element); modal.open();
+    const select = modal.element.querySelector<HTMLSelectElement>('[name="theme"]')!;
+    expect([...select.options].map(option => option.text)).toEqual(['System', 'Light Frost', 'Dark Glass']);
+    store.dispatch({ type: 'themeChanged', payload: { theme: 'light' } }); expect(select.value).toBe('light');
+    select.value = 'dark'; store.dispatch({ type: 'localeChanged', payload: { locale: 'zh-CN' } }); expect(select.value).toBe('dark');
+    modal.element.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    expect(send.mock.lastCall?.[0]).toMatchObject({ type: 'saveSettings', payload: { theme: 'dark' } });
+    expect(store.getState().theme).toBe('dark'); expect(modal.element.hidden).toBe(true);
+    store.dispatch({ type: 'chatCleared', payload: {} }); expect(store.getState().theme).toBe('dark');
+    modal.open(); expect(select.value).toBe('dark'); select.value = 'system'; modal.close();
+    expect(store.getState().theme).toBe('dark');
+  });
+
+  it('keeps settings open and the active theme unchanged when the transport returns false', () => {
+    const store = createStore(); const modal = createSettingsModal(() => false, store.dispatch); cleanup.push(modal.dispose);
+    modal.update(store.getState()); modal.open(); modal.element.querySelector<HTMLSelectElement>('[name="theme"]')!.value = 'dark';
+    modal.element.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    expect(modal.element.hidden).toBe(false); expect(store.getState().theme).toBe('system');
+    expect(modal.element.querySelector<HTMLElement>('[role="alert"]')!.hidden).toBe(false);
+  });
+
+  it('hydrates all valid preferences, defaults legacy events to system, and rejects invalid bridge values', () => {
+    const payload = { locale: 'en', settingsSummary: createInitialState().settings, models: [], skills: [], yolo: false,
+      documentName: 'Studio', documentId: 'doc', units: 'mm', canUndoLastTurn: false };
+    const store = createStore();
+    for (const theme of ['system', 'light', 'dark', undefined]) {
+      const event = decodeHostEvent({ kind: 'event', id: 'e', type: 'hydrated', payload: { ...payload, ...(theme ? { theme } : {}) } });
+      expect(event).not.toBeNull(); store.dispatch(event!); expect(store.getState().theme).toBe(theme ?? 'system');
+    }
+    for (const theme of ['neon', 'DARK', null, 1, false, {}])
+      expect(decodeHostEvent({ kind: 'event', id: 'e', type: 'hydrated', payload: { ...payload, theme } })).toBeNull();
+  });
+
+  it('retains the mock host preference when legacy saveSettings omits it', () => {
+    const events: HostToUiEvent[] = []; const bridge = createMockBridge(event => events.push(event)); cleanup.push(bridge.dispose);
+    bridge.send({ type: 'setThemePreference', payload: { theme: 'dark' } });
+    bridge.send({ type: 'saveSettings', payload: { ...createInitialState().settings, locale: 'en' } });
+    expect(events.at(-1)).toMatchObject({ type: 'hydrated', payload: { theme: 'dark' } });
+    bridge.send({ type: 'saveSettings', payload: { ...createInitialState().settings, locale: 'en', theme: 'light' } });
+    expect(events.at(-1)).toMatchObject({ type: 'hydrated', payload: { theme: 'light' } });
+  });
+});
+
+type Color = [number, number, number, number];
+function color(value: string): Color {
+  if (value.startsWith('#')) return [parseInt(value.slice(1, 3), 16), parseInt(value.slice(3, 5), 16), parseInt(value.slice(5, 7), 16), 1];
+  const values = value.match(/[\d.]+/g)!.map(Number);
+  return [values[0], values[1], values[2], values[3] ?? 1];
+}
+function over(foreground: Color, background: Color): Color {
+  return [...foreground.slice(0, 3).map((channel, i) => channel * foreground[3] + background[i] * (1 - foreground[3])), 1] as Color;
+}
+function ratio(a: Color, b: Color): number {
+  const luminance = (value: Color) => value.slice(0, 3).map(channel => {
+    const s = channel / 255; return s <= .04045 ? s / 12.92 : ((s + .055) / 1.055) ** 2.4;
+  }).reduce((sum, n, i) => sum + n * [.2126, .7152, .0722][i], 0);
+  const x = luminance(a); const y = luminance(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05);
+}
+
+describe('glass accessibility contracts', () => {
+  it.each(['light', 'dark'] as const)('keeps primary, secondary, and semantic text AA on %s surfaces and worst-case glass backdrops', theme => {
+    const palette = css.match(new RegExp(`:root\\[data-resolved-theme="${theme}"\\]\\s*\\{([^}]+)\\}`))![1];
+    const tokens = Object.fromEntries([...palette.matchAll(/--([\w-]+):\s*([^;]+);/g)].map(match => [match[1], match[2]]));
+    const read = (key: string) => color(tokens[key]);
+    const surfaces = ['ambient-base', 'surface', 'surface-raised', 'surface-input', 'pill-active-bg'].map(key => ({ key, value: read(key) }));
+    for (const key of ['glass-bg', 'glass-bg-elevated']) for (const backdrop of ['#000000', '#ffffff']) {
+      const value = over(read(key), color(backdrop));
+      surfaces.push({ key: `${key} over ${backdrop}`, value }, { key: `${key} with sheen over ${backdrop}`, value: over(read('glass-sheen'), value) });
+    }
+    for (const key of ['red', 'amber']) surfaces.push({ key: `${key} status tint`, value: over([...read(key).slice(0, 3), .12] as Color, read('surface')) });
+    surfaces.push({ key: 'button hover', value: over([...read('accent').slice(0, 3), .15] as Color, read('surface-raised')) });
+    for (const foreground of ['text', 'muted', 'accent', 'green', 'amber', 'red']) for (const surface of surfaces)
+      expect(ratio(read(foreground), surface.value), `${theme}: ${foreground} on ${surface.key}`).toBeGreaterThanOrEqual(4.5);
+    for (const surface of surfaces) expect(ratio(read('text'), surface.value)).toBeGreaterThan(theme === 'light' ? 7 : 8);
+    expect(ratio(read('accent-ink'), read('accent'))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('includes opaque reduced-transparency and zero-motion fallbacks', () => {
+    const reduced = css.slice(css.indexOf('@media (prefers-reduced-transparency: reduce)'));
+    expect(reduced).toContain('--glass-blur: none');
+    const opacities = [...reduced.matchAll(/--glass-bg(?:-elevated)?: rgba\([^,]+,[^,]+,[^,]+,\s*([\d.]+)\)/g)];
+    expect(opacities).toHaveLength(4);
+    for (const match of opacities) expect(Number(match[1])).toBeGreaterThanOrEqual(.96);
+    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\)[\s\S]*animation: none !important; transition: none !important/);
+    expect(css).toContain('@supports not ((backdrop-filter: blur(1px))');
+  });
+});

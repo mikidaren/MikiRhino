@@ -121,6 +121,7 @@ public sealed partial class MikiRhinoPanel : Panel
                 case GhSaveAsSkillRequest skill: await TrackWorkbench(SaveWorkbenchSkillAsync(skill)).ConfigureAwait(false); break;
                 case NewChatRequest: await NewChatAsync().ConfigureAwait(false); break;
                 case SetExecutionModeRequest mode: await SetModeAsync(mode.Yolo).ConfigureAwait(false); break;
+                case SetThemePreferenceRequest theme: await SetThemePreferenceAsync(theme.Theme).ConfigureAwait(false); break;
                 case SaveSettingsRequest settings: await SaveSettingsAsync(settings).ConfigureAwait(false); break;
                 case RefreshModelsRequest: await RefreshModelsAsync().ConfigureAwait(false); break;
                 case FocusSelectionRequest focus:
@@ -171,9 +172,23 @@ public sealed partial class MikiRhinoPanel : Panel
             request = request with { ApiKey = null };
             try { if (!string.IsNullOrEmpty(key)) await _secrets.SetSecretAsync(next.ProfileId, key).ConfigureAwait(false); }
             finally { key = null; }
-            var settings = await UiThread.Run(() => _settings with { Endpoint = next, Locale = request.Locale }).ConfigureAwait(false);
+            var settings = await UiThread.Run(() => _settings with { Endpoint = next, Locale = request.Locale, Theme = request.Theme ?? _settings.Theme }).ConfigureAwait(false);
             await _settingsStore.SaveAsync(settings).ConfigureAwait(false);
             await UiThread.Run(() => { _connectionProbe?.Cancel(); _summaryProfiles.Add(_settings.Endpoint.ProfileId); _settings = settings; _models = []; }).ConfigureAwait(false);
+            await HydrateAsync().ConfigureAwait(false);
+        }
+        finally { _configurationLock.Release(); }
+    }
+
+    private async Task SetThemePreferenceAsync(string theme)
+    {
+        await _configurationLock.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            // Appearance can change during a run; it never changes the active endpoint or safety mode.
+            var settings = await UiThread.Run(() => _settings with { Theme = theme }).ConfigureAwait(false);
+            await _settingsStore.SaveAsync(settings).ConfigureAwait(false);
+            await UiThread.Run(() => _settings = settings).ConfigureAwait(false);
             await HydrateAsync().ConfigureAwait(false);
         }
         finally { _configurationLock.Release(); }
@@ -229,7 +244,8 @@ public sealed partial class MikiRhinoPanel : Panel
                 document?.Name ?? PluginI18n.Text("panel.documentUnavailable", settings.Locale),
                 document?.ModelUnitSystem.ToString() ?? PluginI18n.Text("panel.unitsUnavailable", settings.Locale),
                 CanUndoLastTurn(), serial.ToString(System.Globalization.CultureInfo.InvariantCulture), summary,
-                _selectionHost?.GetSelectionSummary() ?? SelectionSummary.Empty, _constraints[serial].Rows, _constraints[serial].NeedsReplacement));
+                _selectionHost?.GetSelectionSummary() ?? SelectionSummary.Empty, _constraints[serial].Rows, _constraints[serial].NeedsReplacement,
+                Theme: settings.Theme));
         }).ConfigureAwait(false);
     }
 

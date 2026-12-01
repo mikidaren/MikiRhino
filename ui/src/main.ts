@@ -1,4 +1,5 @@
 import './styles/theme.css';
+import { createThemeEngine } from './styles/themeEngine';
 import { createHostBridge } from './bridge/hostBridge';
 import type { SendRequest } from './bridge/protocol';
 import { createStore } from './state/store';
@@ -19,6 +20,7 @@ import { createGhWorkbenchView } from './components/GhWorkbenchView';
 
 export function mountApp(root: HTMLElement): () => void {
   const store = createStore();
+  const theme = createThemeEngine();
   const bridge = createHostBridge((event) => store.dispatch(event));
   let errorSequence = 0;
   const send: SendRequest = (request) => {
@@ -75,6 +77,7 @@ export function mountApp(root: HTMLElement): () => void {
   let inspectedDocument = ''; let wasWorkbench = false; let needsInspection = false;
   const render = (): void => {
     const state = store.getState();
+    theme.update(state.theme);
     setLocale(state.locale);
     document.documentElement.lang = state.locale;
     document.title = t('app.title');
@@ -103,6 +106,7 @@ export function mountApp(root: HTMLElement): () => void {
   send({ type: 'ready', payload: {} });
   return () => {
     unsubscribe();
+    theme.dispose();
     bridge.dispose();
     markup.dispose(); activeCapture = null;
     for (const view of views) if ('dispose' in view && typeof view.dispose === 'function') view.dispose();

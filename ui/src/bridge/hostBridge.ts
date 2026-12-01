@@ -1,5 +1,5 @@
 import type {
-  BridgeEnvelope, DesignConstraint, GhWorkbenchState, HostToUiEvent, Locale, ParameterControls, SettingsSummary, SkillMetadata, UiToHostRequest,
+  BridgeEnvelope, DesignConstraint, GhWorkbenchState, HostToUiEvent, Locale, ParameterControls, SettingsSummary, SkillMetadata, ThemePreference, UiToHostRequest,
 } from './protocol';
 import { t } from '../i18n';
 import { isViewportImage } from './viewportImage';
@@ -193,7 +193,8 @@ export function decodeHostEvent(input: unknown): HostToUiEvent | null {
         count(payload.modelCount) && boundedText(payload.message, 256); break;
     case 'hydrated': {
       const summary = payload.settingsSummary;
-      valid = only(payload, 'locale', 'settingsSummary', 'models', 'skills', 'yolo', 'documentName', 'units', 'documentId', 'canUndoLastTurn', 'sessionSummary', 'selection', 'constraints', 'constraintsUnavailable') &&
+      valid = only(payload, 'locale', 'settingsSummary', 'models', 'skills', 'yolo', 'documentName', 'units', 'documentId', 'canUndoLastTurn', 'sessionSummary', 'selection', 'constraints', 'constraintsUnavailable', 'theme') &&
+        (payload.theme === undefined || payload.theme === 'system' || payload.theme === 'light' || payload.theme === 'dark') &&
         (payload.constraintsUnavailable === undefined || typeof payload.constraintsUnavailable === 'boolean') &&
         (payload.constraints === undefined || constraints(payload.constraints)) &&
         (payload.selection === undefined || selection(payload.selection)) &&
@@ -317,6 +318,7 @@ const mockSkills: SkillMetadata[] = [
 /** A deterministic demonstration host. Credentials are only reduced to a presence flag. */
 export function createMockBridge(receive: Receiver): HostBridge {
   let locale: Locale = 'en';
+  let theme: ThemePreference = 'system';
   let mockConstraints: DesignConstraint[] = [];
   let yolo = false;
   let settings: SettingsSummary = {
@@ -334,7 +336,7 @@ export function createMockBridge(receive: Receiver): HostBridge {
     emit({ type: 'messageCommitted', payload: { message: { id: nextId(), role, text } } });
   const hydrate = (): void => emit({
     type: 'hydrated', payload: {
-      locale, settingsSummary: { ...settings }, constraints: mockConstraints, yolo, documentName: t('mock.document'), units: 'mm', documentId: 'mock-doc', canUndoLastTurn: false,
+      locale, theme, settingsSummary: { ...settings }, constraints: mockConstraints, yolo, documentName: t('mock.document'), units: 'mm', documentId: 'mock-doc', canUndoLastTurn: false,
       models: [{ id: 'preview-model', displayName: t('mock.model'), providerKind: settings.providerKind }],
       skills: mockSkills.map((skill) => ({ ...skill })),
     },
@@ -369,6 +371,7 @@ export function createMockBridge(receive: Receiver): HostBridge {
           settings = { providerKind: request.payload.providerKind, baseUrl: request.payload.baseUrl,
             modelId: request.payload.modelId, hasApiKey: Boolean(request.payload.apiKey) || settings.hasApiKey };
           locale = request.payload.locale;
+          theme = request.payload.theme ?? theme;
           hydrate();
           break;
         case 'refreshModels': case 'reloadSkills': hydrate(); break;
@@ -380,6 +383,7 @@ export function createMockBridge(receive: Receiver): HostBridge {
         } } }); break;
         case 'ghTidyCanvas': case 'ghDiagnoseNode': case 'ghBakeOutputs': case 'ghSaveAsSkill': throw new Error(t('bridge.sendFailed'));
         case 'setExecutionMode': yolo = request.payload.yolo; hydrate(); break;
+        case 'setThemePreference': theme = request.payload.theme; hydrate(); break;
         case 'newChat': cancelTimers(); busy = false; calls = 0; started = Date.now(); finish('idle'); hydrate(); break;
         case 'stopRun': cancelTimers(); message(t('mock.stopped'), 'system'); finish('cancelled'); break;
         case 'focusObject': case 'focusSelection': message(t('mock.focused'), 'system'); break;
