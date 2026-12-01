@@ -11,12 +11,14 @@ public sealed record UiBridgeEnvelope(string Kind, string Id, string Type, JsonE
 
 public abstract record UiToHostRequest;
 public sealed record ReadyRequest : UiToHostRequest;
-public sealed record SendPromptRequest(string Text, bool ArchitecturalMode, string? SlashCommand = null) : UiToHostRequest;
+public sealed record SendPromptRequest(string Text, bool ArchitecturalMode, string? SlashCommand = null, bool IncludeSelection = true, string? DocumentId = null) : UiToHostRequest;
 public sealed record StopRunRequest : UiToHostRequest;
 public sealed record NewChatRequest : UiToHostRequest;
 public sealed record SetExecutionModeRequest(bool Yolo) : UiToHostRequest;
 public sealed record ResolveApprovalRequest(string ApprovalId, bool Approved, string? Mode = null) : UiToHostRequest;
 public sealed record FocusObjectRequest(string ObjectId) : UiToHostRequest;
+public sealed record FocusSelectionRequest(string DocumentId) : UiToHostRequest;
+public sealed record ClearSelectionRequest(string DocumentId) : UiToHostRequest;
 public sealed record PreviewDiffRequest(bool Enabled) : UiToHostRequest;
 public sealed record SaveSettingsRequest(string ProviderKind, string BaseUrl, string ModelId, string Locale, string? ApiKey = null) : UiToHostRequest
 {
@@ -37,7 +39,8 @@ public sealed record BridgeDiffItem(string ObjectId, string Label);
 public abstract record HostToUiEvent;
 public sealed record HydratedEvent(string Locale, SettingsSummary SettingsSummary, IReadOnlyList<BridgeModelDescriptor> Models,
     IReadOnlyList<BridgeSkillMetadata> Skills, bool Yolo, string DocumentName, string Units, bool CanUndoLastTurn = false, string DocumentId = "",
-    IReadOnlyList<BridgeSessionSummary>? SessionSummary = null) : HostToUiEvent;
+    IReadOnlyList<BridgeSessionSummary>? SessionSummary = null, SelectionSummary? Selection = null) : HostToUiEvent;
+public sealed record SelectionChangedEvent(SelectionSummary Selection) : HostToUiEvent;
 public sealed record StreamDeltaEvent(string MessageId, string TextDelta) : HostToUiEvent;
 public sealed record MessageCommittedEvent(BridgeChatMessage Message) : HostToUiEvent;
 public sealed record ToolActivityEvent(string ToolCallId, string Name, string Status, string Summary, string? ViewportImage = null) : HostToUiEvent;
@@ -66,11 +69,13 @@ public static class UiBridgeCodec
         ["ready"] = typeof(ReadyRequest), ["sendPrompt"] = typeof(SendPromptRequest), ["stopRun"] = typeof(StopRunRequest),
         ["newChat"] = typeof(NewChatRequest), ["undoLastTurn"] = typeof(UndoLastTurnRequest), ["reloadSkills"] = typeof(ReloadSkillsRequest), ["setExecutionMode"] = typeof(SetExecutionModeRequest),
         ["resolveApproval"] = typeof(ResolveApprovalRequest), ["focusObject"] = typeof(FocusObjectRequest),
+        ["focusSelection"] = typeof(FocusSelectionRequest), ["clearSelection"] = typeof(ClearSelectionRequest),
         ["previewDiff"] = typeof(PreviewDiffRequest), ["saveSettings"] = typeof(SaveSettingsRequest), ["refreshModels"] = typeof(RefreshModelsRequest)
     };
     private static readonly IReadOnlyDictionary<string, Type> Events = new Dictionary<string, Type>(StringComparer.Ordinal)
     {
         ["hydrated"] = typeof(HydratedEvent), ["streamDelta"] = typeof(StreamDeltaEvent), ["messageCommitted"] = typeof(MessageCommittedEvent),
+        ["selectionChanged"] = typeof(SelectionChangedEvent),
         ["toolActivity"] = typeof(ToolActivityEvent), ["approvalRequested"] = typeof(ApprovalRequestedEvent),
         ["diffUpdated"] = typeof(DiffUpdatedEvent), ["metricsUpdated"] = typeof(MetricsUpdatedEvent), ["runStateChanged"] = typeof(RunStateChangedEvent)
     };
@@ -131,7 +136,8 @@ public static class UiBridgeCodec
     private static bool ValidPayload(string type, JsonElement p) => type switch
     {
         "ready" or "stopRun" or "newChat" or "refreshModels" or "undoLastTurn" or "reloadSkills" => Object(p),
-        "sendPrompt" => Object(p, Required("text", NonEmptyText), Required("architecturalMode", Boolean), Optional("slashCommand", Text)),
+        "focusSelection" or "clearSelection" => Object(p, Required("documentId", Id)),
+        "sendPrompt" => Object(p, Required("text", NonEmptyText), Required("architecturalMode", Boolean), Optional("slashCommand", Text), Optional("includeSelection", Boolean), Optional("documentId", Id)),
         "setExecutionMode" => Object(p, Required("yolo", Boolean)),
         "resolveApproval" => Object(p, Required("approvalId", Id), Required("approved", Boolean), Optional("mode", x => Choice(x, "preview", "apply"))),
         "focusObject" => Object(p, Required("objectId", GuidText)),
@@ -139,7 +145,8 @@ public static class UiBridgeCodec
         "saveSettings" => Object(p, Required("providerKind", NonEmptyText), Required("baseUrl", NonEmptyText), Required("modelId", Text), Required("locale", Locale), Optional("apiKey", Text)),
         "hydrated" => Object(p, Required("locale", Locale), Required("settingsSummary", Settings), Required("models", x => Array(x, Model)),
             Required("skills", x => Array(x, Skill)), Required("yolo", Boolean), Required("documentName", Text), Required("units", Text),
-            Required("canUndoLastTurn", Boolean), Required("documentId", Text), Optional("sessionSummary", x => Array(x, SessionSummary) && x.GetArrayLength() <= 40)),
+            Required("canUndoLastTurn", Boolean), Required("documentId", Text), Optional("sessionSummary", x => Array(x, SessionSummary) && x.GetArrayLength() <= 40), Optional("selection", Selection)),
+        "selectionChanged" => Object(p, Required("selection", Selection)),
         "streamDelta" => Object(p, Required("messageId", Id), Required("textDelta", Text)),
         "messageCommitted" => Object(p, Required("message", Message)),
         "toolActivity" => Object(p, Required("toolCallId", Id), Required("name", NonEmptyText), Required("status", x => Choice(x, "running", "done", "error")), Required("summary", Text), Optional("viewportImage", ViewportImage)),
@@ -169,6 +176,27 @@ public static class UiBridgeCodec
             data.Length - data.TrimEnd('=').Length <= 2;
     }
     private static bool Diff(JsonElement p) => Object(p, Required("objectId", GuidText), Required("label", Text));
+    private static bool Selection(JsonElement p)
+    {
+        if (!Object(p, Required("count", Count), Required("objectIds", x => Array(x, GuidText) && x.GetArrayLength() <= SelectionSummary.MaximumObjectIds),
+            Required("truncated", Boolean), Required("geometryCountsByType", AnyObject),
+            Required("layerNames", x => Array(x, SelectionLabel) && x.GetArrayLength() <= SelectionSummary.MaximumObjectIds), Optional("boundingBoxMinMaxM", SelectionBounds))) return false;
+        var count = p.GetProperty("count").GetInt32();
+        var ids = p.GetProperty("objectIds").EnumerateArray().Select(x => Guid.Parse(x.GetString()!)).ToArray();
+        if (ids.Length > count || ids.Distinct().Count() != ids.Length || count > ids.Length && !p.GetProperty("truncated").GetBoolean()) return false;
+        var types = p.GetProperty("geometryCountsByType").EnumerateObject().ToArray();
+        if (types.Length > SelectionSummary.MaximumObjectIds || types.Select(x => x.Name).Distinct(StringComparer.Ordinal).Count() != types.Length ||
+            types.Any(x => !CleanSelectionLabel(x.Name) || !Count(x.Value) || x.Value.GetInt32() == 0) || types.Sum(x => (long)x.Value.GetInt32()) != count) return false;
+        return count != 0 || p.GetProperty("layerNames").GetArrayLength() == 0 && !p.TryGetProperty("boundingBoxMinMaxM", out _);
+    }
+    private static bool SelectionLabel(JsonElement p) => Text(p) && CleanSelectionLabel(p.GetString()!);
+    private static bool CleanSelectionLabel(string value) => value.Length is > 0 and <= SelectionSummary.MaximumLabelLength && SelectionSummary.CleanLabel(value) == value;
+    private static bool SelectionBounds(JsonElement p)
+    {
+        if (p.ValueKind != JsonValueKind.Array || p.GetArrayLength() != 6 || !p.EnumerateArray().All(x =>
+            x.ValueKind == JsonValueKind.Number && x.TryGetDouble(out var n) && double.IsFinite(n))) return false;
+        return p[0].GetDouble() <= p[3].GetDouble() && p[1].GetDouble() <= p[4].GetDouble() && p[2].GetDouble() <= p[5].GetDouble();
+    }
     private readonly record struct Field(string Name, Func<JsonElement, bool> Check, bool Optional);
     private static Field Required(string name, Func<JsonElement, bool> check) => new(name, check, false);
     private static Field Optional(string name, Func<JsonElement, bool> check) => new(name, check, true);

@@ -48,6 +48,7 @@ public sealed class MikiRhinoPanel : Panel
     private IReadOnlyList<BridgeModelDescriptor> _models = [];
     private SkillCatalog _skills = new([]);
     private RhinoCadHost? _host;
+    private RhinoCadHost? _selectionHost;
     private RhinoPreviewConduit? _preview;
     private ModelingSession? _session;
     private SafetyGate? _safety;
@@ -108,6 +109,12 @@ public sealed class MikiRhinoPanel : Panel
                 case SetExecutionModeRequest mode: await SetModeAsync(mode.Yolo).ConfigureAwait(false); break;
                 case SaveSettingsRequest settings: await SaveSettingsAsync(settings).ConfigureAwait(false); break;
                 case RefreshModelsRequest: await RefreshModelsAsync().ConfigureAwait(false); break;
+                case FocusSelectionRequest focus:
+                    await UiThread.Run(() => RequireSelectionHost(focus.DocumentId).FocusSelection()).ConfigureAwait(false);
+                    break;
+                case ClearSelectionRequest clear:
+                    await UiThread.Run(() => RequireSelectionHost(clear.DocumentId).ClearSelection()).ConfigureAwait(false);
+                    break;
                 case FocusObjectRequest focus:
                     await UiThread.Run(() => { RequireHost().ZoomToObjects([Guid.Parse(focus.ObjectId)]); _preview!.Highlight(Guid.Parse(focus.ObjectId)); }).ConfigureAwait(false);
                     break;
@@ -195,7 +202,8 @@ public sealed class MikiRhinoPanel : Panel
         await UiThread.Run(() =>
         {
             var document = RhinoDoc.ActiveDoc;
-            if ((document?.RuntimeSerialNumber ?? 0) != serial) return;
+            if (_disposed || (document?.RuntimeSerialNumber ?? 0) != serial) return;
+            BindSelectionHost(document);
             if (_host is null || _host.DocumentSerial != serial) ReloadSkills(document);
             var skills = _skills.ToSlashCommands().Select(skill => new BridgeSkillMetadata(skill.Id, skill.SlashCommand,
                 skill.NameEn, skill.NameZh, skill.DescriptionEn, skill.DescriptionZh, _skills.GetBySlashCommand(skill.SlashCommand)!.Scope.ToString())).ToArray();
@@ -206,8 +214,33 @@ public sealed class MikiRhinoPanel : Panel
                 settings.Endpoint.BaseUrl, settings.Endpoint.ModelId), _models, skills, settings.Yolo,
                 document?.Name ?? PluginI18n.Text("panel.documentUnavailable", settings.Locale),
                 document?.ModelUnitSystem.ToString() ?? PluginI18n.Text("panel.unitsUnavailable", settings.Locale),
-                CanUndoLastTurn(), serial.ToString(System.Globalization.CultureInfo.InvariantCulture), summary));
+                CanUndoLastTurn(), serial.ToString(System.Globalization.CultureInfo.InvariantCulture), summary,
+                _selectionHost?.GetSelectionSummary() ?? SelectionSummary.Empty));
         }).ConfigureAwait(false);
+    }
+
+    private void BindSelectionHost(RhinoDoc? document)
+    {
+        if (_disposed) return;
+        if (_selectionHost?.DocumentSerial == document?.RuntimeSerialNumber) return;
+        _selectionHost?.Dispose();
+        _selectionHost = document is null ? null : new RhinoCadHost(document.RuntimeSerialNumber, _settings.Locale);
+        if (_selectionHost is not { } bound) return;
+        bound.MonitorSelection(selection =>
+        {
+            if (_disposed || !ReferenceEquals(_selectionHost, bound) || _lastHydratedDocument != bound.DocumentSerial ||
+                RhinoDoc.ActiveDoc?.RuntimeSerialNumber != bound.DocumentSerial) return;
+            try { Emit(new SelectionChangedEvent(selection)); } catch (Exception) { TransportUnavailable(); }
+        });
+    }
+
+    private RhinoCadHost RequireSelectionHost(string documentId)
+    {
+        if (!uint.TryParse(documentId, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var serial) ||
+            _selectionHost?.DocumentSerial != serial || _lastHydratedDocument != serial)
+            throw HostMessages.Error("host.documentChanged", _settings.Locale);
+        RhinoCadHost.RequireDocument(serial, _settings.Locale);
+        return _selectionHost;
     }
 
     private void ReloadSkills(RhinoDoc? document)
@@ -242,7 +275,7 @@ public sealed class MikiRhinoPanel : Panel
 
     private async Task StartRunAsync(SendPromptRequest request)
     {
-        await EnsureHistoryAsync().ConfigureAwait(false);
+        var requestedSerial = await EnsureHistoryAsync().ConfigureAwait(false);
         await _configurationLock.WaitAsync().ConfigureAwait(false);
         Task run;
         try
@@ -250,8 +283,13 @@ public sealed class MikiRhinoPanel : Panel
             run = await UiThread.Run(() =>
             {
                 RequireIdle();
+                if (request.DocumentId is not null && request.DocumentId != requestedSerial.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                    throw HostMessages.Error("host.documentChanged", _settings.Locale);
+                RhinoCadHost.RequireDocument(requestedSerial, _settings.Locale);
                 var host = RequireHost();
                 host.MonitorPreview(PreviewInvalidated);
+                // Freeze the current native selection now, even when the debounced chip has not caught up.
+                var selection = request.IncludeSelection ? host.GetSelectionSummary() : SelectionSummary.Empty;
                 _undo.Begin(host.DocumentSerial);
                 _summaryProfiles.Add(_settings.Endpoint.ProfileId);
                 _diff.Clear();
@@ -264,7 +302,7 @@ public sealed class MikiRhinoPanel : Panel
                 {
                     Emit(new RunStateChangedEvent(true));
                     // Only synchronous tools marshal onto Rhino's thread. The docked WebView never moves.
-                    _runTask = Task.Run(() => RunTurnAsync(request));
+                    _runTask = Task.Run(() => RunTurnAsync(request, host.DocumentSerial, selection));
                     return _runTask;
                 }
                 catch
@@ -281,19 +319,19 @@ public sealed class MikiRhinoPanel : Panel
         await run.ConfigureAwait(false);
     }
 
-    private async Task RunTurnAsync(SendPromptRequest request)
+    private async Task RunTurnAsync(SendPromptRequest request, uint documentSerial, SelectionSummary selection)
     {
         var pendingText = new ConcurrentQueue<HostToUiEvent>();
         var outcome = "failed";
-        var documentSerial = await UiThread.Run(() => _host!.DocumentSerial).ConfigureAwait(false);
         try
         {
             var setup = await UiThread.Run(() =>
             {
                 var host = RequireHost();
+                if (host.DocumentSerial != documentSerial) throw HostMessages.Error("host.documentChanged", _settings.Locale);
                 host.RequirePreviewUnchanged();
                 var document = host.GetSnapshot();
-                return (Document: document, Settings: _settings, Session: _session!, Token: _runCancellation!.Token, RunId: _runId, Prompt: ExpandPrompt(request));
+                return (Document: document, Settings: _settings, Session: _session!, Token: _runCancellation!.Token, RunId: _runId, Prompt: ExpandPrompt(request, selection));
             }).ConfigureAwait(false);
             var events = new ModelingSessionEvents
             {
@@ -373,12 +411,13 @@ public sealed class MikiRhinoPanel : Panel
         }
     }
 
-    private string ExpandPrompt(SendPromptRequest request)
+    private string ExpandPrompt(SendPromptRequest request, SelectionSummary selection)
     {
         var skill = _skills.ResolveSlashInvocation(request.Text)?.Skill ?? _skills.GetBySlashCommand(request.SlashCommand);
         var guidance = skill?.BodyMarkdown;
-        return guidance is null ? request.Text : PluginI18n.Text("panel.skillGuidance", _settings.Locale) + "\n" + guidance + "\n\n" +
+        var prompt = guidance is null ? request.Text : PluginI18n.Text("panel.skillGuidance", _settings.Locale) + "\n" + guidance + "\n\n" +
             PluginI18n.Text("panel.userRequest", _settings.Locale) + "\n" + request.Text;
+        return SelectionPromptContext.Prepend(prompt, selection, request.IncludeSelection, _settings.Locale);
     }
 
     private async Task<bool> RequestApprovalAsync(ApprovalRequest request, CancellationToken cancellationToken)
@@ -619,7 +658,15 @@ public sealed class MikiRhinoPanel : Panel
     private void DocumentClosing(object? sender, DocumentEventArgs args)
     {
         // Save As followed immediately by Close can precede Idle. Use the closing document, never the newly active one.
-        if (!_disposed) ReconcileSavedDocument(args.DocumentSerialNumber, args.Document);
+        if (!_disposed)
+        {
+            ReconcileSavedDocument(args.DocumentSerialNumber, args.Document);
+            if (_selectionHost?.DocumentSerial == args.DocumentSerialNumber)
+            {
+                _selectionHost.Dispose(); _selectionHost = null;
+                Emit(new SelectionChangedEvent(SelectionSummary.Empty));
+            }
+        }
     }
 
     private void ReconcileSavedDocument(uint serial, RhinoDoc? document)
@@ -701,6 +748,9 @@ public sealed class MikiRhinoPanel : Panel
 
     private void ActiveDocumentChanged(object? sender, DocumentEventArgs args)
     {
+        if (_disposed) return;
+        BindSelectionHost(RhinoDoc.ActiveDoc);
+        Emit(new SelectionChangedEvent(SelectionSummary.Empty));
         _undo.Invalidate();
         if (_host is not null && RhinoDoc.ActiveDoc?.RuntimeSerialNumber != _host.DocumentSerial) PreviewInvalidated();
         _ = HydrateAfterDocumentChangeAsync();
@@ -760,6 +810,7 @@ public sealed class MikiRhinoPanel : Panel
         {
             _disposed = true;
             CancelRun();
+            _selectionHost?.Dispose(); _selectionHost = null;
             RhinoDoc.ActiveDocumentChanged -= ActiveDocumentChanged;
             RhinoDoc.EndSaveDocument -= DocumentSaved;
             RhinoDoc.CloseDocument -= DocumentClosing;

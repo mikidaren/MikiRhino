@@ -1,4 +1,4 @@
-import type { SendRequest, SkillMetadata } from '../bridge/protocol';
+import type { SelectionSummary, SendRequest, SkillMetadata } from '../bridge/protocol';
 import { t } from '../i18n';
 import type { AppState, StoreAction } from '../state/store';
 
@@ -10,9 +10,28 @@ export function filterSlashCommands(skills: readonly SkillMetadata[], text: stri
   return skills.filter((skill) => skill.slashCommand.toLowerCase().startsWith(prefix));
 }
 
-export function createComposer(send: SendRequest, _dispatch: (action: StoreAction) => void) {
+export function createComposer(send: SendRequest, dispatch: (action: StoreAction) => void) {
   const element = document.createElement('form');
   element.className = 'composer';
+  const chip = document.createElement('div');
+  chip.className = 'selection-chip';
+  chip.setAttribute('role', 'group');
+  chip.hidden = true;
+  const selectionToggle = document.createElement('button');
+  selectionToggle.type = 'button';
+  selectionToggle.className = 'selection-toggle';
+  selectionToggle.dataset.action = 'toggle-selection';
+  const selectionLabel = document.createElement('span');
+  selectionLabel.setAttribute('aria-live', 'polite');
+  const selectionStatus = document.createElement('small');
+  selectionToggle.append(selectionLabel, selectionStatus);
+  const selectionFocus = document.createElement('button');
+  selectionFocus.type = 'button';
+  selectionFocus.dataset.action = 'focus-selection';
+  const selectionClear = document.createElement('button');
+  selectionClear.type = 'button';
+  selectionClear.dataset.action = 'clear-selection';
+  chip.append(selectionToggle, selectionFocus, selectionClear);
   const input = document.createElement('textarea');
   input.name = 'prompt';
   input.rows = 3;
@@ -50,7 +69,7 @@ export function createComposer(send: SendRequest, _dispatch: (action: StoreActio
   error.setAttribute('role', 'alert');
   error.hidden = true;
   controls.append(architectureLabel, submit, stop);
-  element.append(palette, input, controls, hint, error);
+  element.append(chip, palette, input, controls, hint, error);
 
   let skills: readonly SkillMetadata[] = [];
   let locale = 'en';
@@ -58,6 +77,40 @@ export function createComposer(send: SendRequest, _dispatch: (action: StoreActio
   let selectedIndex = 0;
   let dismissed = false;
   let matches: SkillMetadata[] = [];
+  let selection: SelectionSummary | null = null;
+  let includeSelection = true;
+  let documentId = '';
+  let selectionError = false;
+
+  function renderSelection() {
+    chip.hidden = !selection || selection.count === 0;
+    chip.classList.toggle('selection-excluded', !includeSelection);
+    chip.setAttribute('aria-label', t('selection.title'));
+    selectionToggle.setAttribute('aria-pressed', String(includeSelection));
+    selectionToggle.title = t(includeSelection ? 'selection.exclude' : 'selection.include');
+    selectionStatus.textContent = t(includeSelection ? 'selection.included' : 'selection.excluded');
+    selectionFocus.textContent = t('selection.focus');
+    selectionClear.textContent = t('selection.clear');
+    selectionFocus.disabled = selectionClear.disabled = !documentId;
+    if (!selection) return;
+    const types = Object.entries(selection.geometryCountsByType).sort(([a], [b]) => a.localeCompare(b)).map(([type, count]) => `${count} ${type}`);
+    const layers = selection.layerNames.slice(0, 2).join(', ');
+    selectionLabel.textContent = [t('selection.count', { count: selection.count }), ...types.slice(0, 3), layers,
+      selection.layerNames.length > 2 ? t('selection.moreLayers', { count: selection.layerNames.length - 2 }) : '',
+      selection.truncated ? t('selection.truncated', { count: selection.objectIds.length }) : ''].filter(Boolean).join(' · ');
+  }
+
+  selectionToggle.addEventListener('click', () => {
+    includeSelection = !includeSelection;
+    renderSelection();
+    dispatch({ type: 'selectionInclusionChanged', payload: { includeSelection } });
+  });
+  const selectionAction = (type: 'focusSelection' | 'clearSelection') => {
+    try { send({ type, payload: { documentId } }); error.hidden = true; }
+    catch { selectionError = true; error.textContent = t('selection.actionFailed'); error.hidden = false; }
+  };
+  selectionFocus.addEventListener('click', () => selectionAction('focusSelection'));
+  selectionClear.addEventListener('click', () => selectionAction('clearSelection'));
 
   function choose(skill: SkillMetadata) {
     input.value = `${skill.slashCommand} `;
@@ -99,11 +152,13 @@ export function createComposer(send: SendRequest, _dispatch: (action: StoreActio
     const command = text.split(/\s/, 1)[0]?.toLowerCase();
     const skill = skills.find((candidate) => candidate.slashCommand.toLowerCase() === command);
     error.hidden = true;
+    selectionError = false;
     try {
       send({ type: 'sendPrompt', payload: {
         text,
         ...(skill ? { slashCommand: skill.slashCommand } : {}),
         architecturalMode: architecture.checked,
+        includeSelection, ...(documentId ? { documentId } : {}),
       } });
       input.value = '';
       dismissed = false;
@@ -136,7 +191,7 @@ export function createComposer(send: SendRequest, _dispatch: (action: StoreActio
   });
   stop.addEventListener('click', () => {
     try { send({ type: 'stopRun', payload: {} }); }
-    catch { error.textContent = t('composer.sendFailed'); error.hidden = false; }
+    catch { selectionError = false; error.textContent = t('composer.sendFailed'); error.hidden = false; }
   });
 
   return {
@@ -151,6 +206,10 @@ export function createComposer(send: SendRequest, _dispatch: (action: StoreActio
       skills = state.skills;
       locale = state.locale;
       busy = state.busy;
+      selection = state.selection;
+      includeSelection = state.includeSelection;
+      documentId = state.documentId;
+      renderSelection();
       input.placeholder = t('composer.prompt');
       input.setAttribute('aria-label', t('composer.prompt'));
       palette.setAttribute('aria-label', t('composer.slashCommands'));
@@ -161,7 +220,7 @@ export function createComposer(send: SendRequest, _dispatch: (action: StoreActio
       stop.textContent = t('composer.stop');
       stop.hidden = !busy;
       hint.textContent = t('composer.hint');
-      if (!error.hidden) error.textContent = t('composer.sendFailed');
+      if (!error.hidden) error.textContent = t(selectionError ? 'selection.actionFailed' : 'composer.sendFailed');
       renderPalette();
     },
     dispose() { element.remove(); },

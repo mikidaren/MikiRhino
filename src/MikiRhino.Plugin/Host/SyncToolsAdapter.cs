@@ -37,6 +37,9 @@ public sealed class SyncToolsAdapter(RhinoCadHost host, IPreviewConduit preview,
                     host.MonitorPreview(preview.Clear);
                     // Delete is the existing red overlay kind; this read-only diagnostic never deletes geometry.
                     preview.SetPreview(report.ViolatingObjectIds.Select(id => new PreviewItem(id, PreviewKind.Delete)));
+                    var threshold = arguments.TryGetProperty("maxWwrThreshold", out var maximum) ? maximum.GetDouble() : 0.45;
+                    preview.SetCallouts(DiagnosticHudProjection.Wwr(report, threshold, host.ObjectAnchorM, locale));
+                    preview.SetBanner(DiagnosticHudProjection.Text("wwrBanner", locale, report.ViolatingObjectIds.Count));
                 }
                 return Result(report);
             default: throw HostMessages.Error("host.invalidArguments", locale);

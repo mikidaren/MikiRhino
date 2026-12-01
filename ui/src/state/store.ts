@@ -1,6 +1,6 @@
 import type {
   Approval, ChatMessage, HostToUiEvent, Locale, Metrics, ModelDescriptor, ObjectDiff,
-  PlanStep, SettingsSummary, SkillMetadata, ToolActivity,
+  PlanStep, SelectionSummary, SettingsSummary, SkillMetadata, ToolActivity,
 } from '../bridge/protocol';
 import { isViewportImage } from '../bridge/viewportImage';
 
@@ -17,6 +17,8 @@ export interface AppState {
   skillsDrawerOpen: boolean;
   lightboxImage: string | null;
   units: string;
+  selection: SelectionSummary;
+  includeSelection: boolean;
   messages: ChatMessage[];
   tools: ToolActivity[];
   approvals: Approval[];
@@ -28,6 +30,7 @@ export interface AppState {
 }
 
 export type StoreAction = HostToUiEvent
+  | { type: 'selectionInclusionChanged'; payload: { includeSelection: boolean } }
   | { type: 'localeChanged'; payload: { locale: Locale } }
   | { type: 'approvalResolved'; payload: { approvalId: string } }
   | { type: 'executionModeChanged'; payload: { yolo: boolean } }
@@ -45,6 +48,19 @@ export function createInitialState(): AppState {
     diff: { created: [], modified: [], deleted: [] },
     metrics: { inputTokens: null, outputTokens: null, cachedInputTokens: null, callsWithUsage: 0, callsWithoutUsage: 0, wallTimeMs: 0 },
     busy: false, documentId: '', canUndoLastTurn: false, sessionRestored: false, skillsDrawerOpen: false, lightboxImage: null,
+    selection: emptySelection(), includeSelection: true,
+  };
+}
+
+function emptySelection(): SelectionSummary {
+  return { count: 0, objectIds: [], truncated: false, geometryCountsByType: {}, layerNames: [] };
+}
+
+function copySelection(value: SelectionSummary): SelectionSummary {
+  return {
+    count: value.count, objectIds: value.objectIds.slice(0, 64), truncated: value.truncated || value.count > 64,
+    geometryCountsByType: Object.fromEntries(Object.entries(value.geometryCountsByType)), layerNames: value.layerNames.slice(0, 64),
+    ...(value.boundingBoxMinMaxM ? { boundingBoxMinMaxM: [...value.boundingBoxMinMaxM] } : {}),
   };
 }
 
@@ -80,7 +96,7 @@ export function reducer(state: AppState, action: StoreAction): AppState {
     case 'hydrated': {
       const payload = action.payload;
       const reset = state.documentId !== payload.documentId || payload.sessionSummary !== undefined;
-      const base = reset ? { ...state, ...createInitialState(), skillsDrawerOpen: state.skillsDrawerOpen } : state;
+      const base = reset ? { ...state, ...createInitialState(), skillsDrawerOpen: state.skillsDrawerOpen, includeSelection: state.includeSelection } : state;
       const restored = payload.sessionSummary?.map((entry, index) => ({ id: `restored-${index}`, role: entry.role, text: entry.text }));
       return {
         ...base, ...(restored ? { messages: restored, sessionRestored: restored.length > 0 } : {}), locale: payload.locale, settings: copySettings(payload.settingsSummary),
@@ -91,8 +107,13 @@ export function reducer(state: AppState, action: StoreAction): AppState {
         })),
         yolo: payload.yolo, documentName: payload.documentName, units: payload.units,
         documentId: payload.documentId, canUndoLastTurn: payload.canUndoLastTurn,
+        selection: payload.selection ? copySelection(payload.selection) : emptySelection(),
       };
     }
+    case 'selectionChanged':
+      return { ...state, selection: copySelection(action.payload.selection) };
+    case 'selectionInclusionChanged':
+      return { ...state, includeSelection: action.payload.includeSelection };
     case 'streamDelta': {
       const { messageId, textDelta } = action.payload;
       const existing = state.messages.find(message => message.id === messageId);
@@ -151,6 +172,7 @@ export function reducer(state: AppState, action: StoreAction): AppState {
       return {
         ...createInitialState(), locale: state.locale, settings: state.settings, models: state.models,
         skills: state.skills, yolo: state.yolo, documentName: state.documentName, documentId: state.documentId, units: state.units,
+        selection: state.selection, includeSelection: state.includeSelection,
       };
   }
 }
