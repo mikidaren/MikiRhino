@@ -6,6 +6,7 @@ using MikiRhino.Agent.Workflow;
 using MikiRhino.Core.Configuration;
 using MikiRhino.Core.Security;
 using MikiRhino.Host.Abstractions;
+using MikiRhino.Providers;
 using MikiRhino.Providers.Contracts;
 
 namespace MikiRhino.Benchmarks;
@@ -17,6 +18,12 @@ public static class BenchmarkRunner
     public static Task<Scorecard> RunOfflineAsync(CancellationToken cancellationToken = default) =>
         RunOfflineAsync(BenchmarkCase.Frozen(), cancellationToken);
 
+    internal static BenchmarkCase[] SelectCases(string? id)
+    {
+        var cases = BenchmarkCase.Frozen().Where(scenario => id is null || scenario.Id == id).ToArray();
+        return cases.Length > 0 ? cases : throw BenchmarkCli.Error("cli.case");
+    }
+
     internal static async Task<Scorecard> RunOfflineAsync(IEnumerable<BenchmarkCase> cases, CancellationToken cancellationToken = default)
     {
         var scores = new List<CaseScore>();
@@ -24,27 +31,59 @@ public static class BenchmarkRunner
         {
             cancellationToken.ThrowIfCancellationRequested();
             var provider = new ReplayProvider(scenario);
-            var approvals = new List<ApprovalKind>();
-            var gate = new SafetyGate(ExecutionMode.YoloAutoApprove, (request, _) =>
-            {
-                approvals.Add(request.Kind);
-                return Task.FromResult(!scenario.DeclineBasis || request.Kind != ApprovalKind.DesignBasis);
-            });
             var endpoint = new ProviderEndpointConfig(ProviderKind.OpenAiCompatible, "https://offline.invalid/v1", "offline-fixture");
             var secrets = new InMemorySecretStore();
             await secrets.SetSecretAsync(endpoint.ProfileId, FixtureCredential, cancellationToken);
-            var session = new ModelingSession(provider, secrets, scenario.Host, gate);
-            var result = await session.RunAsync(scenario.Brief, endpoint,
-                new(1, "fixture.3dm", "m", 0.001, "Top", 1, 0),
-                new ModelingRunOptions(ArchitecturalMode: scenario.Architectural, MaxModelCalls: scenario.AfterPassingReview is null ? 2 : 3),
-                cancellationToken: cancellationToken);
-            cancellationToken.ThrowIfCancellationRequested();
-            var passed = result.Outcome == scenario.ExpectedOutcome && !result.ToolCompletionUnknown &&
-                scenario.Verify(session, approvals);
-            scores.Add(new(scenario.Id, passed, result.Metrics));
+            scores.Add(await RunCaseAsync(scenario, _ => provider, secrets, endpoint, scenario.Brief,
+                scenario.AfterPassingReview is null ? 2 : 3, cancellationToken));
         }
         return new("offline-replay", scores.AsReadOnly());
     }
+
+    internal static async Task<Scorecard> RunLiveAsync(ProviderEndpointConfig endpoint, string apiKeyEnv,
+        IEnumerable<BenchmarkCase> cases, CancellationToken cancellationToken = default)
+    {
+        var key = Environment.GetEnvironmentVariable(apiKeyEnv);
+        if (string.IsNullOrWhiteSpace(key) && !EndpointValidator.IsLoopback(endpoint.BaseUri)) throw BenchmarkCli.Error("cli.key");
+        var secrets = new InMemorySecretStore();
+        if (!string.IsNullOrWhiteSpace(key)) await secrets.SetSecretAsync(endpoint.ProfileId, key, cancellationToken);
+        using var router = new ModelProviderRouter(secrets);
+        try
+        {
+            var scores = new List<CaseScore>();
+            foreach (var scenario in cases)
+                scores.Add(await RunCaseAsync(scenario, router.GetProvider, secrets, endpoint,
+                    LiveCaseInput.Prompt(scenario), 12, cancellationToken));
+            return new("live-byok", scores.AsReadOnly(), SafeIdentifier(endpoint.Kind.ToString(), key),
+                SafeIdentifier(endpoint.ModelId, key), 12);
+        }
+        finally { await secrets.DeleteSecretAsync(endpoint.ProfileId); }
+    }
+
+    private static async Task<CaseScore> RunCaseAsync(BenchmarkCase scenario, Func<ProviderKind, IModelProvider> resolveProvider,
+        ISecretStore secrets, ProviderEndpointConfig endpoint, string prompt, int maxModelCalls, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var approvals = new List<ApprovalKind>();
+        var gate = new SafetyGate(ExecutionMode.YoloAutoApprove, (request, _) =>
+        {
+            approvals.Add(request.Kind);
+            return Task.FromResult(!scenario.DeclineBasis || request.Kind != ApprovalKind.DesignBasis);
+        });
+        var session = new ModelingSession(resolveProvider, secrets, scenario.Host, gate);
+        var result = await session.RunAsync(prompt, endpoint, new(1, "fixture.3dm", "m", 0.001, "Top", 1, 0),
+            new ModelingRunOptions(ArchitecturalMode: scenario.Architectural, MaxModelCalls: maxModelCalls),
+            cancellationToken: cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        var passed = result.Outcome == scenario.ExpectedOutcome && !result.ToolCompletionUnknown && scenario.Verify(session, approvals);
+        return new(scenario.Id, passed, result.Metrics);
+    }
+
+    // Model labels are untrusted input, not a route for secrets or Markdown into scorecards.
+    private static string SafeIdentifier(string value, string? key) => value.Length is > 0 and <= 200 &&
+        value.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.' or '/' or ':' or '@') &&
+        !value.Contains("://", StringComparison.Ordinal) && !value.StartsWith("//", StringComparison.Ordinal) &&
+        (string.IsNullOrEmpty(key) || !value.Contains(key, StringComparison.Ordinal)) ? value : "[redacted]";
 
     // Fixed usage belongs to the replay transcript. The final response deliberately omits usage.
     private sealed class ReplayProvider(BenchmarkCase scenario) : IModelProvider

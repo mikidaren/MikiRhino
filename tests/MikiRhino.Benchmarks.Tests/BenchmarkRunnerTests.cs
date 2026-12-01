@@ -56,7 +56,13 @@ public sealed class BenchmarkRunnerTests
             var md = await File.ReadAllTextAsync(Path.Combine(directory.FullName, "scorecard.md"));
             using var parsed = JsonDocument.Parse(json);
             Assert.Equal("offline-replay", parsed.RootElement.GetProperty("mode").GetString());
-            Assert.Equal(new[] { "mode", "cases" }, parsed.RootElement.EnumerateObject().Select(p => p.Name));
+            Assert.Equal(new[] { "mode", "cases", "providerKind", "modelId", "maxModelCallsPerCase", "passed", "totalCases",
+                "inputTokens", "outputTokens", "cachedInputTokens", "callsWithUsage", "callsWithoutUsage", "wallTimeMs", "host", "nativeGeometryVerified" },
+                parsed.RootElement.EnumerateObject().Select(p => p.Name));
+            Assert.Equal(6, parsed.RootElement.GetProperty("passed").GetInt32());
+            Assert.Equal(280, parsed.RootElement.GetProperty("inputTokens").GetInt64());
+            Assert.Equal(7, parsed.RootElement.GetProperty("callsWithUsage").GetInt64());
+            Assert.Equal(5, parsed.RootElement.GetProperty("callsWithoutUsage").GetInt64());
             Assert.Equal(6, parsed.RootElement.GetProperty("cases").GetArrayLength());
             foreach (var row in parsed.RootElement.GetProperty("cases").EnumerateArray())
             {
