@@ -16,6 +16,7 @@ public sealed class RhinoTransactionScope : ITransactionScope
     private bool _markerAdded;
     private bool _closed;
     private bool _released;
+    private bool _previewOnly;
 
     internal RhinoTransactionScope(RhinoDoc document, uint expectedSerial, string locale,
         Action? onClosed = null, Action<uint>? onCommitted = null)
@@ -30,7 +31,19 @@ public sealed class RhinoTransactionScope : ITransactionScope
 
     public bool IsRecording => _record != 0;
     public void Begin(string description) => _lifecycle.Begin(description);
-    public void Complete() => _lifecycle.Complete();
+    public void Complete()
+    {
+        if (_previewOnly) throw HostMessages.Error("host.undoOwnershipLost", _locale);
+        _lifecycle.Complete();
+    }
+
+    internal static RhinoTransactionScope BeginPreview(RhinoCadHost host, string description)
+    {
+        // This concrete host always returns its native scope. Mark it before any preview writes.
+        var scope = (RhinoTransactionScope)host.BeginTransaction(description);
+        scope._previewOnly = true;
+        return scope;
+    }
     public void Dispose()
     {
         try { _lifecycle.Dispose(); }
@@ -70,7 +83,8 @@ public sealed class RhinoTransactionScope : ITransactionScope
             if (!_document.EndUndoRecord(record)) throw HostMessages.Error("host.undoCleanupFailed", _locale);
             _record = 0;
             if (!rollback) _onCommitted?.Invoke(record);
-            if (rollback && _markerAdded && !_document.Undo()) throw HostMessages.Error("host.undoCleanupFailed", _locale);
+            if (rollback && _markerAdded)
+                RhinoUndoRollback.Finish(new RollbackDocument(_document, _expectedSerial, _locale), _previewOnly, _locale);
             _document.Views.Redraw();
         }
         finally
@@ -80,5 +94,20 @@ public sealed class RhinoTransactionScope : ITransactionScope
                 _closed = true;
             }
         }
+    }
+
+    private sealed class RollbackDocument(RhinoDoc document, uint expectedSerial, string locale) : IRhinoUndoRollbackDocument
+    {
+        public uint CurrentRecord => document.CurrentUndoRecordSerialNumber;
+        public uint NextRecord => document.NextUndoRecordSerialNumber;
+        public void RequireBoundDocument()
+        {
+            if (RhinoApp.InvokeRequired) throw HostMessages.Error("host.uiThreadRequired", locale);
+            if (RhinoDoc.FromRuntimeSerialNumber(expectedSerial) != document)
+                throw HostMessages.Error("host.undoOwnershipLost", locale);
+        }
+        public bool Undo() => document.Undo();
+        public bool EndRecord(uint record) => document.EndUndoRecord(record);
+        public void ClearRedoRecords() => document.ClearRedoRecords();
     }
 }

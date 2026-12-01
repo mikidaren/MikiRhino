@@ -9,5 +9,10 @@
     <ProjectReference Include="../../src/MikiRhino.OpenBim/MikiRhino.OpenBim.csproj" />
     <Compile Include="../../src/MikiRhino.Plugin/Host/DiagnosticHudProjection.cs" Link="Host/DiagnosticHudProjection.cs" />
     <Using Include="Xunit" />
+    <Compile Include="../../src/MikiRhino.Plugin/Host/ParameterPreviewFinalization.cs" Link="Host/ParameterPreviewFinalization.cs" />
+    <Compile Include="../../src/MikiRhino.Plugin/Host/PythonParameterInvocation.cs" Link="Host/PythonParameterInvocation.cs" />
+    <Compile Include="../../src/MikiRhino.Plugin/Host/RhinoUndoRollback.cs" Link="Host/RhinoUndoRollback.cs" />
+    <Compile Include="../../src/MikiRhino.Plugin/Host/HostMessages.cs" Link="Host/HostMessages.cs" />
+    <Compile Include="../../src/MikiRhino.Plugin/UI/ParameterRequestQueue.cs" Link="UI/ParameterRequestQueue.cs" />
   </ItemGroup>
 </Project>

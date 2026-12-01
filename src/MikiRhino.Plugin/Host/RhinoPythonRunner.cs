@@ -20,14 +20,17 @@ public sealed partial class RhinoPythonRunner(RhinoCadHost host, string locale =
     public ToolCallResult Execute(string code, CancellationToken cancellationToken = default) =>
         ExecuteCore(code, "{}", readOnly: false, cancellationToken);
 
-    public ToolCallResult ExecuteSkill(PythonSkillDispatch skill, JsonElement arguments, CancellationToken cancellationToken = default)
+    public ToolCallResult ExecuteSkill(PythonSkillDispatch skill, JsonElement arguments, CancellationToken cancellationToken = default,
+        bool previewOnly = false, IReadOnlyList<Guid>? replacementIds = null, string? expectedScriptHash = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var argumentJson = PythonSkillDispatch.SerializeArguments(arguments, locale);
-        return ExecuteCore(skill.ReadScript(locale), argumentJson, skill.ReadOnly, cancellationToken);
+        var prepared = PythonParameterInvocation.Prepare(skill, arguments, replacementIds, expectedScriptHash, locale);
+        return ExecuteCore(prepared.Code, prepared.ArgumentJson, skill.ReadOnly, cancellationToken,
+            previewOnly, prepared.ReplacementIds, prepared.ScriptHash);
     }
 
-    private ToolCallResult ExecuteCore(string code, string argumentJson, bool readOnly, CancellationToken cancellationToken)
+    private ToolCallResult ExecuteCore(string code, string argumentJson, bool readOnly, CancellationToken cancellationToken,
+        bool previewOnly = false, IReadOnlyList<Guid>? replacementIds = null, string? scriptHash = null)
     {
         var document = host.BoundDocument();
         cancellationToken.ThrowIfCancellationRequested();
@@ -35,9 +38,22 @@ public sealed partial class RhinoPythonRunner(RhinoCadHost host, string locale =
             throw HostMessages.Error("host.invalidArguments", locale);
         if (ImplicitDocumentOrUndoApi().IsMatch(code) || RebindDocument().IsMatch(code))
             throw HostMessages.Error("host.explicitDocumentRequired", locale);
+        var replacements = replacementIds?.ToArray() ?? [];
+        if (previewOnly && preview is null)
+            throw HostMessages.Error("host.invalidArguments", locale);
+        foreach (var id in replacements)
+        {
+            var obj = host.FindObject(id);
+            if (obj.IsLocked || obj.IsReference || obj.IsInstanceDefinitionGeometry || document.Layers[obj.Attributes.LayerIndex].IsLocked)
+                throw HostMessages.Error("host.invalidArguments", locale);
+        }
         var python = PythonScript.Create() ?? throw HostMessages.Error("host.pythonUnavailable", locale);
         var previousScriptContext = python.ScriptContextDoc;
-        using var transaction = host.BeginTransaction(HostMessages.Text("host.transactionTitle", locale));
+        var beforeGeometry = previewOnly ? ParameterPreviewGeometry.Snapshot(document) : null;
+        using var transaction = previewOnly
+            ? RhinoTransactionScope.BeginPreview(host, HostMessages.Text("host.transactionTitle", locale))
+            : host.BeginTransaction(HostMessages.Text("host.transactionTitle", locale));
+        using var previewGeometry = new ParameterPreviewGeometry(locale);
         var before = RhinoCadHost.Objects(document).ToDictionary(obj => obj.Id, obj => obj.RuntimeSerialNumber);
         var modified = new HashSet<Guid>();
         var deletedGeometry = new Dictionary<Guid, GeometryBase>();
@@ -94,6 +110,13 @@ public sealed partial class RhinoPythonRunner(RhinoCadHost host, string locale =
         Exception? primaryFailure = null;
         try
         {
+            // The host-issued card owns these outputs. Delete and rebuild them within this same undo record.
+            foreach (var id in replacements)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                host.BoundDocument();
+                if (!document.Objects.Delete(id, quiet: true)) throw HostMessages.Error("host.objectMissing", locale);
+            }
             python.SetVariable("__rhino_doc__", document);
             // Bind even incidental interpreter internals explicitly; user scripts cannot use implicit document APIs.
             python.ScriptContextDoc = document;
@@ -136,13 +159,24 @@ public sealed partial class RhinoPythonRunner(RhinoCadHost host, string locale =
                 .Where(id => modified.Contains(id) || before[id] != after[id]).Order().ToArray();
             PythonSkillDispatch.RequireReadOnlyUnchanged(readOnly,
                 mutationObserved || createdIds.Length != 0 || deletedIds.Length != 0 || modifiedIds.Length != 0, locale);
-            foreach (var id in deletedIds)
-                if (deletedGeometry.TryGetValue(id, out var geometry)) preview?.RememberDeleted(id, geometry);
-            result = new(true, JsonSerializer.Serialize(new
+            if (previewOnly)
             {
-                message = HostMessages.Text("host.pythonCompleted", locale),
-                output = output.ToString(), outputTruncated
-            }, JsonOptions), CreatedIds: createdIds, ModifiedIds: modifiedIds, DeletedIds: deletedIds);
+                foreach (var id in createdIds) previewGeometry.Add(id, PreviewKind.Add, host.FindObject(id).Geometry);
+                foreach (var id in modifiedIds) previewGeometry.Add(id, PreviewKind.Modify, host.FindObject(id).Geometry);
+                foreach (var id in deletedIds)
+                    previewGeometry.Add(id, PreviewKind.Delete, deletedGeometry.GetValueOrDefault(id) ?? throw HostMessages.Error("host.previewGeometry", locale));
+            }
+            else foreach (var id in deletedIds)
+                if (deletedGeometry.TryGetValue(id, out var geometry)) preview?.RememberDeleted(id, geometry);
+            var content = new Dictionary<string, object?>
+            {
+                ["message"] = HostMessages.Text("host.pythonCompleted", locale),
+                ["output"] = output.ToString(), ["outputTruncated"] = outputTruncated
+            };
+            if (scriptHash is not null) content["scriptHash"] = scriptHash;
+            if (previewOnly) { content["preview"] = true; content["applied"] = false; content["capturedGeometryCount"] = previewGeometry.Count; }
+            result = new(true, JsonSerializer.Serialize(content, JsonOptions),
+                CreatedIds: previewOnly ? null : createdIds, ModifiedIds: previewOnly ? null : modifiedIds, DeletedIds: previewOnly ? null : deletedIds);
         }
         catch (OperationCanceledException exception) { primaryFailure = exception; throw; }
         catch (Exception exception)
@@ -192,8 +226,11 @@ public sealed partial class RhinoPythonRunner(RhinoCadHost host, string locale =
         }
         cancellationToken.ThrowIfCancellationRequested();
         host.BoundDocument();
-        document.Views.Redraw();
-        transaction.Complete();
+        if (previewOnly)
+            ParameterPreviewFinalization.Finish(transaction,
+                () => { host.BoundDocument(); ParameterPreviewGeometry.VerifyRestored(document, beforeGeometry!, locale); },
+                () => previewGeometry.Publish(preview!), cancellationToken);
+        else { document.Views.Redraw(); transaction.Complete(); }
         return result;
     }
 

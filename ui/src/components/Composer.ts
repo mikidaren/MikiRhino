@@ -1,6 +1,7 @@
 import type { SelectionSummary, SendRequest, SkillMetadata } from '../bridge/protocol';
 import { t } from '../i18n';
-import type { AppState, StoreAction } from '../state/store';
+import type { TranslationKey } from '../i18n';
+import type { AppState, MarkupDraft, StoreAction } from '../state/store';
 
 let nextComposerId = 0;
 
@@ -32,6 +33,12 @@ export function createComposer(send: SendRequest, dispatch: (action: StoreAction
   selectionClear.type = 'button';
   selectionClear.dataset.action = 'clear-selection';
   chip.append(selectionToggle, selectionFocus, selectionClear);
+  const attachment = document.createElement('div');
+  attachment.className = 'markup-attachment'; attachment.hidden = true; attachment.setAttribute('role', 'group');
+  const attachmentImage = document.createElement('img');
+  const attachmentLabel = document.createElement('span'); attachmentLabel.setAttribute('aria-live', 'polite');
+  const removeAttachment = document.createElement('button'); removeAttachment.type = 'button'; removeAttachment.dataset.action = 'remove-markup';
+  attachment.append(attachmentImage, attachmentLabel, removeAttachment);
   const input = document.createElement('textarea');
   input.name = 'prompt';
   input.rows = 3;
@@ -54,6 +61,8 @@ export function createComposer(send: SendRequest, dispatch: (action: StoreAction
   architecture.checked = true;
   const architectureText = document.createElement('span');
   architectureLabel.append(architecture, architectureText);
+  const capture = document.createElement('button'); capture.type = 'button'; capture.dataset.action = 'capture-for-markup';
+  const cancelCapture = document.createElement('button'); cancelCapture.type = 'button'; cancelCapture.dataset.action = 'cancel-markup-capture'; cancelCapture.hidden = true;
   const submit = document.createElement('button');
   submit.type = 'submit';
   submit.className = 'button-primary';
@@ -68,8 +77,8 @@ export function createComposer(send: SendRequest, dispatch: (action: StoreAction
   error.className = 'error-banner';
   error.setAttribute('role', 'alert');
   error.hidden = true;
-  controls.append(architectureLabel, submit, stop);
-  element.append(chip, palette, input, controls, hint, error);
+  controls.append(architectureLabel, capture, cancelCapture, submit, stop);
+  element.append(chip, attachment, palette, input, controls, hint, error);
 
   let skills: readonly SkillMetadata[] = [];
   let locale = 'en';
@@ -80,7 +89,24 @@ export function createComposer(send: SendRequest, dispatch: (action: StoreAction
   let selection: SelectionSummary | null = null;
   let includeSelection = true;
   let documentId = '';
-  let selectionError = false;
+  let errorKey: TranslationKey = 'composer.sendFailed';
+  let markupDraft: MarkupDraft | null = null;
+  let capturePending = false;
+
+  function showError(key: TranslationKey) { errorKey = key; error.textContent = t(key); error.hidden = false; }
+
+  capture.addEventListener('click', () => {
+    if (busy || capturePending || !documentId) return;
+    error.hidden = true;
+    dispatch({ type: 'markupCaptureRequested', payload: { documentId } });
+    try {
+      if (send({ type: 'captureForMarkup', payload: { documentId } }) === false) throw new Error();
+    } catch {
+      dispatch({ type: 'markupCaptureCancelled', payload: {} }); showError('markup.captureFailed');
+    }
+  });
+  cancelCapture.addEventListener('click', () => dispatch({ type: 'markupCaptureCancelled', payload: {} }));
+  removeAttachment.addEventListener('click', () => dispatch({ type: 'markupRemoved', payload: {} }));
 
   function renderSelection() {
     chip.hidden = !selection || selection.count === 0;
@@ -106,8 +132,8 @@ export function createComposer(send: SendRequest, dispatch: (action: StoreAction
     dispatch({ type: 'selectionInclusionChanged', payload: { includeSelection } });
   });
   const selectionAction = (type: 'focusSelection' | 'clearSelection') => {
-    try { send({ type, payload: { documentId } }); error.hidden = true; }
-    catch { selectionError = true; error.textContent = t('selection.actionFailed'); error.hidden = false; }
+    try { if (send({ type, payload: { documentId } }) === false) throw new Error(); error.hidden = true; }
+    catch { showError('selection.actionFailed'); }
   };
   selectionFocus.addEventListener('click', () => selectionAction('focusSelection'));
   selectionClear.addEventListener('click', () => selectionAction('clearSelection'));
@@ -152,20 +178,23 @@ export function createComposer(send: SendRequest, dispatch: (action: StoreAction
     const command = text.split(/\s/, 1)[0]?.toLowerCase();
     const skill = skills.find((candidate) => candidate.slashCommand.toLowerCase() === command);
     error.hidden = true;
-    selectionError = false;
+    errorKey = 'composer.sendFailed';
+    const draft = markupDraft?.documentId === documentId ? markupDraft : null;
     try {
-      send({ type: 'sendPrompt', payload: {
+      if (send({ type: 'sendPrompt', payload: {
         text,
         ...(skill ? { slashCommand: skill.slashCommand } : {}),
         architecturalMode: architecture.checked,
         includeSelection, ...(documentId ? { documentId } : {}),
-      } });
+        ...(draft ? { annotatedViewportImage: draft.annotatedViewportImage, cameraSummary: draft.cameraSummary,
+          markupNote: draft.markupNote, markupCaptureId: draft.markupCaptureId } : {}),
+      } }) === false) throw new Error();
       input.value = '';
       dismissed = false;
       renderPalette();
+      dispatch({ type: 'promptSubmitted', payload: draft ? { markupCaptureId: draft.markupCaptureId } : {} });
     } catch {
-      error.textContent = t('composer.sendFailed');
-      error.hidden = false;
+      showError('composer.sendFailed');
     }
   }
 
@@ -190,8 +219,8 @@ export function createComposer(send: SendRequest, dispatch: (action: StoreAction
     }
   });
   stop.addEventListener('click', () => {
-    try { send({ type: 'stopRun', payload: {} }); }
-    catch { selectionError = false; error.textContent = t('composer.sendFailed'); error.hidden = false; }
+    try { if (send({ type: 'stopRun', payload: {} }) === false) throw new Error(); }
+    catch { showError('composer.sendFailed'); }
   });
 
   return {
@@ -209,7 +238,19 @@ export function createComposer(send: SendRequest, dispatch: (action: StoreAction
       selection = state.selection;
       includeSelection = state.includeSelection;
       documentId = state.documentId;
+      markupDraft = state.markupDraft?.documentId === documentId ? state.markupDraft : null;
+      capturePending = state.markupCapturePendingDocumentId === documentId;
       renderSelection();
+      capture.textContent = t(capturePending ? 'markup.capturing' : 'markup.capture');
+      capture.disabled = busy || capturePending || !documentId;
+      cancelCapture.textContent = t('markup.cancelCapture'); cancelCapture.hidden = !capturePending;
+      attachment.hidden = !markupDraft;
+      attachment.setAttribute('aria-label', t('markup.attachment'));
+      attachmentImage.alt = t('markup.attachment');
+      attachmentLabel.textContent = t('markup.attached', { viewport: markupDraft?.viewportName ?? '' });
+      removeAttachment.textContent = t('markup.remove'); removeAttachment.disabled = busy;
+      if (markupDraft && attachmentImage.getAttribute('src') !== markupDraft.annotatedViewportImage) attachmentImage.src = markupDraft.annotatedViewportImage;
+      else if (!markupDraft) attachmentImage.removeAttribute('src');
       input.placeholder = t('composer.prompt');
       input.setAttribute('aria-label', t('composer.prompt'));
       palette.setAttribute('aria-label', t('composer.slashCommands'));
@@ -220,7 +261,7 @@ export function createComposer(send: SendRequest, dispatch: (action: StoreAction
       stop.textContent = t('composer.stop');
       stop.hidden = !busy;
       hint.textContent = t('composer.hint');
-      if (!error.hidden) error.textContent = t(selectionError ? 'selection.actionFailed' : 'composer.sendFailed');
+      if (!error.hidden) error.textContent = t(errorKey);
       renderPalette();
     },
     dispose() { element.remove(); },

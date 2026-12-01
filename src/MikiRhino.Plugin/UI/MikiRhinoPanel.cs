@@ -22,7 +22,7 @@ using Rhino;
 namespace MikiRhino.Plugin.UI;
 
 [Guid("2776d34c-963d-4e55-8af1-445f5657658f")]
-public sealed class MikiRhinoPanel : Panel
+public sealed partial class MikiRhinoPanel : Panel
 {
     private readonly WebView _view = new() { BrowserContextMenuEnabled = false };
     private readonly ISecretStore _secrets;
@@ -104,6 +104,8 @@ public sealed class MikiRhinoPanel : Panel
                 case ResolveApprovalRequest approval: await ResolveApprovalAsync(approval).ConfigureAwait(false); break;
                 case SendPromptRequest prompt: await StartRunAsync(prompt).ConfigureAwait(false); break;
                 case UndoLastTurnRequest: await UndoLastTurnAsync().ConfigureAwait(false); break;
+                case CaptureForMarkupRequest capture: await CaptureMarkupAsync(capture).ConfigureAwait(false); break;
+                case ApplyParametersRequest parameters: await ApplyParametersAsync(parameters).ConfigureAwait(false); break;
                 case ReloadSkillsRequest: await ReloadSkillsAsync().ConfigureAwait(false); break;
                 case NewChatRequest: await NewChatAsync().ConfigureAwait(false); break;
                 case SetExecutionModeRequest mode: await SetModeAsync(mode.Yolo).ConfigureAwait(false); break;
@@ -267,7 +269,9 @@ public sealed class MikiRhinoPanel : Panel
             _host.BatchCommitted += (record, changed) => _undo.RecordCommitted(serial, record, changed);
             _preview = new RhinoPreviewConduit(document.RuntimeSerialNumber, _settings.Locale);
             _safety = new SafetyGate(_settings.Yolo ? ExecutionMode.YoloAutoApprove : ExecutionMode.InteractiveApproval, RequestApprovalAsync);
-            var tools = new SkillToolRegistry(new InProcessCadTools(_host, _preview, _settings.Locale), _skills, _settings.Locale);
+            var cadTools = new InProcessCadTools(_host, _preview, _settings.Locale);
+            _parameters = new ParameterInteractionController(_host, _preview, cadTools, _skills, _settings.Locale);
+            var tools = new ParameterObservingToolRegistry(new SkillToolRegistry(cadTools, _skills, _settings.Locale), ObserveParametersAsync);
             _session = new ModelingSession(_router.GetProvider, _secrets, tools, _safety);
         }
         return _host;
@@ -290,6 +294,8 @@ public sealed class MikiRhinoPanel : Panel
                 host.MonitorPreview(PreviewInvalidated);
                 // Freeze the current native selection now, even when the debounced chip has not caught up.
                 var selection = request.IncludeSelection ? host.GetSelectionSummary() : SelectionSummary.Empty;
+                var markup = ConsumeMarkup(request, host.BoundDocument());
+                ClearSpatialInteractions();
                 _undo.Begin(host.DocumentSerial);
                 _summaryProfiles.Add(_settings.Endpoint.ProfileId);
                 _diff.Clear();
@@ -302,7 +308,7 @@ public sealed class MikiRhinoPanel : Panel
                 {
                     Emit(new RunStateChangedEvent(true));
                     // Only synchronous tools marshal onto Rhino's thread. The docked WebView never moves.
-                    _runTask = Task.Run(() => RunTurnAsync(request, host.DocumentSerial, selection));
+                    _runTask = Task.Run(() => RunTurnAsync(request, host.DocumentSerial, selection, markup));
                     return _runTask;
                 }
                 catch
@@ -319,7 +325,7 @@ public sealed class MikiRhinoPanel : Panel
         await run.ConfigureAwait(false);
     }
 
-    private async Task RunTurnAsync(SendPromptRequest request, uint documentSerial, SelectionSummary selection)
+    private async Task RunTurnAsync(SendPromptRequest request, uint documentSerial, SelectionSummary selection, ViewportMarkupAttachment? markup)
     {
         var pendingText = new ConcurrentQueue<HostToUiEvent>();
         var outcome = "failed";
@@ -354,7 +360,7 @@ public sealed class MikiRhinoPanel : Panel
                 MetricsUpdated = metrics => QueueEvent(Metrics(metrics), setup.RunId)
             };
             var result = await setup.Session.RunAsync(setup.Prompt, setup.Settings.Endpoint, setup.Document,
-                new ModelingRunOptions(ArchitecturalMode: request.ArchitecturalMode, EnablePromptCaching: true, Locale: setup.Settings.Locale), events, setup.Token).ConfigureAwait(false);
+                new ModelingRunOptions(ArchitecturalMode: request.ArchitecturalMode, EnablePromptCaching: true, Locale: setup.Settings.Locale), events, setup.Token, markup).ConfigureAwait(false);
             outcome = result.Outcome;
             await UiThread.Run(() =>
             {
@@ -554,6 +560,7 @@ public sealed class MikiRhinoPanel : Panel
 
     private void ResetModelingContext()
     {
+        ClearSpatialInteractions(); _parameters = null;
         _session?.Clear(); _session = null; _safety = null;
         _preview?.Dispose(); _preview = null; _host?.Dispose(); _host = null;
         _invalidated = false; _runId = Guid.NewGuid();
@@ -696,6 +703,7 @@ public sealed class MikiRhinoPanel : Panel
                 RequireIdle();
                 _undo.Invalidate();
                 var serial = RhinoDoc.ActiveDoc?.RuntimeSerialNumber ?? 0;
+                ClearSpatialInteractions(); _parameters = null;
                 _summaries[serial] = [];
                 _lastHydratedDocument = null;
                 _session?.Clear();
@@ -721,11 +729,16 @@ public sealed class MikiRhinoPanel : Panel
     {
         if (_busy) throw PluginI18n.Error("panel.busy", _settings.Locale);
     }
-    private void CancelRun() => _runCancellation?.Cancel();
+    private void CancelRun()
+    {
+        _parameterRequests.CancelPending();
+        _runCancellation?.Cancel();
+    }
 
     private void PreviewInvalidated()
     {
         if (_disposed || _invalidated) return;
+        ClearSpatialInteractions();
         _invalidated = true;
         _undo.Invalidate();
         CancelRun();
@@ -749,6 +762,7 @@ public sealed class MikiRhinoPanel : Panel
     private void ActiveDocumentChanged(object? sender, DocumentEventArgs args)
     {
         if (_disposed) return;
+        ClearSpatialInteractions();
         BindSelectionHost(RhinoDoc.ActiveDoc);
         Emit(new SelectionChangedEvent(SelectionSummary.Empty));
         _undo.Invalidate();
@@ -809,6 +823,7 @@ public sealed class MikiRhinoPanel : Panel
         if (disposing && !_disposed)
         {
             _disposed = true;
+            ClearSpatialInteractions();
             CancelRun();
             _selectionHost?.Dispose(); _selectionHost = null;
             RhinoDoc.ActiveDocumentChanged -= ActiveDocumentChanged;
@@ -818,8 +833,10 @@ public sealed class MikiRhinoPanel : Panel
             _pendingSummarySaves.Clear();
             Rhino.Commands.Command.UndoRedo -= UndoHistoryChanged;
             _channel.Dispose();
-            if (_runTask is null || _runTask.IsCompleted) DisposeServices();
-            else _ = _runTask.ContinueWith(_ => Application.Instance.AsyncInvoke(DisposeServices), TaskScheduler.Default);
+            var pending = _parameterTasks.Keys.Concat(_runTask is null ? [] : new[] { _runTask })
+                .Where(task => !task.IsCompleted).ToArray();
+            if (pending.Length == 0) DisposeServices();
+            else _ = Task.WhenAll(pending).ContinueWith(_ => Application.Instance.AsyncInvoke(DisposeServices), TaskScheduler.Default);
         }
         base.Dispose(disposing);
     }

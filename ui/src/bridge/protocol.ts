@@ -37,6 +37,42 @@ export interface ChatMessage {
   isError?: boolean;
   plan?: PlanStep[];
   viewportImage?: string;
+  parameterControls?: ParameterControls;
+}
+
+export interface ParameterControlItem {
+  name: string;
+  label: string;
+  min: number;
+  max: number;
+  step: number;
+  value: number;
+  unit?: string;
+}
+
+export interface ParameterControls {
+  cardId: string;
+  title: string;
+  targetKind: 'Grasshopper' | 'PythonSkill';
+  targetId: string;
+  controls: ParameterControlItem[];
+  documentId?: string;
+}
+
+export interface MarkupCaptured {
+  viewportName: string;
+  cameraSummary: string;
+  imageDataUrl: string;
+  captureId?: string;
+  documentId?: string;
+}
+
+export interface ApplyParameters {
+  cardId: string;
+  targetKind: ParameterControls['targetKind'];
+  targetId: string;
+  values: Record<string, number>;
+  commit: boolean;
 }
 
 export interface SessionSummary { role: 'user' | 'assistant'; text: string }
@@ -88,7 +124,9 @@ export interface ObjectDiff {
 
 export type UiToHostRequest =
   | { type: 'ready'; payload: Record<string, never> }
-  | { type: 'sendPrompt'; payload: { text: string; slashCommand?: string; architecturalMode: boolean; includeSelection?: boolean; documentId?: string } }
+  | { type: 'sendPrompt'; payload: { text: string; slashCommand?: string; architecturalMode: boolean; includeSelection?: boolean; documentId?: string; annotatedViewportImage?: string; markupNote?: string; cameraSummary?: string; markupCaptureId?: string } }
+  | { type: 'captureForMarkup'; payload: { width?: number; height?: number; documentId?: string } }
+  | { type: 'applyParameters'; payload: ApplyParameters }
   | { type: 'stopRun'; payload: Record<string, never> }
   | { type: 'newChat'; payload: Record<string, never> }
   | { type: 'setExecutionMode'; payload: { yolo: boolean } }
@@ -105,6 +143,9 @@ export type UiToHostRequest =
 export type HostToUiEvent =
   | { type: 'hydrated'; payload: { locale: Locale; settingsSummary: SettingsSummary; models: ModelDescriptor[]; skills: SkillMetadata[]; yolo: boolean; documentName: string; units: string; canUndoLastTurn: boolean; documentId: string; sessionSummary?: SessionSummary[]; selection?: SelectionSummary } }
   | { type: 'selectionChanged'; payload: { selection: SelectionSummary } }
+  | { type: 'markupCaptured'; payload: MarkupCaptured }
+  | { type: 'parameterControls'; payload: ParameterControls }
+  | { type: 'spatialInteractionsCleared'; payload: { documentId: string } }
   | { type: 'streamDelta'; payload: { messageId: string; textDelta: string } }
   | { type: 'messageCommitted'; payload: { message: ChatMessage } }
   | { type: 'toolActivity'; payload: ToolActivity }
@@ -121,4 +162,5 @@ export interface BridgeEnvelope {
   payload: unknown;
 }
 
-export type SendRequest = (request: UiToHostRequest) => void;
+/** Explicit false means a transport failure; legacy void senders still mean success. */
+export type SendRequest = (request: UiToHostRequest) => void | boolean;

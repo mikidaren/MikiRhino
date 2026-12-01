@@ -11,7 +11,11 @@ public sealed record UiBridgeEnvelope(string Kind, string Id, string Type, JsonE
 
 public abstract record UiToHostRequest;
 public sealed record ReadyRequest : UiToHostRequest;
-public sealed record SendPromptRequest(string Text, bool ArchitecturalMode, string? SlashCommand = null, bool IncludeSelection = true, string? DocumentId = null) : UiToHostRequest;
+public sealed record SendPromptRequest(string Text, bool ArchitecturalMode, string? SlashCommand = null, bool IncludeSelection = true, string? DocumentId = null,
+    string? AnnotatedViewportImage = null, string? MarkupNote = null, string? CameraSummary = null, string? MarkupCaptureId = null) : UiToHostRequest
+{
+    public override string ToString() => nameof(SendPromptRequest) + " { Content = [REDACTED] }";
+}
 public sealed record StopRunRequest : UiToHostRequest;
 public sealed record NewChatRequest : UiToHostRequest;
 public sealed record SetExecutionModeRequest(bool Yolo) : UiToHostRequest;
@@ -27,12 +31,19 @@ public sealed record SaveSettingsRequest(string ProviderKind, string BaseUrl, st
 public sealed record RefreshModelsRequest : UiToHostRequest;
 public sealed record UndoLastTurnRequest : UiToHostRequest;
 public sealed record ReloadSkillsRequest : UiToHostRequest;
+public sealed record CaptureForMarkupRequest(int? Width = null, int? Height = null, string? DocumentId = null) : UiToHostRequest;
+public sealed record SpatialInteractionsClearedEvent(string DocumentId) : HostToUiEvent;
+public sealed record MarkupCapturedEvent(string ViewportName, string CameraSummary, string ImageDataUrl,
+    string? CaptureId = null, string? DocumentId = null) : HostToUiEvent
+{
+    public override string ToString() => nameof(MarkupCapturedEvent) + " { Image = [REDACTED] }";
+}
 
 public sealed record SettingsSummary(bool HasApiKey, string ProviderKind, string BaseUrl, string ModelId, string? MaskedKeyHint = null);
 public sealed record BridgeModelDescriptor(string Id, string DisplayName, string ProviderKind);
 public sealed record BridgeSkillMetadata(string Id, string SlashCommand, string Name, string NameZh, string Description, string DescriptionZh, string Scope = "BuiltIn");
 public sealed record BridgePlanStep(string Id, string Title, string Status);
-public sealed record BridgeChatMessage(string Id, string Role, string Text, bool? IsError = null, IReadOnlyList<BridgePlanStep>? Plan = null, string? ViewportImage = null);
+public sealed record BridgeChatMessage(string Id, string Role, string Text, bool? IsError = null, IReadOnlyList<BridgePlanStep>? Plan = null, string? ViewportImage = null, ParameterControlsEvent? ParameterControls = null);
 public sealed record BridgeSessionSummary(string Role, string Text);
 public sealed record BridgeDiffItem(string ObjectId, string Label);
 
@@ -66,6 +77,7 @@ public static class UiBridgeCodec
     };
     private static readonly IReadOnlyDictionary<string, Type> Requests = new Dictionary<string, Type>(StringComparer.Ordinal)
     {
+        ["captureForMarkup"] = typeof(CaptureForMarkupRequest), ["applyParameters"] = typeof(ApplyParametersRequest),
         ["ready"] = typeof(ReadyRequest), ["sendPrompt"] = typeof(SendPromptRequest), ["stopRun"] = typeof(StopRunRequest),
         ["newChat"] = typeof(NewChatRequest), ["undoLastTurn"] = typeof(UndoLastTurnRequest), ["reloadSkills"] = typeof(ReloadSkillsRequest), ["setExecutionMode"] = typeof(SetExecutionModeRequest),
         ["resolveApproval"] = typeof(ResolveApprovalRequest), ["focusObject"] = typeof(FocusObjectRequest),
@@ -74,6 +86,7 @@ public static class UiBridgeCodec
     };
     private static readonly IReadOnlyDictionary<string, Type> Events = new Dictionary<string, Type>(StringComparer.Ordinal)
     {
+        ["spatialInteractionsCleared"] = typeof(SpatialInteractionsClearedEvent), ["markupCaptured"] = typeof(MarkupCapturedEvent), ["parameterControls"] = typeof(ParameterControlsEvent),
         ["hydrated"] = typeof(HydratedEvent), ["streamDelta"] = typeof(StreamDeltaEvent), ["messageCommitted"] = typeof(MessageCommittedEvent),
         ["selectionChanged"] = typeof(SelectionChangedEvent),
         ["toolActivity"] = typeof(ToolActivityEvent), ["approvalRequested"] = typeof(ApprovalRequestedEvent),
@@ -82,6 +95,7 @@ public static class UiBridgeCodec
 
     public static string SerializeRequest(string id, UiToHostRequest request) => Serialize(id, "request", request, Requests);
     public static string SerializeEvent(string id, HostToUiEvent message) => Serialize(id, "event", message, Events);
+    public static bool IsWithinMessageLimit(string? json) => !string.IsNullOrWhiteSpace(json) && json.Length <= MaximumMessageCharacters;
     public static (string Id, UiToHostRequest Request) ParseRequest(string json)
     {
         var parsed = Parse(json, "request", Requests);
@@ -103,7 +117,7 @@ public static class UiBridgeCodec
             var payload = JsonSerializer.SerializeToElement(value, value.GetType(), Options);
             if (!ValidPayload(type, payload)) throw Invalid();
             var json = JsonSerializer.Serialize(new UiBridgeEnvelope(kind, id, type, payload), Options);
-            if (json.Length > MaximumMessageCharacters) throw Invalid();
+            if (!IsWithinMessageLimit(json)) throw Invalid();
             return json;
         }
         catch (Exception error) when (error is JsonException or NotSupportedException or ArgumentException)
@@ -114,7 +128,7 @@ public static class UiBridgeCodec
 
     private static (string Id, object Value) Parse(string json, string expectedKind, IReadOnlyDictionary<string, Type> types)
     {
-        if (string.IsNullOrWhiteSpace(json) || json.Length > MaximumMessageCharacters) throw Invalid();
+        if (!IsWithinMessageLimit(json)) throw Invalid();
         try
         {
             using var document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 32 });
@@ -137,7 +151,16 @@ public static class UiBridgeCodec
     {
         "ready" or "stopRun" or "newChat" or "refreshModels" or "undoLastTurn" or "reloadSkills" => Object(p),
         "focusSelection" or "clearSelection" => Object(p, Required("documentId", Id)),
-        "sendPrompt" => Object(p, Required("text", NonEmptyText), Required("architecturalMode", Boolean), Optional("slashCommand", Text), Optional("includeSelection", Boolean), Optional("documentId", Id)),
+        "sendPrompt" => Object(p, Required("text", NonEmptyText), Required("architecturalMode", Boolean), Optional("slashCommand", Text), Optional("includeSelection", Boolean), Optional("documentId", Id),
+            Optional("annotatedViewportImage", x => Text(x) && ViewportMarkupAttachment.IsValidPng(x.GetString())),
+            Optional("markupNote", x => BoundedText(x, 2048)), Optional("cameraSummary", x => BoundedText(x, 2048)), Optional("markupCaptureId", Id)),
+        "captureForMarkup" => Object(p, Optional("width", x => IntegerBetween(x, 320, 1280)), Optional("height", x => IntegerBetween(x, 240, 960)), Optional("documentId", Id)),
+        "markupCaptured" => Object(p, Required("viewportName", x => BoundedText(x, 256)), Required("cameraSummary", x => BoundedText(x, 2048)),
+            Required("imageDataUrl", x => Text(x) && ViewportMarkupAttachment.IsValidPng(x.GetString())), Optional("captureId", Id), Optional("documentId", Id)),
+        "spatialInteractionsCleared" => Object(p, Required("documentId", Text)),
+        "parameterControls" => ParameterCard(p),
+        "applyParameters" => Object(p, Required("cardId", Id), Required("targetKind", x => Choice(x, "Grasshopper", "PythonSkill")),
+            Required("targetId", Id), Required("values", ParameterValues), Required("commit", Boolean)),
         "setExecutionMode" => Object(p, Required("yolo", Boolean)),
         "resolveApproval" => Object(p, Required("approvalId", Id), Required("approved", Boolean), Optional("mode", x => Choice(x, "preview", "apply"))),
         "focusObject" => Object(p, Required("objectId", GuidText)),
@@ -160,11 +183,31 @@ public static class UiBridgeCodec
         _ => false
     };
 
+    private static bool BoundedText(JsonElement value, int maximum) => Text(value) && value.GetString()!.Length <= maximum;
+    private static bool IntegerBetween(JsonElement value, int minimum, int maximum) => value.ValueKind == JsonValueKind.Number &&
+        value.TryGetInt32(out var number) && number >= minimum && number <= maximum;
+    private static bool FiniteNumber(JsonElement value) => value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var number) && double.IsFinite(number);
+    private static bool ParameterValues(JsonElement value)
+    {
+        if (!AnyObject(value)) return false;
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+        return value.EnumerateObject().All(property => !string.IsNullOrWhiteSpace(property.Name) && property.Name.Length <= 128 &&
+            keys.Add(property.Name) && keys.Count <= 32 && FiniteNumber(property.Value)) && keys.Count > 0;
+    }
+    private static bool ParameterCard(JsonElement value)
+    {
+        if (!Object(value, Required("cardId", Id), Required("title", x => BoundedText(x, 256)), Required("targetKind", x => Choice(x, "Grasshopper", "PythonSkill")),
+            Required("targetId", Id), Required("controls", x => Array(x, ParameterControl)), Optional("documentId", Text))) return false;
+        return ParameterCardRegistry.ValidControls(value.GetProperty("controls").Deserialize<ParameterControlItem[]>(Options));
+    }
+    private static bool ParameterControl(JsonElement value) => Object(value, Required("name", Id), Required("label", x => BoundedText(x, 256)),
+        Required("min", FiniteNumber), Required("max", FiniteNumber), Required("step", FiniteNumber), Required("value", FiniteNumber), Optional("unit", x => BoundedText(x, 32)));
+
     private static bool Settings(JsonElement p) => Object(p, Required("hasApiKey", Boolean), Required("providerKind", Text), Required("baseUrl", Text), Required("modelId", Text), Optional("maskedKeyHint", Text));
     private static bool Model(JsonElement p) => Object(p, Required("id", Text), Required("displayName", Text), Required("providerKind", Text));
     private static bool Skill(JsonElement p) => Object(p, Required("id", Id), Required("slashCommand", Text), Required("name", Text), Required("nameZh", Text), Required("description", Text), Required("descriptionZh", Text), Required("scope", x => Choice(x, "BuiltIn", "UserGlobal", "ProjectLocal")));
     private static bool Plan(JsonElement p) => Object(p, Required("id", Id), Required("title", Text), Required("status", x => Choice(x, "pending", "running", "done", "error")));
-    private static bool Message(JsonElement p) => Object(p, Required("id", Id), Required("role", x => Choice(x, "user", "assistant", "system")), Required("text", Text), Optional("isError", Boolean), Optional("plan", x => Array(x, Plan)), Optional("viewportImage", ViewportImage));
+    private static bool Message(JsonElement p) => Object(p, Required("id", Id), Required("role", x => Choice(x, "user", "assistant", "system")), Required("text", Text), Optional("isError", Boolean), Optional("plan", x => Array(x, Plan)), Optional("viewportImage", ViewportImage), Optional("parameterControls", ParameterCard));
     private static bool SessionSummary(JsonElement p) => Object(p, Required("role", x => Choice(x, "user", "assistant")), Required("text", x => Text(x) && x.GetString()!.Length <= 1200));
     private static bool ViewportImage(JsonElement p) => Text(p) && IsViewportImage(p.GetString()!);
     public static bool IsViewportImage(string value)
