@@ -28,6 +28,7 @@ internal static class HostMessages
 
     public static string Text(string key, string locale = "en") =>
         Messages.TryGetValue(key, out var value) ? locale == "zh-CN" ? value.Zh : value.En
+            : key.StartsWith("sync.", StringComparison.Ordinal) ? MikiRhino.Tools.Sync.SyncMessages.Text(key, locale)
             : MikiRhino.Host.Abstractions.Localization.HostI18n.Text(key, locale);
 
     public static InvalidOperationException Error(string key, string locale = "en")
