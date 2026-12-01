@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="MikiRhino.Benchmarks.Tests" />
+    <ProjectReference Include="../MikiRhino.Core/MikiRhino.Core.csproj" />
+    <ProjectReference Include="../MikiRhino.Providers/MikiRhino.Providers.csproj" />
+    <ProjectReference Include="../MikiRhino.Agent/MikiRhino.Agent.csproj" />
+    <ProjectReference Include="../MikiRhino.Skills/MikiRhino.Skills.csproj" />
+    <ProjectReference Include="../MikiRhino.OpenBim/MikiRhino.OpenBim.csproj" />
+    <ProjectReference Include="../MikiRhino.Tools.Sync/MikiRhino.Tools.Sync.csproj" />
+    <ProjectReference Include="../MikiRhino.Tools.Drawing/MikiRhino.Tools.Drawing.csproj" />
+    <ProjectReference Include="../MikiRhino.Tools.Grasshopper/MikiRhino.Tools.Grasshopper.csproj" />
+    <ProjectReference Include="../MikiRhino.Tools.Project/MikiRhino.Tools.Project.csproj" />
+  </ItemGroup>
+</Project>
