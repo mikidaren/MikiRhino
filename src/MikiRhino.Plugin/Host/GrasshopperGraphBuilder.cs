@@ -178,6 +178,9 @@ internal sealed partial class GrasshopperToolsAdapter
             if (node.Component == "Panel") api.Set(obj, "UserText", node.PanelText ?? "");
             if (node.Component == "Python3Script")
             {
+                var marshGuids = obj.GetType().GetProperty("MarshGuids");
+                if (marshGuids is { CanWrite: true } && marshGuids.PropertyType == typeof(bool))
+                    marshGuids.SetValue(obj, false);
                 var source = GrasshopperScriptSource.Open(obj, api.Locale);
                 var prepared = GrasshopperGraphScriptBinding.Bind(source.Prepare(node.ScriptCode ?? ""), api.RhinoSerial);
                 source.WritePrepared(prepared);

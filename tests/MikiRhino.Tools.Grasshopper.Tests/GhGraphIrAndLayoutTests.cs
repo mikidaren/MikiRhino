@@ -289,4 +289,15 @@ public sealed class GhGraphIrAndLayoutTests
         Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<GhSliderSpec>("""{"min":0,"max":2}""", GhRecipeJson.Options));
         Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<GhRecipeNode>("""{"id":"n","typeGuid":"untrusted"}""", GhRecipeJson.Options));
     }
+
+    [Fact]
+    public void Python3ScriptCompilerDisablesMarshGuidsSoGeometryInputsStayNative()
+    {
+        var recipe = Graph(new GhRecipeNode("py", "Python3Script", Form, "Script", ScriptCode: "a = x"));
+        var archive = XDocument.Parse(Encode(recipe));
+        var py = archive.Descendants("chunk").First(chunk => (string?)chunk.Attribute("name") == "Object" &&
+            chunk.Descendants("item").Any(item => (string?)item.Attribute("name") == "GUID" && item.Value == "719467e6-7cf5-4848-99b0-c5dd57e5442c"));
+        var marshGuids = py.Descendants("item").Single(item => (string?)item.Attribute("name") == "MarshGuids");
+        Assert.Equal("false", marshGuids.Value);
+    }
 }

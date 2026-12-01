@@ -16,10 +16,10 @@ internal sealed record GrasshopperParametricSkillSource(string ArchivePath, stri
 {
     private static readonly IReadOnlyDictionary<string, string> Digests = new Dictionary<string, string>(StringComparer.Ordinal)
     {
-        ["adaptive-facade"] = "8de851364ab7b8751ed56ef9bbdecc85c1ce61fd8ea93bc23b5ee2837f955374",
-        ["solar-courtyard"] = "72f4ac4d179811362d2e6f6c8abe6918510a5019d67897fa2a0099522f6d6073",
-        ["twisted-tower"] = "a56b5899ae5354f55d6192e7209e0c44223411610234b642ca8b746b7a619b78",
-        ["waffle-canopy"] = "9dcaa60c9225e42c182de4cf511e39d80f1148591100d6091a88e3555bc462f7"
+        ["adaptive-facade"] = "853cb15b6e0b053a41bcf77865cc7ca089c31d97ad81f02b572474924208948d",
+        ["solar-courtyard"] = "d0411490c278b7fc75563b2e9d7a3c094362611cd30c5b10a11f40a58aafa548",
+        ["twisted-tower"] = "c968227631fa8c7bb1f1092fd96339a790694e432c0e7337f57dfe9903c8020b",
+        ["waffle-canopy"] = "9c2b58cbac3001eb56226b44b64488722a257e89c3f7037a94ebca76f11980c1"
     };
 
     internal static GrasshopperParametricSkillSource? Read(SkillDefinition skill, string installationRoot, string locale)
