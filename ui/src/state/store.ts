@@ -30,6 +30,7 @@ export interface AppState {
   units: string;
   selection: SelectionSummary;
   includeSelection: boolean;
+  parametricMode: boolean;
   markupCapturePendingDocumentId: string | null;
   markupCapture: BoundMarkupCapture | null;
   markupDraft: MarkupDraft | null;
@@ -46,6 +47,7 @@ export interface AppState {
 
 export type StoreAction = HostToUiEvent
   | { type: 'selectionInclusionChanged'; payload: { includeSelection: boolean } }
+  | { type: 'parametricModeChanged'; payload: { enabled: boolean } }
   | { type: 'markupCaptureRequested'; payload: { documentId: string } }
   | { type: 'markupCaptureCancelled'; payload: Record<string, never> }
   | { type: 'markupAttached'; payload: Omit<MarkupDraft, 'viewportName'> }
@@ -68,7 +70,7 @@ export function createInitialState(): AppState {
     diff: { created: [], modified: [], deleted: [] },
     metrics: { inputTokens: null, outputTokens: null, cachedInputTokens: null, callsWithUsage: 0, callsWithoutUsage: 0, wallTimeMs: 0 },
     busy: false, documentId: '', canUndoLastTurn: false, sessionRestored: false, skillsDrawerOpen: false, lightboxImage: null,
-    selection: emptySelection(), includeSelection: true,
+    selection: emptySelection(), includeSelection: true, parametricMode: false,
     markupCapturePendingDocumentId: null, markupCapture: null, markupDraft: null, activeParameterCardIds: [],
   };
 }
@@ -142,7 +144,8 @@ export function reducer(state: AppState, action: StoreAction): AppState {
     case 'hydrated': {
       const payload = action.payload;
       const reset = state.documentId !== payload.documentId || payload.sessionSummary !== undefined;
-      const base = reset ? { ...state, ...createInitialState(), skillsDrawerOpen: state.skillsDrawerOpen, includeSelection: state.includeSelection } : state;
+      const base = reset ? { ...state, ...createInitialState(), skillsDrawerOpen: state.skillsDrawerOpen, includeSelection: state.includeSelection,
+        parametricMode: state.parametricMode } : state;
       const restored = payload.sessionSummary?.map((entry, index) => ({ id: `restored-${index}`, role: entry.role, text: entry.text }));
       return {
         ...base, ...(restored ? { messages: restored, sessionRestored: restored.length > 0 } : {}), locale: payload.locale, settings: copySettings(payload.settingsSummary),
@@ -160,6 +163,8 @@ export function reducer(state: AppState, action: StoreAction): AppState {
       return { ...state, selection: copySelection(action.payload.selection) };
     case 'selectionInclusionChanged':
       return { ...state, includeSelection: action.payload.includeSelection };
+    case 'parametricModeChanged':
+      return { ...state, parametricMode: action.payload.enabled };
     case 'markupCaptureRequested':
       return !state.busy && !!state.documentId && action.payload.documentId === state.documentId
         ? { ...state, markupCapturePendingDocumentId: state.documentId, markupCapture: null, lightboxImage: null, skillsDrawerOpen: false } : state;
@@ -252,7 +257,7 @@ export function reducer(state: AppState, action: StoreAction): AppState {
       return {
         ...createInitialState(), locale: state.locale, settings: state.settings, models: state.models,
         skills: state.skills, yolo: state.yolo, documentName: state.documentName, documentId: state.documentId, units: state.units,
-        selection: state.selection, includeSelection: state.includeSelection,
+        selection: state.selection, includeSelection: state.includeSelection, parametricMode: state.parametricMode,
       };
   }
 }

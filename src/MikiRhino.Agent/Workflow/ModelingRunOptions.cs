@@ -7,7 +7,8 @@ public sealed record ModelingRunOptions(
     bool EnablePromptCaching = false,
     int MaxModelCalls = 12,
     int MaxOutputTokens = 4096,
-    string Locale = "en")
+    string Locale = "en",
+    bool ParametricMode = false)
 {
     public void Validate()
     {

@@ -106,6 +106,8 @@ export const zhCN = {
   'composer.send': '发送',
   'composer.stop': '停止',
   'composer.architecturalMode': '建筑模式',
+  'composer.parametricMode': '参数化',
+  'composer.parametricModeHint': '形态推敲优先使用可编辑的 Grasshopper 图与交互滑杆。',
   'composer.slashCommands': '技能',
   'composer.hint': 'Enter 发送 · Shift+Enter 换行',
   'composer.emptySkills': '无匹配技能',

@@ -93,14 +93,21 @@ public sealed class GhParameterPatchPlannerTests
     public void ToolDescriptorsKeepRecomputeAndScriptExecutionBehindNonBypassableApproval()
     {
         var tools = GrasshopperToolDefinitions.ForLocale();
-        Assert.Equal(3, tools.Count);
+        foreach (var name in new[] { "gh_inspect_graph", "gh_set_parameters", "gh_patch_script_component", "gh_build_graph", "gh_patch_graph", "gh_bake_outputs" })
+            Assert.Single(tools, tool => tool.Name == name);
         Assert.True(tools.Single(tool => tool.Name == "gh_inspect_graph").ReadOnly);
         Assert.All(tools.Where(tool => tool.Name != "gh_inspect_graph"), tool =>
         {
             Assert.False(tool.ReadOnly);
             Assert.True(tool.Destructive);
-            Assert.Contains("ghDocumentId", tool.Parameters.GetProperty("required").EnumerateArray().Select(item => item.GetString()));
         });
+        foreach (var name in new[] { "gh_set_parameters", "gh_patch_script_component", "gh_bake_outputs" })
+            Assert.Contains("ghDocumentId", tools.Single(tool => tool.Name == name).Parameters.GetProperty("required").EnumerateArray().Select(item => item.GetString()));
+        Assert.Contains("recipe", tools.Single(tool => tool.Name == "gh_build_graph").Parameters.GetProperty("required").EnumerateArray().Select(item => item.GetString()));
+        var patch = tools.Single(tool => tool.Name == "gh_patch_graph").Parameters;
+        Assert.Contains("operations", patch.GetProperty("required").EnumerateArray().Select(item => item.GetString()));
+        Assert.Equal(new[] { "ghDocumentId", "ghxPath" }, patch.GetProperty("oneOf").EnumerateArray()
+            .Select(choice => Assert.Single(choice.GetProperty("required").EnumerateArray()).GetString()));
         Assert.NotEqual(tools[0].Description, GrasshopperToolDefinitions.ForLocale("zh-CN")[0].Description);
     }
 

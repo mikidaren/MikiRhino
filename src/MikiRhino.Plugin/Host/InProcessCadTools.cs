@@ -47,13 +47,13 @@ public sealed class InProcessCadTools(RhinoCadHost host, RhinoPreviewConduit pre
         {
             var descriptor = _tools.SingleOrDefault(tool => tool.Name == name)
                 ?? throw HostMessages.Error("host.invalidArguments", locale);
-            if (name is "gh_inspect_graph" or "gh_set_parameters" or "gh_patch_script_component")
+            if (name is "gh_inspect_graph" or "gh_set_parameters" or "gh_patch_script_component" or "gh_build_graph" or "gh_patch_graph" or "gh_bake_outputs")
                 return new GrasshopperToolsAdapter(host, locale).Invoke(name, ownedArguments, context.CancellationToken);
             if (!ToolArgumentValidator.IsValid(ownedArguments, descriptor.Parameters)) throw HostMessages.Error("host.invalidArguments", locale);
             if (name is "project_link_files" or "project_query_linked_files" or "render_apply_viewport_style" or "render_capture_views")
                 return new ProjectAndRenderToolsAdapter(host, locale).Invoke(name, ownedArguments, context.CancellationToken);
             return Dispatch(name, ownedArguments, context.CancellationToken);
-        }, context, preserveCompletedResult: name is "openbim_apply" or "project_link_files" or "render_apply_viewport_style" or "render_capture_views" or "drawing_export_pdf" or "gh_inspect_graph" or "gh_set_parameters" or "gh_patch_script_component");
+        }, context, preserveCompletedResult: name is "openbim_apply" or "project_link_files" or "render_apply_viewport_style" or "render_capture_views" or "drawing_export_pdf" or "gh_inspect_graph" or "gh_set_parameters" or "gh_patch_script_component" or "gh_build_graph" or "gh_patch_graph" or "gh_bake_outputs");
     }
 
     public Task<ToolCallResult> InvokePythonSkillAsync(PythonSkillDispatch skill, JsonElement arguments, ToolExecutionContext context,

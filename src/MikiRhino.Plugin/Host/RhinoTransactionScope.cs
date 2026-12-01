@@ -9,13 +9,11 @@ public sealed class RhinoTransactionScope : ITransactionScope
     private readonly RhinoDoc _document;
     private readonly uint _expectedSerial;
     private readonly string _locale;
-    private readonly Action? _onClosed;
-    private readonly Action<uint>? _onCommitted;
+    private readonly RhinoTransactionFinalization _finalization;
     private readonly TransactionLifecycle _lifecycle;
     private uint _record;
     private bool _markerAdded;
     private bool _closed;
-    private bool _released;
     private bool _previewOnly;
 
     internal RhinoTransactionScope(RhinoDoc document, uint expectedSerial, string locale,
@@ -24,8 +22,7 @@ public sealed class RhinoTransactionScope : ITransactionScope
         _document = document;
         _expectedSerial = expectedSerial;
         _locale = locale;
-        _onClosed = onClosed;
-        _onCommitted = onCommitted;
+        _finalization = new(onCommitted, () => _document.Views.Redraw(), onClosed, locale);
         _lifecycle = new TransactionLifecycle(BeginCore, () => Finish(false), () => Finish(true));
     }
 
@@ -46,11 +43,10 @@ public sealed class RhinoTransactionScope : ITransactionScope
     }
     public void Dispose()
     {
+        Exception? failure = null;
         try { _lifecycle.Dispose(); }
-        finally
-        {
-            if (!_released) { _released = true; _onClosed?.Invoke(); }
-        }
+        catch (Exception error) { failure = error; }
+        _finalization.Close(failure);
     }
 
     private void BeginCore(string description)
@@ -82,10 +78,9 @@ public sealed class RhinoTransactionScope : ITransactionScope
             var record = _record;
             if (!_document.EndUndoRecord(record)) throw HostMessages.Error("host.undoCleanupFailed", _locale);
             _record = 0;
-            if (!rollback) _onCommitted?.Invoke(record);
+            _finalization.RecordEnded(record, rollback);
             if (rollback && _markerAdded)
                 RhinoUndoRollback.Finish(new RollbackDocument(_document, _expectedSerial, _locale), _previewOnly, _locale);
-            _document.Views.Redraw();
         }
         finally
         {

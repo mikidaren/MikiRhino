@@ -12,6 +12,7 @@
     <Compile Include="../../src/MikiRhino.Plugin/Host/ParameterPreviewFinalization.cs" Link="Host/ParameterPreviewFinalization.cs" />
     <Compile Include="../../src/MikiRhino.Plugin/Host/PythonParameterInvocation.cs" Link="Host/PythonParameterInvocation.cs" />
     <Compile Include="../../src/MikiRhino.Plugin/Host/RhinoUndoRollback.cs" Link="Host/RhinoUndoRollback.cs" />
+    <Compile Include="../../src/MikiRhino.Plugin/Host/RhinoTransactionFinalization.cs" Link="Host/RhinoTransactionFinalization.cs" />
     <Compile Include="../../src/MikiRhino.Plugin/Host/HostMessages.cs" Link="Host/HostMessages.cs" />
     <Compile Include="../../src/MikiRhino.Plugin/UI/ParameterRequestQueue.cs" Link="UI/ParameterRequestQueue.cs" />
   </ItemGroup>

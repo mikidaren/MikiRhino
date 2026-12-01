@@ -360,7 +360,8 @@ public sealed partial class MikiRhinoPanel : Panel
                 MetricsUpdated = metrics => QueueEvent(Metrics(metrics), setup.RunId)
             };
             var result = await setup.Session.RunAsync(setup.Prompt, setup.Settings.Endpoint, setup.Document,
-                new ModelingRunOptions(ArchitecturalMode: request.ArchitecturalMode, EnablePromptCaching: true, Locale: setup.Settings.Locale), events, setup.Token, markup).ConfigureAwait(false);
+                new ModelingRunOptions(ArchitecturalMode: request.ArchitecturalMode, EnablePromptCaching: true, Locale: setup.Settings.Locale,
+                    ParametricMode: request.ParametricMode), events, setup.Token, markup).ConfigureAwait(false);
             outcome = result.Outcome;
             await UiThread.Run(() =>
             {

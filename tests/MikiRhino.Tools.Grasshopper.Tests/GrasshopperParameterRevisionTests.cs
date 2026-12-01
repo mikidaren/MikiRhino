@@ -16,7 +16,12 @@ public sealed class GrasshopperParameterRevisionTests
     public void ExcludesTransientRuntimeDiagnostics()
     {
         var graph = Graph();
-        Assert.Equal(Revision(graph), Revision(graph with { Diagnostics = [new(Id, GhDiagnosticLevel.Warning, "transient")] }));
+        Assert.Equal(Revision(graph), Revision(graph with
+        {
+            Diagnostics = [new(Id, GhDiagnosticLevel.Warning, "transient")],
+            Components = [graph.Components[0] with { SolveTimeMs = 12, Health = GhComponentHealth.Warning, OutputTreeBadges = ["{0} x 40 Brep"] }]
+        }));
+        Assert.NotEqual(Revision(graph), Revision(graph with { Components = [graph.Components[0] with { X = 32, StageId = "massing" }] }));
     }
 
     [Fact]

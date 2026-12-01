@@ -17,7 +17,10 @@ public static class GrasshopperToolDefinitions
             """), Destructive: true),
         new("gh_patch_script_component", GhI18n.Text("gh.script.description", locale), Schema("""
             {"type":"object","properties":{"ghDocumentId":{"type":"string","pattern":"^[1-9][0-9]{0,19}$"},"target":{"type":"string","minLength":1,"maxLength":256},"code":{"type":"string","maxLength":262144},"expectedSourceHash":{"type":"string","minLength":64,"maxLength":64}},"required":["ghDocumentId","target"],"additionalProperties":false}
-            """), Destructive: true)
+            """), Destructive: true),
+        new("gh_build_graph", GhI18n.Text("gh.build.description", locale), GhRecipeSchemas.Build, Destructive: true),
+        new("gh_patch_graph", GhI18n.Text("gh.graphPatch.description", locale), GhRecipeSchemas.Patch, Destructive: true),
+        new("gh_bake_outputs", GhI18n.Text("gh.bake.description", locale), GhRecipeSchemas.Bake, Destructive: true)
     ];
 
     private static JsonElement Schema(string json) => JsonSerializer.Deserialize<JsonElement>(json);

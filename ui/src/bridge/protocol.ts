@@ -124,7 +124,7 @@ export interface ObjectDiff {
 
 export type UiToHostRequest =
   | { type: 'ready'; payload: Record<string, never> }
-  | { type: 'sendPrompt'; payload: { text: string; slashCommand?: string; architecturalMode: boolean; includeSelection?: boolean; documentId?: string; annotatedViewportImage?: string; markupNote?: string; cameraSummary?: string; markupCaptureId?: string } }
+  | { type: 'sendPrompt'; payload: { text: string; slashCommand?: string; architecturalMode: boolean; includeSelection?: boolean; documentId?: string; annotatedViewportImage?: string; markupNote?: string; cameraSummary?: string; markupCaptureId?: string; parametricMode?: boolean } }
   | { type: 'captureForMarkup'; payload: { width?: number; height?: number; documentId?: string } }
   | { type: 'applyParameters'; payload: ApplyParameters }
   | { type: 'stopRun'; payload: Record<string, never> }
