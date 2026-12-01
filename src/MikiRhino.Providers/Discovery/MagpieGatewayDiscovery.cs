@@ -1,3 +1,4 @@
+using System.Net.Http.Headers;
 using System.Text.Json;
 using MikiRhino.Core.Security;
 using MikiRhino.Providers.Http;
@@ -12,12 +13,15 @@ public static class MagpieGatewayDiscovery
     public const string DefaultBaseUrl = "http://127.0.0.1:8787/v1";
     public const int MaximumResponseBytes = 1024 * 1024;
 
-    public static async Task<MagpieGatewayProbeResult> ProbeAsync(string? baseUrl, HttpMessageInvoker? http = null, CancellationToken ct = default)
+    public static async Task<MagpieGatewayProbeResult> ProbeAsync(string? baseUrl, HttpMessageInvoker? http = null, CancellationToken ct = default, string? apiKey = null)
     {
         ct.ThrowIfCancellationRequested();
+        if (apiKey is not null && (apiKey.Length > 4096 || apiKey.Any(char.IsControl)))
+            return new(false, "", [], "magpie.invalidApiKey");
         string normalized;
         try { normalized = LocalBridgeEndpoint.Validate(baseUrl ?? DefaultBaseUrl).AbsoluteUri.TrimEnd('/'); }
         catch (InvalidOperationException) { return new(false, "", [], "magpie.unsafeEndpoint"); }
+        if (ContainsCredential(normalized, apiKey)) return new(false, "", [], "magpie.unsafeEndpoint");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(2));
         using var owned = http is null ? new HttpMessageInvoker(HardenedHttpClientFactory.CreateHandler(), disposeHandler: true) : null;
@@ -25,6 +29,7 @@ public static class MagpieGatewayDiscovery
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, normalized + "/models");
             request.Headers.Accept.ParseAdd("application/json");
+            if (!string.IsNullOrWhiteSpace(apiKey)) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
             // Invoker avoids HttpClient's default whole-body buffering. A supplied client uses headers-only mode too.
             using var response = await SendAsync(http ?? owned!, request, timeout.Token).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode) return Failed("magpie.unreachable");
@@ -43,14 +48,16 @@ public static class MagpieGatewayDiscovery
                 if (model.ValueKind != JsonValueKind.Object || !model.TryGetProperty("id", out var id) || !Text(id, 256) ||
                     string.IsNullOrWhiteSpace(id.GetString()) || !ids.Add(id.GetString()!)) return Failed("magpie.invalidResponse");
                 if (!Metadata(model, "group", out var group) || !Metadata(model, "strategy", out var strategy)) return Failed("magpie.invalidResponse");
+                if (ContainsCredential(id.GetString(), apiKey) || ContainsCredential(group, apiKey) || ContainsCredential(strategy, apiKey))
+                    return Failed("magpie.invalidResponse");
                 result.Add(new(id.GetString()!, group, strategy));
             }
             return new(true, normalized, result.AsReadOnly(), null);
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw new OperationCanceledException(ct); }
         catch (OperationCanceledException) { return Failed("magpie.timeout"); }
         catch (Exception error) when (error is HttpRequestException or IOException) { return Failed("magpie.unreachable"); }
-        catch (Exception error) when (error is JsonException or InvalidOperationException) { return Failed("magpie.invalidResponse"); }
+        catch (Exception error) when (error is JsonException or InvalidOperationException or FormatException) { return Failed("magpie.invalidResponse"); }
         MagpieGatewayProbeResult Failed(string key) => new(false, normalized, [], key);
     }
 
@@ -72,6 +79,8 @@ public static class MagpieGatewayDiscovery
 
     private static bool Text(JsonElement value, int max) => value.ValueKind == JsonValueKind.String &&
         value.GetString()!.Length <= max && !value.GetString()!.Any(char.IsControl);
+    private static bool ContainsCredential(string? value, string? apiKey) => !string.IsNullOrEmpty(apiKey) &&
+        value?.Contains(apiKey, StringComparison.Ordinal) == true;
     private static bool Metadata(JsonElement model, string name, out string? value)
     {
         value = null;

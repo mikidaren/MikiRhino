@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using MikiRhino.Core.Configuration;
 using MikiRhino.Plugin.UI;
 using MikiRhino.Plugin.Commands;
 using Rhino.PlugIns;
@@ -12,6 +13,9 @@ public sealed class MikiRhinoPlugin : PlugIn
     public override PlugInLoadTime LoadTime => PlugInLoadTime.AtStartup;
     protected override LoadReturnCode OnLoad(ref string errorMessage)
     {
+        _ = Task.Run(() => MikiConfigurationDirectory.TryEnsureExists()).ContinueWith(
+            completed => { _ = completed.Exception; }, CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         Panels.RegisterPanel(this, typeof(MikiRhinoPanel), PluginI18n.Text("panel.title"), null);
         NativeMcpServer.Initialize();
         return LoadReturnCode.Success;

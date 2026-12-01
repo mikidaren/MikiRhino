@@ -41,14 +41,31 @@ public sealed partial class MikiRhinoPanel
         await UiThread.Run(() => { _magpieProbe?.Cancel(); _magpieProbe = lifetime; }).ConfigureAwait(false);
         try
         {
-            var result = await MagpieGatewayDiscovery.ProbeAsync(baseUrl, ct: lifetime.Token).ConfigureAwait(false);
+            MagpieGatewayProbeResult result;
+            string? modelId = null;
+            var following = false;
+            try
+            {
+                var settings = await UiThread.Run(() => _settings).ConfigureAwait(false);
+                var endpoint = BoundEndpoint(ProviderKind.MagpieGateway, baseUrl ?? MagpieGatewayDiscovery.DefaultBaseUrl, settings.Endpoint.ModelId);
+                using var access = await _credentials.ResolveAsync(settings with { Endpoint = endpoint }, lifetime.Token).ConfigureAwait(false);
+                following = access.FollowingMagpie;
+                modelId = access.Endpoint.ModelId;
+                var key = await _credentials.GetSecretAsync(access.Endpoint.ProfileId, lifetime.Token).ConfigureAwait(false);
+                result = await MagpieGatewayDiscovery.ProbeAsync(access.Endpoint.BaseUrl, ct: lifetime.Token, apiKey: key).ConfigureAwait(false);
+            }
+            catch (InvalidOperationException error)
+            {
+                var key = error.Data["i18nKey"] as string;
+                result = new(false, "", [], key?.StartsWith("magpie.", StringComparison.Ordinal) == true ? key : "magpie.connectionInvalid");
+            }
             await UiThread.Run(() =>
             {
                 if (_disposed || lifetime.IsCancellationRequested) return;
                 if (syncSavedModels) _models = result.Models.Select(model => new BridgeModelDescriptor(model.Id, model.Id,
                     ProviderKind.MagpieGateway.ToString(), model.Group, model.Strategy)).ToArray();
                 if (_channel.IsReady) _channel.Send(UiBridgeCodec.SerializeEvent(requestId ?? NextId(), new MagpieGatewayProbedEvent(
-                    result.Reachable, result.NormalizedBaseUrl, result.Models.Select(model => new MagpieGatewayModel(model.Id, model.Group, model.Strategy)).ToArray(), result.ErrorKey)));
+                    result.Reachable, result.NormalizedBaseUrl, result.Models.Select(model => new MagpieGatewayModel(model.Id, model.Group, model.Strategy)).ToArray(), result.ErrorKey, modelId, following)));
             }).ConfigureAwait(false);
         }
         finally

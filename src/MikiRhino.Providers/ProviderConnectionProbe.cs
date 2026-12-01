@@ -2,15 +2,16 @@ using System.Diagnostics;
 using System.Text.Json;
 using MikiRhino.Core.Configuration;
 using MikiRhino.Core.Security;
+using MikiRhino.Providers.Contracts;
 using MikiRhino.Providers.Http;
 
 namespace MikiRhino.Providers;
 
-public readonly record struct ConnectionProbeResult(bool Ok, int LatencyMs, int ModelCount);
+public readonly record struct ConnectionProbeResult(bool Ok, int LatencyMs, int ModelCount, IReadOnlyList<ModelDescriptor>? Models = null);
 
 public static class ProviderConnectionProbe
 {
-    // Probe only the first model-discovery page. Never return remote text, identifiers or headers.
+    // Probe only the first bounded model-discovery page. Return validated identifiers, never remote errors or headers.
     public static async Task<ConnectionProbeResult> TestAsync(ProviderEndpointConfig candidate, ProviderEndpointConfig saved,
         string? suppliedKey, ISecretStore secrets, CancellationToken cancellationToken = default)
     {
@@ -38,7 +39,16 @@ public static class ProviderConnectionProbe
                 models.ValueKind != JsonValueKind.Array || models.GetArrayLength() > 4096 ||
                 models.EnumerateArray().Any(m => string.IsNullOrWhiteSpace(ProviderHttp.String(m, gemini ? "name" : "id"))))
                 return Failed();
-            return new(true, (int)watch.ElapsedMilliseconds, models.GetArrayLength());
+            var safe = new List<ModelDescriptor>();
+            var ids = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var model in models.EnumerateArray())
+            {
+                var id = ProviderHttp.String(model, gemini ? "name" : "id")!;
+                if (id.Length > 256 || id.Any(char.IsControl) || !ids.Add(id) ||
+                    !string.IsNullOrEmpty(suppliedKey) && id.Contains(suppliedKey, StringComparison.Ordinal)) return Failed();
+                safe.Add(new(id, id, null, candidate.Kind));
+            }
+            return new(true, (int)watch.ElapsedMilliseconds, safe.Count, safe.AsReadOnly());
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception) { return Failed(); }

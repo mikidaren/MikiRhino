@@ -73,6 +73,29 @@ public sealed class ProviderConnectionProbeTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
     }
 
+    [Fact]
+    public async Task ReturnsValidatedModelIdsAndRejectsCredentialReflection()
+    {
+        using var listener = Start();
+        var config = Endpoint(listener, ProviderKind.OpenAiCompatible);
+        var secrets = new InMemorySecretStore();
+        var received = ServeAsync(listener, "{\"data\":[{\"id\":\"provider/model\",\"display_name\":\"untrusted-secret\"}]}");
+        var result = await ProviderConnectionProbe.TestAsync(config, config, "native-secret", secrets);
+        Assert.True(result.Ok);
+        Assert.Equal("provider/model", Assert.Single(result.Models!).Id);
+        Assert.Equal("provider/model", result.Models![0].DisplayName);
+        await received;
+        foreach (var body in new[] { "{\"data\":[{\"id\":\"echo-native-secret\"}]}",
+            "{\"data\":[{\"id\":\"bad\\nmodel\"}]}", "{\"data\":[{\"id\":\"same\"},{\"id\":\"same\"}]}" })
+        {
+            received = ServeAsync(listener, body);
+            result = await ProviderConnectionProbe.TestAsync(config, config, "native-secret", secrets);
+            Assert.False(result.Ok); Assert.Null(result.Models);
+            Assert.DoesNotContain("native-secret", result.ToString());
+            await received;
+        }
+    }
+
     private static TcpListener Start()
     {
         var server = new TcpListener(IPAddress.Loopback, 0);

@@ -15,6 +15,7 @@ using MikiRhino.Host.Abstractions.Bridge;
 using MikiRhino.Plugin.Host;
 using MikiRhino.Providers;
 using MikiRhino.Providers.Contracts;
+using MikiRhino.Providers.Auth;
 using MikiRhino.Skills.Catalog;
 using MikiRhino.Skills.Loading;
 using Rhino;
@@ -42,6 +43,7 @@ public sealed partial class MikiRhinoPanel : Panel
     private readonly NativeWebViewChannel _channel;
     private readonly Task _initialization;
     private readonly SemaphoreSlim _configurationLock = new(1, 1);
+    private readonly ConcurrentDictionary<Task, byte> _nativeRequests = new();
     private readonly Dictionary<string, TaskCompletionSource<bool>> _approvals = new(StringComparer.Ordinal);
     private readonly ObjectDiffState _diff = new();
     private WorkspaceSettings _settings = new();
@@ -68,7 +70,9 @@ public sealed partial class MikiRhinoPanel : Panel
         _settingsStore = new SettingsStore(Path.Combine(directory, "settings.json"));
         _constraintStore = new DocumentConstraintStore(Path.Combine(directory, "sessions"));
         _historyStore = new SessionHistoryStore(Path.Combine(directory, "sessions"));
-        _router = new ModelProviderRouter(_secrets);
+        _oauthTokens = new OAuthTokenStore(_secrets);
+        _credentials = new ProviderAccessCoordinator(_secrets, _magpieConnection, _oauthTokens);
+        _router = new ModelProviderRouter(_credentials);
         Content = _view;
         _channel = new NativeWebViewChannel(_view, Receive, TransportUnavailable);
         _view.OpenNewWindow += (_, args) => args.Cancel = true;
@@ -93,6 +97,22 @@ public sealed partial class MikiRhinoPanel : Panel
 
     private async void Receive(string json)
     {
+        await TrackNativeRequest(ReceiveAsync(json)).ConfigureAwait(false);
+    }
+
+    private Task TrackNativeRequest(Task task)
+    {
+        _nativeRequests.TryAdd(task, 0);
+        _ = task.ContinueWith(completed =>
+        {
+            _nativeRequests.TryRemove(completed, out _);
+            _ = completed.Exception;
+        }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        return task;
+    }
+
+    private async Task ReceiveAsync(string json)
+    {
         try
         {
             var documentGeneration = Volatile.Read(ref _constraintDocumentGeneration);
@@ -102,14 +122,25 @@ public sealed partial class MikiRhinoPanel : Panel
             if (_disposed) return;
             switch (request)
             {
+                case OpenExternalUrlRequest external: await OpenExternalUrlAsync(external.Url).ConfigureAwait(false); break;
+                case FollowMagpieRequest: await FollowMagpieAsync().ConfigureAwait(false); break;
+                case SaveOAuthProfileRequest profile: await SaveOAuthProfileAsync(profile).ConfigureAwait(false); break;
+                case OAuthLoginRequest:
+                    if (_oauthLoginTask is { IsCompleted: false }) throw MikiRhino.Core.Localization.I18nCatalog.Error("auth.busy");
+                    _oauthLoginTask = LoginOAuthAsync(); await _oauthLoginTask.ConfigureAwait(false); break;
+                case OAuthLogoutRequest: await LogoutOAuthAsync().ConfigureAwait(false); break;
+                case DiscardTestCredentialRequest: DiscardCredentialDraft(); break;
                 case SetMcpBridgeAutoStartRequest bridge: await SetMcpAutoStartAsync(bridge.AutoStart).ConfigureAwait(false); break;
                 case SetMcpBridgeRequest bridge: await SetMcpAutoStartAsync(bridge.AutoStart).ConfigureAwait(false); break;
                 case StartMcpBridgeRequest: await StartMcpBridgeAsync().ConfigureAwait(false); break;
                 case StopMcpBridgeRequest: await UiThread.Run(MikiRhino.Plugin.Commands.NativeMcpServer.Stop).ConfigureAwait(false); break;
                 case ProbeMagpieGatewayRequest gateway: await ProbeMagpieGatewayAsync(requestId, gateway.BaseUrl).ConfigureAwait(false); break;
-                case TestConnectionRequest probe: await TestConnectionAsync(requestId, probe).ConfigureAwait(false); break;
+                case TestConnectionRequest probe: _connectionTestTask = TestConnectionAsync(requestId, probe); await _connectionTestTask.ConfigureAwait(false); break;
                 case UpdateConstraintsRequest constraints: await UpdateConstraintsAsync(constraints, documentGeneration).ConfigureAwait(false); break;
-                case ReadyRequest: await HydrateAsync().ConfigureAwait(false); break;
+                case ReadyRequest:
+                    await HydrateAsync().ConfigureAwait(false);
+                    await ProbeMagpieGatewayAsync(null, null).ConfigureAwait(false);
+                    break;
                 case StopRunRequest: await UiThread.Run(CancelRun).ConfigureAwait(false); break;
                 case ResolveApprovalRequest approval: await ResolveApprovalAsync(approval).ConfigureAwait(false); break;
                 case SendPromptRequest prompt: await StartRunAsync(prompt).ConfigureAwait(false); break;
@@ -154,7 +185,13 @@ public sealed partial class MikiRhinoPanel : Panel
         catch (Exception error)
         {
             var key = error.Data["i18nKey"] as string;
-            await ShowErrorAsync(key?.StartsWith("panel.", StringComparison.Ordinal) == true ? key : "panel.requestFailed").ConfigureAwait(false);
+            await ShowErrorAsync(key is not null && (key.StartsWith("panel.", StringComparison.Ordinal) ||
+                key.StartsWith("magpie.", StringComparison.Ordinal) || key.StartsWith("auth.", StringComparison.Ordinal)) ? key : "panel.requestFailed").ConfigureAwait(false);
+            if (key is not null && (key.StartsWith("auth.", StringComparison.Ordinal) || key.StartsWith("magpie.", StringComparison.Ordinal)))
+            {
+                try { await HydrateAsync().ConfigureAwait(false); }
+                catch (Exception) { /* The original fixed error remains visible if protected storage is unavailable. */ }
+            }
         }
     }
 
@@ -167,6 +204,11 @@ public sealed partial class MikiRhinoPanel : Panel
 
     private async Task SaveSettingsAsync(SaveSettingsRequest request)
     {
+        // A pasted key is already cleared in WebView. Let its bounded test finish before consuming the native draft.
+        if (string.IsNullOrEmpty(request.ApiKey) && _connectionTestTask is { IsCompleted: false } pendingTest)
+            await pendingTest.ConfigureAwait(false);
+        var staged = _credentialDrafts.Take();
+        InvalidatePendingAuthorization();
         await _configurationLock.WaitAsync().ConfigureAwait(false);
         try
         {
@@ -174,14 +216,18 @@ public sealed partial class MikiRhinoPanel : Panel
             if (!Enum.TryParse<ProviderKind>(request.ProviderKind, false, out var kind) || !Enum.IsDefined(kind))
                 throw PluginI18n.Error("panel.requestFailed");
             var next = BoundEndpoint(kind, request.BaseUrl, request.ModelId);
+            if (kind == ProviderKind.MagpieGateway && LocalBridgeEndpoint.Validate(next.BaseUrl).Scheme != Uri.UriSchemeHttp)
+                throw MikiRhino.Core.Localization.I18nCatalog.Error("magpie.unsafeEndpoint");
             await PersistSummaryAsync(await UiThread.Run(() => RhinoDoc.ActiveDoc?.RuntimeSerialNumber ?? 0).ConfigureAwait(false)).ConfigureAwait(false);
-            string? key = request.ApiKey;
+            string? key = string.IsNullOrEmpty(request.ApiKey) ? staged(next) : request.ApiKey;
+            var suppliedKey = !string.IsNullOrEmpty(key);
             request = request with { ApiKey = null };
             try { if (!string.IsNullOrEmpty(key)) await _secrets.SetSecretAsync(next.ProfileId, key).ConfigureAwait(false); }
             finally { key = null; }
             var previousAutoStart = await UiThread.Run(() => _settings.AutoStartMcpBridge).ConfigureAwait(false);
             var settings = await UiThread.Run(() => _settings with { Endpoint = next, Locale = request.Locale,
                 AutoStartMcpBridge = request.AutoStartMcpBridge ?? _settings.AutoStartMcpBridge,
+                OAuthEnabled = suppliedKey ? false : _settings.OAuthEnabled,
                 Theme = request.Theme ?? _settings.Theme }).ConfigureAwait(false);
             await _settingsStore.SaveAsync(settings).ConfigureAwait(false);
             await UiThread.Run(() => { _connectionProbe?.Cancel(); _summaryProfiles.Add(_settings.Endpoint.ProfileId); _settings = settings; _models = []; }).ConfigureAwait(false);
@@ -233,8 +279,11 @@ public sealed partial class MikiRhinoPanel : Panel
                 return;
             }
             // Only this endpoint's credential profile is read; no history is sent by discovery.
-            var models = await _router.ListModelsAsync(endpoint).ConfigureAwait(false);
-            await UiThread.Run(() => _models = models.Select(model => new BridgeModelDescriptor(model.Id, model.DisplayName, model.ProviderKind.ToString())).ToArray()).ConfigureAwait(false);
+            var settings = await UiThread.Run(() => _settings).ConfigureAwait(false);
+            using var access = await _credentials.ResolveAsync(settings).ConfigureAwait(false);
+            var models = await _router.ListModelsAsync(access.Endpoint).ConfigureAwait(false);
+            await UiThread.Run(() => _models = models.Where(model => !ContainsNativeSecret(model.Id) && !ContainsNativeSecret(model.DisplayName))
+                .Select(model => new BridgeModelDescriptor(model.Id, model.DisplayName, model.ProviderKind.ToString())).ToArray()).ConfigureAwait(false);
             await HydrateAsync().ConfigureAwait(false);
         }
         finally { _configurationLock.Release(); }
@@ -242,11 +291,20 @@ public sealed partial class MikiRhinoPanel : Panel
 
     private async Task HydrateAsync()
     {
+        if (_disposed) return;
         var serial = await EnsureHistoryAsync().ConfigureAwait(false);
         var settings = await UiThread.Run(() => _settings).ConfigureAwait(false);
         var key = await _secrets.GetSecretAsync(settings.Endpoint.ProfileId).ConfigureAwait(false);
         var hasKey = !string.IsNullOrEmpty(key);
         key = null;
+        var oauth = await OAuthSummaryAsync(settings).ConfigureAwait(false);
+        var displayEndpoint = settings.Endpoint;
+        var followingMagpie = settings.Endpoint.Kind == ProviderKind.MagpieGateway && !hasKey;
+        if (followingMagpie)
+        {
+            var connection = (await _magpieConnection.ReadAsync().ConfigureAwait(false)).Connection;
+            if (connection is not null) displayEndpoint = BoundEndpoint(ProviderKind.MagpieGateway, connection.BaseUrl, connection.Model);
+        }
         await UiThread.Run(() =>
         {
             var document = RhinoDoc.ActiveDoc;
@@ -258,7 +316,8 @@ public sealed partial class MikiRhinoPanel : Panel
                 ? rows.Select(row => new BridgeSessionSummary(row.Role, row.Text)).ToArray() : null;
             _lastHydratedDocument = serial;
             Emit(new HydratedEvent(settings.Locale, new SettingsSummary(hasKey, settings.Endpoint.Kind.ToString(),
-                settings.Endpoint.BaseUrl, settings.Endpoint.ModelId, AutoStartMcpBridge: settings.AutoStartMcpBridge), _models, skills, settings.Yolo,
+                displayEndpoint.BaseUrl, displayEndpoint.ModelId, AutoStartMcpBridge: settings.AutoStartMcpBridge,
+                OAuthProfile: oauth.Profile, OAuthStatus: oauth.Status, MagpieFollowing: followingMagpie), _models, skills, settings.Yolo,
                 document?.Name ?? PluginI18n.Text("panel.documentUnavailable", settings.Locale),
                 document?.ModelUnitSystem.ToString() ?? PluginI18n.Text("panel.unitsUnavailable", settings.Locale),
                 CanUndoLastTurn(), serial.ToString(System.Globalization.CultureInfo.InvariantCulture), summary,
@@ -320,7 +379,7 @@ public sealed partial class MikiRhinoPanel : Panel
             _options.Updated += payload => Emit(payload);
             _parameters = new ParameterInteractionController(_host, _preview, cadTools, _skills, _settings.Locale);
             var tools = new ParameterObservingToolRegistry(new SkillToolRegistry(cadTools, _skills, _settings.Locale), ObserveParametersAsync);
-            _session = new ModelingSession(_router.GetProvider, _secrets, tools, _safety, skillCatalog: _skills);
+            _session = new ModelingSession(_router.GetProvider, _credentials, tools, _safety, skillCatalog: _skills);
         }
         return _host;
     }
@@ -330,8 +389,11 @@ public sealed partial class MikiRhinoPanel : Panel
         var requestedSerial = await EnsureHistoryAsync().ConfigureAwait(false);
         await _configurationLock.WaitAsync().ConfigureAwait(false);
         Task run;
+        ProviderAccessLease? access = null;
         try
         {
+            var settings = await UiThread.Run(() => { RequireIdle(); return _settings; }).ConfigureAwait(false);
+            access = await _credentials.ResolveAsync(settings).ConfigureAwait(false);
             run = await UiThread.Run(() =>
             {
                 RequireIdle();
@@ -357,7 +419,7 @@ public sealed partial class MikiRhinoPanel : Panel
                 {
                     Emit(new RunStateChangedEvent(true));
                     // Only synchronous tools marshal onto Rhino's thread. The docked WebView never moves.
-                    _runTask = Task.Run(() => RunTurnAsync(request, host.DocumentSerial, selection, markup));
+                    _runTask = Task.Run(() => RunTurnAsync(request, host.DocumentSerial, selection, markup, access.Endpoint));
                     return _runTask;
                 }
                 catch
@@ -370,11 +432,13 @@ public sealed partial class MikiRhinoPanel : Panel
                 }
             }).ConfigureAwait(false);
         }
+        catch { access?.Dispose(); throw; }
         finally { _configurationLock.Release(); }
-        await run.ConfigureAwait(false);
+        try { await run.ConfigureAwait(false); }
+        finally { access.Dispose(); }
     }
 
-    private async Task RunTurnAsync(SendPromptRequest request, uint documentSerial, SelectionSummary selection, ViewportMarkupAttachment? markup)
+    private async Task RunTurnAsync(SendPromptRequest request, uint documentSerial, SelectionSummary selection, ViewportMarkupAttachment? markup, ProviderEndpointConfig endpoint)
     {
         var pendingText = new ConcurrentQueue<HostToUiEvent>();
         var outcome = "failed";
@@ -386,7 +450,7 @@ public sealed partial class MikiRhinoPanel : Panel
                 if (host.DocumentSerial != documentSerial) throw HostMessages.Error("host.documentChanged", _settings.Locale);
                 host.RequirePreviewUnchanged();
                 var document = host.GetSnapshot();
-                return (Document: document, Settings: _settings, Session: _session!, Constraints: _constraints[documentSerial].ForRun(), Token: _runCancellation!.Token, RunId: _runId, Prompt: ExpandPrompt(request, selection));
+                return (Document: document, Settings: _settings with { Endpoint = endpoint }, Session: _session!, Constraints: _constraints[documentSerial].ForRun(), Token: _runCancellation!.Token, RunId: _runId, Prompt: ExpandPrompt(request, selection));
             }).ConfigureAwait(false);
             var events = new ModelingSessionEvents
             {
@@ -417,7 +481,8 @@ public sealed partial class MikiRhinoPanel : Panel
                 if (outcome == "completed" && !setup.Token.IsCancellationRequested && !_invalidated)
                 {
                     _host!.RequirePreviewUnchanged();
-                    while (pendingText.TryDequeue(out var message)) Emit(message);
+                    // Complete messages are available at this point; do not expose secret fragments split across deltas.
+                    while (pendingText.TryDequeue(out var message)) if (message is not StreamDeltaEvent) Emit(message);
                     PublishPlan();
                 }
                 else
@@ -648,7 +713,7 @@ public sealed partial class MikiRhinoPanel : Panel
             var secret = await _secrets.GetSecretAsync(profile).ConfigureAwait(false);
             if (!string.IsNullOrEmpty(secret)) secrets.Add(secret);
         }
-        return secrets.ToArray();
+        return secrets.Concat(_credentials.GetRedactionValues()).Distinct(StringComparer.Ordinal).ToArray();
     }
 
     private async Task<uint> EnsureHistoryAsync()
@@ -835,7 +900,7 @@ public sealed partial class MikiRhinoPanel : Panel
         Emit(new SelectionChangedEvent(SelectionSummary.Empty));
         _undo.Invalidate();
         if (_host is not null && RhinoDoc.ActiveDoc?.RuntimeSerialNumber != _host.DocumentSerial) PreviewInvalidated();
-        _ = HydrateAfterDocumentChangeAsync();
+        _ = TrackNativeRequest(HydrateAfterDocumentChangeAsync());
     }
     private async Task HydrateAfterDocumentChangeAsync()
     {
@@ -853,6 +918,8 @@ public sealed partial class MikiRhinoPanel : Panel
     private string NextId() => "host-" + Interlocked.Increment(ref _sequence).ToString(System.Globalization.CultureInfo.InvariantCulture);
     private void Emit(HostToUiEvent message)
     {
+        if (message is MessageCommittedEvent committed)
+            message = committed with { Message = committed.Message with { Text = _credentials.Redact(committed.Message.Text) } };
         if (message is MessageCommittedEvent { Message: { Role: "user" or "assistant" } chat } && !string.IsNullOrWhiteSpace(chat.Text) &&
             _summaries.TryGetValue(RhinoDoc.ActiveDoc?.RuntimeSerialNumber ?? 0, out var rows))
         {
@@ -894,6 +961,8 @@ public sealed partial class MikiRhinoPanel : Panel
             MikiRhino.Plugin.Commands.NativeMcpServer.StatusChanged -= McpBridgeChanged;
             _magpieProbe?.Cancel();
             _connectionProbe?.Cancel();
+            _oauthLoginCancellation?.Cancel();
+            DiscardCredentialDraft();
             ClearSpatialInteractions();
             CancelRun();
             _selectionHost?.Dispose(); _selectionHost = null;
@@ -905,6 +974,8 @@ public sealed partial class MikiRhinoPanel : Panel
             Rhino.Commands.Command.UndoRedo -= UndoHistoryChanged;
             _channel.Dispose();
             var pending = _parameterTasks.Keys.Concat(_optionTasks.Keys).Concat(_workbenchTasks.Keys).Concat(_runTask is null ? [] : new[] { _runTask })
+                .Concat(_oauthLoginTask is null ? [] : new[] { _oauthLoginTask })
+                .Concat(_nativeRequests.Keys)
                 .Where(task => !task.IsCompleted).ToArray();
             if (pending.Length == 0) DisposeServices();
             else _ = Task.WhenAll(pending).ContinueWith(_ => Application.Instance.AsyncInvoke(DisposeServices), TaskScheduler.Default);
@@ -915,6 +986,6 @@ public sealed partial class MikiRhinoPanel : Panel
     private void DisposeServices()
     {
         try { _preview?.Dispose(); }
-        finally { try { _host?.Dispose(); } finally { _router.Dispose(); } }
+        finally { try { _host?.Dispose(); } finally { _router.Dispose(); _oauthFlow.Dispose(); _oauthTokens.Dispose(); } }
     }
 }

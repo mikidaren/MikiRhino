@@ -2,6 +2,8 @@ using MikiRhino.Core.Configuration;
 using MikiRhino.Core.Sessions;
 using MikiRhino.Host.Abstractions.Bridge;
 using MikiRhino.Providers;
+using MikiRhino.Providers.Discovery;
+using MikiRhino.Core.Security;
 using Rhino;
 
 namespace MikiRhino.Plugin.UI;
@@ -11,33 +13,58 @@ public sealed partial class MikiRhinoPanel
     private readonly DocumentConstraintStore _constraintStore;
     private readonly Dictionary<uint, DocumentConstraints> _constraints = [];
     private CancellationTokenSource? _connectionProbe;
+    private Task? _connectionTestTask;
     private long _constraintDocumentGeneration;
 
     private async Task TestConnectionAsync(string requestId, TestConnectionRequest request)
     {
         using var lifetime = new CancellationTokenSource();
+        var generation = Interlocked.Increment(ref _credentialDraftGeneration);
+        if (!string.IsNullOrEmpty(request.ApiKey)) _credentialDrafts.Clear();
         var saved = await UiThread.Run(() =>
         {
             _connectionProbe?.Cancel();
             _connectionProbe = lifetime;
-            return _settings.Endpoint;
+            return _settings;
         }).ConfigureAwait(false);
         try
         {
             ConnectionProbeResult result = default;
+            ProviderEndpointConfig? candidate = null;
+            string? suppliedKey = request.ApiKey;
             try
             {
                 var kind = Enum.Parse<ProviderKind>(request.ProviderKind);
-                var endpoint = BoundEndpoint(kind, request.BaseUrl, request.ModelId);
-                result = await ProviderConnectionProbe.TestAsync(endpoint, saved, request.ApiKey, _secrets, lifetime.Token).ConfigureAwait(false);
+                candidate = BoundEndpoint(kind, request.BaseUrl, request.ModelId);
+                if (string.IsNullOrEmpty(suppliedKey)) suppliedKey = _credentialDrafts.Peek(candidate);
+                if (kind == ProviderKind.MagpieGateway)
+                {
+                    using var access = string.IsNullOrEmpty(suppliedKey) ? await _credentials.ResolveAsync(saved with { Endpoint = candidate }, lifetime.Token).ConfigureAwait(false) : null;
+                    var endpoint = access?.Endpoint ?? candidate;
+                    if (LocalBridgeEndpoint.Validate(endpoint.BaseUrl).Scheme != Uri.UriSchemeHttp) throw new InvalidOperationException();
+                    var key = suppliedKey ?? await _credentials.GetSecretAsync(endpoint.ProfileId, lifetime.Token).ConfigureAwait(false);
+                    var watch = System.Diagnostics.Stopwatch.StartNew();
+                    var probe = await MagpieGatewayDiscovery.ProbeAsync(endpoint.BaseUrl, ct: lifetime.Token, apiKey: key).ConfigureAwait(false);
+                    result = new(probe.Reachable, (int)watch.ElapsedMilliseconds, probe.Models.Count,
+                        probe.Models.Select(model => new MikiRhino.Providers.Contracts.ModelDescriptor(model.Id, model.Id, null, kind, model.Group, model.Strategy)).ToArray());
+                }
+                else if (string.IsNullOrEmpty(suppliedKey) && ProviderAccessCoordinator.UsesOAuth(saved, candidate))
+                {
+                    using var access = await _credentials.ResolveAsync(saved with { Endpoint = candidate }, lifetime.Token).ConfigureAwait(false);
+                    var key = await _credentials.GetSecretAsync(access.Endpoint.ProfileId, lifetime.Token).ConfigureAwait(false);
+                    result = await ProviderConnectionProbe.TestAsync(candidate, saved.Endpoint, key, _secrets, lifetime.Token).ConfigureAwait(false);
+                }
+                else result = await ProviderConnectionProbe.TestAsync(candidate, saved.Endpoint, suppliedKey, _secrets, lifetime.Token).ConfigureAwait(false);
             }
             catch (InvalidOperationException) { /* Report a fixed local validation message. */ }
             await UiThread.Run(() =>
             {
-                if (_disposed || lifetime.IsCancellationRequested) return;
+                if (_disposed || lifetime.IsCancellationRequested || generation != Volatile.Read(ref _credentialDraftGeneration)) return;
+                if (result.Ok && candidate is not null && !string.IsNullOrEmpty(suppliedKey)) _credentialDrafts.Stage(candidate, suppliedKey);
                 var message = ConnectionTestedEvent.LocalizedMessage(result.Ok, _settings.Locale);
                 if (_channel.IsReady) _channel.Send(UiBridgeCodec.SerializeEvent(requestId,
-                    new ConnectionTestedEvent(result.Ok, result.LatencyMs, result.ModelCount, message)));
+                    new ConnectionTestedEvent(result.Ok, result.LatencyMs, result.ModelCount, message,
+                        result.Models?.Select(model => new BridgeModelDescriptor(model.Id, model.DisplayName, model.ProviderKind.ToString(), model.Group, model.MagpieLabel)).ToArray())));
             }).ConfigureAwait(false);
         }
         finally
