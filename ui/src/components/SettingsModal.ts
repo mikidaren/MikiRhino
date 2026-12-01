@@ -1,5 +1,5 @@
 import presets from '../../../src/MikiRhino.Core/Configuration/ProviderPresets.json';
-import type { Locale, SendRequest } from '../bridge/protocol';
+import type { Locale, SendRequest, ThemePreference } from '../bridge/protocol';
 import { t } from '../i18n';
 import type { TranslationKey } from '../i18n/types';
 import type { AppState, StoreAction } from '../state/store';
@@ -64,6 +64,9 @@ export function createSettingsModal(send: SendRequest, dispatch: (action: StoreA
   locale.name = 'locale';
   locale.add(new Option('', 'en'));
   locale.add(new Option('', 'zh-CN'));
+  const theme = document.createElement('select');
+  theme.name = 'theme';
+  for (const value of ['system', 'light', 'dark']) theme.add(new Option('', value));
   const refresh = document.createElement('button');
   refresh.type = 'button';
   refresh.dataset.action = 'refresh-models';
@@ -112,7 +115,7 @@ export function createSettingsModal(send: SendRequest, dispatch: (action: StoreA
   error.hidden = true;
   form.append(heading, field('settings.preset', preset), field('settings.provider', provider), field('settings.baseUrl', baseUrl),
     field('settings.model', model), modelOptions, refresh, field('settings.apiKey', password),
-    keyHelp, keyStatus, test, testStatus, magpie.element, field('settings.locale', locale), error, actions);
+    keyHelp, keyStatus, test, testStatus, magpie.element, field('settings.locale', locale), field('theme.label', theme), error, actions);
   element.append(form);
   let latestState: AppState | undefined;
   let previousFocus: HTMLElement | null = null;
@@ -124,6 +127,7 @@ export function createSettingsModal(send: SendRequest, dispatch: (action: StoreA
     baseUrl.value = state.settings.baseUrl;
     model.value = state.settings.modelId;
     locale.value = state.locale;
+    theme.value = state.theme;
   }
   function close() {
     clearTest();
@@ -138,12 +142,16 @@ export function createSettingsModal(send: SendRequest, dispatch: (action: StoreA
     error.hidden = true;
     try {
       const selectedLocale: Locale = locale.value === 'zh-CN' ? 'zh-CN' : 'en';
-      send({ type: 'saveSettings', payload: {
+      const selectedTheme: ThemePreference = theme.value === 'light' || theme.value === 'dark' ? theme.value : 'system';
+      const themeChanged = selectedTheme !== latestState?.theme;
+      if (send({ type: 'saveSettings', payload: {
         providerKind: provider.value, baseUrl: baseUrl.value.trim(), modelId: model.value.trim(),
         ...(password.value ? { apiKey: password.value } : {}), locale: selectedLocale,
-      } });
+        ...(themeChanged ? { theme: selectedTheme } : {}),
+      } }) === false) throw new Error();
       password.value = '';
       dispatch({ type: 'localeChanged', payload: { locale: selectedLocale } });
+      if (themeChanged) dispatch({ type: 'themeChanged', payload: { theme: selectedTheme } });
       close();
     } catch {
       error.textContent = t('settings.saveFailed');
@@ -181,6 +189,7 @@ export function createSettingsModal(send: SendRequest, dispatch: (action: StoreA
     update(state: AppState) {
       if (element.hidden) loadNonSecretFields(state);
       else if (locale.value === latestState?.locale) locale.value = state.locale;
+      if (!element.hidden && theme.value === latestState?.theme) theme.value = state.theme;
       if (latestState && latestState.documentId !== state.documentId && !element.hidden) close();
       if (latestState && (latestState.settings.providerKind !== state.settings.providerKind || latestState.settings.baseUrl !== state.settings.baseUrl)) clearTest();
       if (pending && state.connectionTest?.requestId === pending) {
@@ -197,6 +206,7 @@ export function createSettingsModal(send: SendRequest, dispatch: (action: StoreA
       for (const [index, [, key]] of providers.entries()) provider.options[index]!.textContent = t(key);
       locale.options[0]!.textContent = t('settings.english');
       locale.options[1]!.textContent = t('settings.chinese');
+      for (const option of theme.options) option.textContent = t(`theme.${option.value as ThemePreference}`);
       keyHelp.textContent = t('settings.apiKeyHelp');
       keyStatus.textContent = t(state.settings.hasApiKey ? 'settings.keySaved' : 'settings.keyMissing');
       refresh.textContent = t('settings.refreshModels');

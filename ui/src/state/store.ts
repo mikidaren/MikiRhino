@@ -1,7 +1,7 @@
 import type {
   Approval, ConnectionTested, DesignConstraint, ChatMessage, DesignOptionSetPayload, HostToUiEvent, Locale, Metrics, ModelDescriptor, ObjectDiff,
   GhSkillSaved, GhWorkbenchState, MarkupCaptured, ParameterControls, PlanStep, SelectionSummary, SettingsSummary, SkillMetadata, ToolActivity,
-  MagpieGatewayProbe, McpBridgeStatus,
+  MagpieGatewayProbe, McpBridgeStatus, ThemePreference,
 } from '../bridge/protocol';
 import { isViewportImage } from '../bridge/viewportImage';
 import { isMarkupImage } from '../bridge/markupImage';
@@ -25,6 +25,7 @@ export interface AppState {
   constraintsUnavailable: boolean;
   connectionTest: (ConnectionTested & { requestId?: string }) | null;
   locale: Locale;
+  theme: ThemePreference;
   settings: SettingsSummary;
   models: ModelDescriptor[];
   skills: SkillMetadata[];
@@ -70,6 +71,7 @@ export type StoreAction = HostToUiEvent
   | { type: 'markupRemoved'; payload: Record<string, never> }
   | { type: 'promptSubmitted'; payload: { markupCaptureId?: string } }
   | { type: 'localeChanged'; payload: { locale: Locale } }
+  | { type: 'themeChanged'; payload: { theme: ThemePreference } }
   | { type: 'approvalResolved'; payload: { approvalId: string } }
   | { type: 'executionModeChanged'; payload: { yolo: boolean } }
   | { type: 'skillsDrawerChanged'; payload: { open: boolean } }
@@ -80,7 +82,7 @@ export type StoreAction = HostToUiEvent
 export function createInitialState(): AppState {
   return {
     locale: 'en',
-    mcpBridge: { running: false, autoStart: false }, magpieGateway: null,
+    mcpBridge: { running: false, autoStart: false }, magpieGateway: null, theme: 'system',
     settings: { hasApiKey: false, providerKind: 'OpenAiCompatible', baseUrl: 'https://api.openai.com/v1', modelId: '' },
     models: [], skills: [], yolo: false, documentName: '', units: '',
     messages: [], tools: [], approvals: [], plan: [],
@@ -232,6 +234,7 @@ export function reducer(state: AppState, action: StoreAction): AppState {
         ...base, ...(restored ? { messages: restored, sessionRestored: restored.length > 0 } : {}), locale: payload.locale, settings: copySettings(payload.settingsSummary),
         mcpBridge: payload.mcpBridge ? copyMcpBridgeStatus(payload.mcpBridge) : { ...state.mcpBridge, autoStart: payload.settingsSummary.autoStartMcpBridge ?? false },
         magpieGateway: state.magpieGateway,
+        theme: payload.theme ?? 'system',
         models: payload.models.map(model => ({ id: model.id, displayName: model.displayName, providerKind: model.providerKind,
           ...(model.group !== undefined ? { group: model.group } : {}), ...(model.strategy !== undefined ? { strategy: model.strategy } : {}) })),
         skills: payload.skills.map(skill => ({
@@ -374,11 +377,13 @@ export function reducer(state: AppState, action: StoreAction): AppState {
       return { ...state, ...staleOptions(state), canUndoLastTurn: false, activeParameterCardIds: [], ghExplanation: null, ghTidyState: 'stale', ghWorkbench: withoutWorkbenchControls(state.ghWorkbench), markupCapture: null, markupDraft: null, markupCapturePendingDocumentId: null };
     case 'localeChanged':
       return { ...state, locale: action.payload.locale };
+    case 'themeChanged':
+      return { ...state, theme: action.payload.theme };
     case 'executionModeChanged':
       return { ...state, yolo: action.payload.yolo };
     case 'chatCleared':
       return {
-        ...createInitialState(), locale: state.locale, settings: state.settings, models: state.models,
+        ...createInitialState(), locale: state.locale, theme: state.theme, settings: state.settings, models: state.models,
         mcpBridge: state.mcpBridge, magpieGateway: state.magpieGateway,
         skills: state.skills, yolo: state.yolo, documentName: state.documentName, documentId: state.documentId, units: state.units,
         constraints: state.constraints, constraintsUnavailable: state.constraintsUnavailable, selection: state.selection, includeSelection: state.includeSelection, parametricMode: state.parametricMode,

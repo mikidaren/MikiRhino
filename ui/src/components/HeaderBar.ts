@@ -18,11 +18,13 @@ export function createHeaderBar(
   const actions = document.createElement('div');
   actions.className = 'header-actions';
   const localeButton = document.createElement('button');
+  const themeButton = document.createElement('button');
+  themeButton.className = 'quiet-button theme-switch'; themeButton.dataset.action = 'cycle-theme';
   const settingsButton = document.createElement('button');
   const newChatButton = document.createElement('button');
   const skillsButton = document.createElement('button'); skillsButton.dataset.action = 'open-skills';
   const undoButton = document.createElement('button'); undoButton.dataset.action = 'undo-last-turn';
-  for (const button of [localeButton, settingsButton, newChatButton, skillsButton, undoButton]) button.type = 'button';
+  for (const button of [themeButton, localeButton, settingsButton, newChatButton, skillsButton, undoButton]) button.type = 'button';
   localeButton.className = 'quiet-button locale-button';
   settingsButton.className = 'quiet-button';
   newChatButton.className = 'quiet-button';
@@ -55,7 +57,7 @@ export function createHeaderBar(
     tabs.append(button);
   }
   brand.append(title, subtitle);
-  actions.append(skillsButton, undoButton, localeButton, settingsButton, newChatButton);
+  actions.append(themeButton, skillsButton, undoButton, localeButton, settingsButton, newChatButton);
   providerLabel.append(providerCaption, provider);
   modelLabel.append(modelCaption, model);
   selectors.append(providerLabel, modelLabel);
@@ -70,6 +72,17 @@ export function createHeaderBar(
   }
 
   settingsButton.addEventListener('click', openSettings);
+  const themes = ['system', 'light', 'dark'] as const;
+  themeButton.addEventListener('click', () => {
+    if (!current) return;
+    const previous = current.theme;
+    const theme = themes[(themes.indexOf(previous) + 1) % themes.length]!;
+    dispatch({ type: 'themeChanged', payload: { theme } });
+    try {
+      if (send({ type: 'setThemePreference', payload: { theme } }) === false)
+        dispatch({ type: 'themeChanged', payload: { theme: previous } });
+    } catch { dispatch({ type: 'themeChanged', payload: { theme: previous } }); }
+  });
   skillsButton.addEventListener('click', () => dispatch({ type: 'skillsDrawerChanged', payload: { open: !current?.skillsDrawerOpen } }));
   undoButton.addEventListener('click', () => {
     if (!current || current.busy || !current.canUndoLastTurn) return;
@@ -102,6 +115,10 @@ export function createHeaderBar(
     element,
     update(state: AppState) {
       current = state;
+      themeButton.textContent = t(`theme.${state.theme}`);
+      themeButton.dataset.theme = state.theme;
+      themeButton.title = t('theme.switch', { current: t(`theme.${state.theme}`), next: t(`theme.${themes[(themes.indexOf(state.theme) + 1) % themes.length]!}`) });
+      themeButton.setAttribute('aria-label', themeButton.title);
       tabs.setAttribute('aria-label', t('workbench.tabs'));
       chatTab.textContent = t('workbench.chatTab'); workbenchLabel.textContent = t('workbench.tab');
       for (const [button, tab] of [[chatTab, 'chat'], [workbenchTab, 'workbench']] as const) {

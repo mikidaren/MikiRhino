@@ -41,7 +41,7 @@ export function createOptionExplorerCard(initial: DesignOptionSetPayload, send: 
   discard.addEventListener('click', () => invoke('discardDesignOptions'));
   function optionCard(option: DesignOption) {
     const rendered = generation;
-    const card = document.createElement('article'); card.className = 'design-option'; card.dataset.optionId = option.optionId;
+    const card = document.createElement('article'); card.className = 'design-option option-card'; card.dataset.optionId = option.optionId;
     card.classList.toggle('is-active', current?.activeOptionId === option.optionId);
     const title = document.createElement('h4'); const code = document.createElement('span'); code.className = 'option-code'; code.textContent = option.code;
     const name = document.createElement('span'); name.textContent = option.title; title.append(code, name); card.append(title);
