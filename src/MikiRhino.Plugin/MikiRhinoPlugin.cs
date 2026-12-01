@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using MikiRhino.Plugin.UI;
+using MikiRhino.Plugin.Commands;
 using Rhino.PlugIns;
 using Rhino.UI;
 
@@ -13,4 +14,6 @@ public sealed class MikiRhinoPlugin : PlugIn
         Panels.RegisterPanel(this, typeof(MikiRhinoPanel), PluginI18n.Text("panel.title"), null);
         return LoadReturnCode.Success;
     }
+
+    protected override void OnShutdown() => NativeMcpServer.Stop();
 }
