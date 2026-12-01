@@ -66,6 +66,11 @@ internal sealed partial class GrasshopperToolsAdapter
         var obj = matches[0];
         var parameters = GetOptional(obj, "Params");
         var outputs = parameters is null ? [obj] : Enumerate(GetOptional(parameters, "Output")).ToArray();
+        return ReadScalarMetric(outputs);
+    }
+
+    private double? ReadScalarMetric(IEnumerable<object> outputs)
+    {
         var samples = new List<(string PortName, double Number)>();
         foreach (var output in outputs)
         {

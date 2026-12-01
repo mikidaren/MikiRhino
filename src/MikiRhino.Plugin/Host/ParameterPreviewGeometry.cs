@@ -21,6 +21,14 @@ internal sealed class ParameterPreviewGeometry(string locale) : IDisposable
         _items.Add(new(id, kind, copy));
     }
 
+    internal BoundingBox EvaluatedBounds()
+    {
+        var bounds = BoundingBox.Empty;
+        foreach (var item in _items)
+            if (item.Kind != PreviewKind.Delete) bounds.Union(((GeometryBase)item.Geometry!).GetBoundingBox(true));
+        return bounds;
+    }
+
     internal void Publish(RhinoPreviewConduit conduit) => conduit.SetPreview(_items);
 
     internal static ParameterPreviewSnapshot Snapshot(RhinoDoc document) =>
