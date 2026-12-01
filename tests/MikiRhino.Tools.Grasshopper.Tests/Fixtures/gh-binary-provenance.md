@@ -5,6 +5,8 @@ These fixtures were serialized by McNeel's published Grasshopper NuGet packages 
 | native-tower.gh | skills/parametric/twisted-tower/twisted-tower.ghx | 8.21.25188.17001 | e9ca72853da51d3da69fc5f843df8b4d7f5de3c1a3c6190b38dd76b12e881692 |
 | native-pavilion.gh | tests/MikiRhino.Tools.Grasshopper.Tests/Fixtures/sample-pavilion.ghx | 9.0.26300.9401 | 493f4ac9b254dfc0fcf4823875cb01e1e82ccd472a5953a705e2ceafecac16e5 |
 
+The tower fixture uses the source XML from commit `701eeae0ef46742e4990ea58e792abacfb96da01`. Restore this version with `git show 701eeae0ef46742e4990ea58e792abacfb96da01:skills/parametric/twisted-tower/twisted-tower.ghx` when reproducing its binary digest.
+
 Reproduce in a disposable console project referencing the corresponding vendor GH_IO.dll and System.Drawing.Common. Keep those dependencies outside the solution.
 
 ```csharp
