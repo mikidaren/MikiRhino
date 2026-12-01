@@ -85,7 +85,17 @@ No assembly below `MikiRhino.Plugin` may reference `RhinoCommon`, `Eto`, or `Win
 
 ### 4.2 L2 — Multi-Provider Router & Secret Isolation
 - **`IModelProvider`**: Unified streaming + tool-calling contract normalizing OpenAI `/chat/completions`, Anthropic `/v1/messages` (including `cache_control: ephemeral` and cache-read token reporting), Google Gemini, and local Magpie gateways.
-- **`ISecretStore`**: Secrets are stored outside JSON settings (Windows DPAPI CurrentUser in production, `InMemorySecretStore` in tests, pluggable for macOS Keychain). Secrets never cross into WebView JS state.
+- **`ISecretStore`**: Secrets are stored outside JSON settings. `SecretStoreFactory.CreateDefault(secretsDirectory)` selects Windows DPAPI CurrentUser or macOS Keychain and rejects other platforms with `core.secretStoreUnsupported`. `InMemorySecretStore` is available for tests; the factory never selects it. Secrets never cross into WebView JS state.
+
+#### macOS secret-store and packaging readiness
+
+`MacOsKeychainSecretStore` uses `/usr/bin/security` with service `com.mikidaren.mikirhino` and the exact profile identifier as its account. The native constructor requires macOS. Its injectable runner lets Linux and Windows tests inspect the real command construction and failure handling without invoking Keychain.
+
+Writes send one `add-generic-password -U` command through the redirected stdin of `security -i`, then close stdin. The secret never appears in process arguments. Account quotes and backslashes are escaped for Apple's interactive tokenizer. Secret values use a versioned `miki:v1:` Base64 payload so Unicode and control characters round-trip through `find-generic-password -w`; Keychain provides the storage protection. Commands are limited to fewer than 4096 UTF-8 bytes, including the final newline, to fit [Apple's interactive input buffer](https://github.com/apple-oss-distributions/Security/blob/main/SecurityTool/macOS/security.c). Larger values fail with `secret.keychainInputTooLarge` before a process starts. Reads and deletes use an argument list, and only item-not-found is treated as an absent secret. Process stderr is drained without logging, and errors never retain process output or inner exceptions. Cancellation terminates and reaps an active process.
+
+All release and packaging scripts target Windows PowerShell 5.1 and PowerShell 7+. They use BOM-free UTF-8 writes, literal paths, explicit compression assembly loading, and APIs available in .NET Framework. SHA-256, complete-file inventory, reparse-point rejection, dependency licenses, embedded UI integrity, test suites, and offline benchmark gates remain enabled. Windows CI invokes the real `powershell.exe` 5.1 for release verification and package/install tests in addition to `pwsh`.
+
+The plugin remains `net8.0-windows`, and `build-yak.ps1` produces Windows packages with `--platform win`. A macOS release still needs a supported plugin target/build, a separate Yak macOS distribution, and native Eto WebView verification. Before claiming macOS support, run Keychain create/update/read/delete and permission-denied/cancellation checks using disposable profiles, inspect process arguments during a write, and verify the docked panel's bridge, localization, secret input, viewport focus, and reload behavior in Rhino for macOS. These Linux/Windows contract tests do not establish that native host behavior.
 
 ### 4.3 L3 — Miki Skills (`SKILL.md`)
 - Portable directories containing `SKILL.md` (YAML frontmatter + Markdown instructions) and optional relative scripts/Grasshopper templates.
