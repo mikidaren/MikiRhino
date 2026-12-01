@@ -223,6 +223,35 @@ public sealed class ModelingSessionTests
         Assert.Empty(tools.Calls);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task IfcExportRequiresExactApprovalAndPreservesGeometryReadback(bool approve, bool fail)
+    {
+        const string arguments = """{"path":"/example/building.ifc","overwrite":true}""";
+        var provider = new FakeProvider([Call(0, "export", "openbim_export_ifc", arguments), new CompletedReason("tool_calls")],
+            [new TextDelta("Done."), new CompletedReason("stop")]);
+        var tools = new FakeTools((_, _) => fail ? throw new IOException("fixture failure") : Task.FromResult(new ToolCallResult(true, "{}")));
+        var approvals = new List<ApprovalRequest>();
+        var gate = new SafetyGate(ExecutionMode.YoloAutoApprove, (request, _) =>
+        {
+            approvals.Add(request);
+            return Task.FromResult(approve);
+        });
+        var workflow = new ProjectWorkflow();
+        workflow.RecordOperation("inspect_geometry", true, true);
+        var session = new ModelingSession(provider, new CountingSecrets(), tools, gate, workflow);
+        await session.RunAsync("Export the project.", Endpoint, Snapshot, new ModelingRunOptions(ArchitecturalMode: true));
+        Assert.Equal(ApprovalKind.DestructiveChange, Assert.Single(approvals).Kind);
+        Assert.Contains(arguments, approvals[0].Description);
+        Assert.Equal(approve ? 1 : 0, tools.Calls.Count);
+        Assert.True(workflow.HasFreshReadback);
+        Assert.False(workflow.HasModifyingOperations);
+        Assert.False(workflow.HasUnresolvedFailures);
+        Assert.False(session.ToolCompletionUnknown);
+    }
+
     [Fact]
     public async Task ApprovalCannotConfirmABasisChangedWhileAwaitingTheUser()
     {
@@ -405,6 +434,7 @@ public sealed class ModelingSessionTests
         [
             new("create_box", "Create exact geometry.", JsonSerializer.SerializeToElement(new { type = "object" })),
             new("inspect_geometry", "Inspect exact geometry.", JsonSerializer.SerializeToElement(new { type = "object" }), ReadOnly: true),
+            new("openbim_export_ifc", "Export file.", JsonSerializer.SerializeToElement(new { type = "object" }), ReadOnly: true, Destructive: true),
             new("delete_object", "Delete geometry.", JsonSerializer.SerializeToElement(new { type = "object" }), Destructive: true),
         ];
         public Task<ToolCallResult> InvokeAsync(string name, JsonElement arguments, ToolExecutionContext context)
