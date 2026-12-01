@@ -3,6 +3,8 @@ using MikiRhino.Host.Abstractions;
 using MikiRhino.OpenBim;
 using MikiRhino.OpenBim.Localization;
 using MikiRhino.Skills.Model;
+using MikiRhino.Tools.Ifc;
+using MikiRhino.Tools.Ifc.Localization;
 using MikiRhino.Tools.Drawing;
 using MikiRhino.Tools.Drawing.Localization;
 using MikiRhino.Tools.Grasshopper;
@@ -26,12 +28,16 @@ public sealed class InProcessCadTools(RhinoCadHost host, RhinoPreviewConduit pre
         .Concat(GrasshopperToolDefinitions.ForLocale(locale))
         .ToArray();
     private readonly SyncToolsAdapter _sync = new(host, preview, locale);
+    private readonly IfcToolsAdapter _ifc = new(host, locale);
 
-    public IReadOnlyList<ToolDescriptor> ListTools() => _tools;
+    public IReadOnlyList<ToolDescriptor> ListTools() => _ifc.Available
+        ? _tools.Concat(IfcToolDefinitions.ForLocale(locale)).ToArray() : _tools;
 
     public Task<ToolCallResult> InvokeAsync(string name, JsonElement arguments, ToolExecutionContext context)
     {
         var ownedArguments = arguments.Clone();
+        if (name == "openbim_export_ifc")
+            return _ifc.ExportAsync(ownedArguments, operation => ExecuteOnUiThread(operation, context, preserveCompletedResult: true), context.CancellationToken);
         return ExecuteOnUiThread(() =>
         {
             var descriptor = _tools.SingleOrDefault(tool => tool.Name == name)
@@ -82,6 +88,7 @@ public sealed class InProcessCadTools(RhinoCadHost host, RhinoPreviewConduit pre
                     error = key.StartsWith("drawing.", StringComparison.Ordinal) ? DrawingI18n.Text(key, locale)
                         : key.StartsWith("gh.", StringComparison.Ordinal) ? GhI18n.Text(key, locale)
                         : key.StartsWith("openbim.", StringComparison.Ordinal) ? OpenBimI18n.Text(key, locale)
+                        : key.StartsWith("ifc.", StringComparison.Ordinal) ? IfcI18n.Text(key, locale)
                         : key.StartsWith("project.", StringComparison.Ordinal) ? ProjectRenderI18n.Text(key, locale)
                         : HostMessages.Text(key, locale),
                     elementId = exception.Data["elementId"],

@@ -282,8 +282,10 @@ public sealed class ModelingSession
         var arguments = json.RootElement;
         var descriptor = descriptors.FirstOrDefault(item => item.Name == tool.Name);
         var internalTool = tool.Name is "set_design_basis" or "update_project_plan" or "resolve_failure";
-        var modifying = !internalTool && descriptor is not null &&
+        var requiresApproval = !internalTool && descriptor is not null &&
             (descriptor.Destructive || ProjectWorkflow.IsModifyingTool(tool.Name, descriptor.ReadOnly));
+        // An approved IFC export writes a file without editing document geometry.
+        var modifying = requiresApproval && !(tool.Name == "openbim_export_ifc" && descriptor!.ReadOnly);
         if (descriptor is null && !internalTool)
             return CompleteTool(tool, new(false, AgentI18n.Text("session.unknownTool", run.Options.Locale)), null, run);
         if (modifying && run.Options.ArchitecturalMode && (!Workflow.IsBasisApproved(Workflow.Basis) || Workflow.Steps.Count == 0))
@@ -293,7 +295,7 @@ public sealed class ModelingSession
         }
         var approvedBasis = Workflow.Basis;
         var approvedPlan = Workflow.Steps.ToArray();
-        if (modifying && !await ApproveAsync(descriptor!.Destructive ? ApprovalKind.DestructiveChange : ApprovalKind.ToolWrite,
+        if (requiresApproval && !await ApproveAsync(descriptor!.Destructive ? ApprovalKind.DestructiveChange : ApprovalKind.ToolWrite,
                 descriptor.Destructive ? "session.destructiveTitle" : "session.writeTitle",
                 descriptor.Description + "\n" + tool.Name + "\n" + tool.ArgumentsJson, run, cancellationToken).ConfigureAwait(false))
             return CompleteTool(tool, new(false, AgentI18n.Text("session.approvalDeclined", run.Options.Locale)), null, run, declined: true);
