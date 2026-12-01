@@ -40,6 +40,10 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MikiRhino.Tools.Grasshopper
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MikiRhino.Tools.Grasshopper.Tests", "tests\MikiRhino.Tools.Grasshopper.Tests\MikiRhino.Tools.Grasshopper.Tests.csproj", "{D2DC0F7A-BCF6-42CF-BBD4-E9BDAAA3460C}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MikiRhino.Tools.Project", "src\MikiRhino.Tools.Project\MikiRhino.Tools.Project.csproj", "{B4CAC1B3-5B01-4795-9B2B-845D5B240E28}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MikiRhino.Tools.Project.Tests", "tests\MikiRhino.Tools.Project.Tests\MikiRhino.Tools.Project.Tests.csproj", "{7814AE68-D785-4F11-8787-4E24C7E61770}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -117,6 +121,14 @@ Global
 		{D2DC0F7A-BCF6-42CF-BBD4-E9BDAAA3460C}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{D2DC0F7A-BCF6-42CF-BBD4-E9BDAAA3460C}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{D2DC0F7A-BCF6-42CF-BBD4-E9BDAAA3460C}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B4CAC1B3-5B01-4795-9B2B-845D5B240E28}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B4CAC1B3-5B01-4795-9B2B-845D5B240E28}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B4CAC1B3-5B01-4795-9B2B-845D5B240E28}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B4CAC1B3-5B01-4795-9B2B-845D5B240E28}.Release|Any CPU.Build.0 = Release|Any CPU
+		{7814AE68-D785-4F11-8787-4E24C7E61770}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{7814AE68-D785-4F11-8787-4E24C7E61770}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{7814AE68-D785-4F11-8787-4E24C7E61770}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{7814AE68-D785-4F11-8787-4E24C7E61770}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
 		{79C6EF89-3932-4E70-B492-3BB850CECC3B} = {6FF77EA7-4659-4026-BCBF-83BC80B78B26}
@@ -136,5 +148,7 @@ Global
 		{446B395B-A233-425F-9871-0547FA8777CD} = {4A6DCE55-2A45-43FF-BED4-E7AB8A5EA9B6}
 		{5C774F68-9F44-4415-B322-24A65FB6B976} = {6FF77EA7-4659-4026-BCBF-83BC80B78B26}
 		{D2DC0F7A-BCF6-42CF-BBD4-E9BDAAA3460C} = {4A6DCE55-2A45-43FF-BED4-E7AB8A5EA9B6}
+		{B4CAC1B3-5B01-4795-9B2B-845D5B240E28} = {6FF77EA7-4659-4026-BCBF-83BC80B78B26}
+		{7814AE68-D785-4F11-8787-4E24C7E61770} = {4A6DCE55-2A45-43FF-BED4-E7AB8A5EA9B6}
 	EndGlobalSection
 EndGlobal
