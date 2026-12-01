@@ -1,5 +1,7 @@
 using System.Text.Json;
 using MikiRhino.Host.Abstractions;
+using MikiRhino.OpenBim;
+using MikiRhino.OpenBim.Localization;
 using MikiRhino.Skills.Model;
 using MikiRhino.Tools.Ifc;
 using MikiRhino.Tools.Ifc.Localization;
@@ -7,10 +9,10 @@ using MikiRhino.Tools.Drawing;
 using MikiRhino.Tools.Drawing.Localization;
 using MikiRhino.Tools.Grasshopper;
 using MikiRhino.Tools.Grasshopper.Localization;
+using MikiRhino.Tools.Project;
+using MikiRhino.Tools.Project.Localization;
 using MikiRhino.Tools.Sync;
 using Rhino;
-using MikiRhino.OpenBim;
-using MikiRhino.OpenBim.Localization;
 
 namespace MikiRhino.Plugin.Host;
 
@@ -20,6 +22,7 @@ public sealed class InProcessCadTools(RhinoCadHost host, RhinoPreviewConduit pre
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly IReadOnlyList<ToolDescriptor> _tools = InProcessToolDefinitions.ForLocale(locale)
         .Concat(OpenBimToolDefinitions.ForLocale(locale))
+        .Concat(ProjectAndRenderToolDefinitions.ForLocale(locale))
         .Concat(DrawingToolDefinitions.ForLocale(locale))
         .Concat(SyncToolDefinitions.ForLocale(locale))
         .Concat(GrasshopperToolDefinitions.ForLocale(locale))
@@ -42,8 +45,10 @@ public sealed class InProcessCadTools(RhinoCadHost host, RhinoPreviewConduit pre
             if (name is "gh_inspect_graph" or "gh_set_parameters" or "gh_patch_script_component")
                 return new GrasshopperToolsAdapter(host, locale).Invoke(name, ownedArguments, context.CancellationToken);
             if (!ToolArgumentValidator.IsValid(ownedArguments, descriptor.Parameters)) throw HostMessages.Error("host.invalidArguments", locale);
+            if (name is "project_link_files" or "project_query_linked_files" or "render_apply_viewport_style" or "render_capture_views")
+                return new ProjectAndRenderToolsAdapter(host, locale).Invoke(name, ownedArguments, context.CancellationToken);
             return Dispatch(name, ownedArguments, context.CancellationToken);
-        }, context, preserveCompletedResult: name is "openbim_apply" or "drawing_export_pdf" or "gh_inspect_graph" or "gh_set_parameters" or "gh_patch_script_component");
+        }, context, preserveCompletedResult: name is "openbim_apply" or "project_link_files" or "render_apply_viewport_style" or "render_capture_views" or "drawing_export_pdf" or "gh_inspect_graph" or "gh_set_parameters" or "gh_patch_script_component");
     }
 
     public Task<ToolCallResult> InvokePythonSkillAsync(PythonSkillDispatch skill, JsonElement arguments, ToolExecutionContext context)
@@ -84,6 +89,7 @@ public sealed class InProcessCadTools(RhinoCadHost host, RhinoPreviewConduit pre
                         : key.StartsWith("gh.", StringComparison.Ordinal) ? GhI18n.Text(key, locale)
                         : key.StartsWith("openbim.", StringComparison.Ordinal) ? OpenBimI18n.Text(key, locale)
                         : key.StartsWith("ifc.", StringComparison.Ordinal) ? IfcI18n.Text(key, locale)
+                        : key.StartsWith("project.", StringComparison.Ordinal) ? ProjectRenderI18n.Text(key, locale)
                         : HostMessages.Text(key, locale),
                     elementId = exception.Data["elementId"],
                     i18nKey = key,
