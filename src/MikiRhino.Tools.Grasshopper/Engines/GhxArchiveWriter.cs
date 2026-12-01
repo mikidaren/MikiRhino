@@ -97,7 +97,7 @@ internal sealed partial class GhxArchiveWriter(GhLiveBuildPlan plan, GhLayoutPla
             if (node.Component == "Python3Script")
             {
                 items.AddRange([Item("ScriptComponentVersion", 2), Item("UsingStandardOutputParam", true),
-                    Item("GraftStandardOutputLines", true), Item("MarshInputs", true), Item("MarshOutputs", true), Item("MarshGuids", true)]);
+                    Item("GraftStandardOutputLines", true), Item("MarshInputs", true), Item("MarshOutputs", true), Item("MarshGuids", false)]);
                 // A portable archive has no independently captured Rhino document. Geometry-only scripts
                 // may run on recipe inputs; the live builder supplies and verifies a concrete document serial.
                 var code = GhPythonSource.Bind(node.ScriptCode ?? "", "__rhino_doc__ = None");

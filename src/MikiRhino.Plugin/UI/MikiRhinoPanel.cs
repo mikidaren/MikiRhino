@@ -550,7 +550,11 @@ public sealed partial class MikiRhinoPanel : Panel
                         if (doc.GetUndoRecords().FirstOrDefault()?.SerialNumber != expected) return false;
 #endif
                         _observedUndo = 0;
-                        return doc.Undo() && _observedUndo == expected;
+                        var expectedGenerated = doc.NextUndoRecordSerialNumber;
+                        var undone = doc.Undo();
+                        var generated = doc.CurrentUndoRecordSerialNumber;
+                        if (generated != 0 && generated == expectedGenerated) doc.EndUndoRecord(generated);
+                        return undone && _observedUndo == expected && doc.CurrentUndoRecordSerialNumber == 0;
                     });
                     var text = PluginI18n.Text(result > 0 ? "panel.undoCompleted" : "panel.undoIncomplete", _settings.Locale);
                     Message(text, isError: result <= 0);

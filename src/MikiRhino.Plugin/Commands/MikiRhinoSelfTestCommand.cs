@@ -180,9 +180,10 @@ public sealed class MikiRhinoSelfTestCommand : Command
                 var sentinel = "MIKI_SELFTEST_BOUND_" + doc.RuntimeSerialNumber.ToString(CultureInfo.InvariantCulture);
                 var code = $"assert __rhino_doc__.RuntimeSerialNumber == {doc.RuntimeSerialNumber}\nprint('{sentinel}')";
                 var result = new RhinoPythonRunner(host, locale).Execute(code);
-                // Only undo the record just observed closing in our synchronous Python invocation.
+                // Only undo the record just observed closing in our synchronous Python invocation,
+                // then close the modelessly opened Undo record cleanly so the document remains unmodified.
                 Require(completedRecord == before && doc.CurrentUndoRecordSerialNumber == 0 && doc.NextUndoRecordSerialNumber == before + 1);
-                Require(doc.Undo());
+                RhinoTransactionScope.UndoModeless(doc, doc.RuntimeSerialNumber, discardRedo: true, locale);
                 Require(result.Success && result.CreatedIds?.Count == 0 && result.ModifiedIds?.Count == 0 && result.DeletedIds?.Count == 0);
                 using var output = JsonDocument.Parse(result.ContentText);
                 Require(output.RootElement.GetProperty("output").GetString()?.Contains(sentinel, StringComparison.Ordinal) == true);

@@ -41,6 +41,9 @@ public sealed class RhinoTransactionScope : ITransactionScope
         scope._previewOnly = true;
         return scope;
     }
+
+    internal static void UndoModeless(RhinoDoc document, uint expectedSerial, bool discardRedo, string locale) =>
+        RhinoUndoRollback.Finish(new RollbackDocument(document, expectedSerial, locale), discardRedo, locale);
     public void Dispose()
     {
         Exception? failure = null;
