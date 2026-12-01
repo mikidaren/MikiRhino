@@ -20,7 +20,9 @@ export function createHeaderBar(
   const localeButton = document.createElement('button');
   const settingsButton = document.createElement('button');
   const newChatButton = document.createElement('button');
-  for (const button of [localeButton, settingsButton, newChatButton]) button.type = 'button';
+  const skillsButton = document.createElement('button'); skillsButton.dataset.action = 'open-skills';
+  const undoButton = document.createElement('button'); undoButton.dataset.action = 'undo-last-turn';
+  for (const button of [localeButton, settingsButton, newChatButton, skillsButton, undoButton]) button.type = 'button';
   localeButton.className = 'quiet-button locale-button';
   settingsButton.className = 'quiet-button';
   newChatButton.className = 'quiet-button';
@@ -37,7 +39,7 @@ export function createHeaderBar(
   const context = document.createElement('p');
   context.className = 'document-context';
   brand.append(title, subtitle);
-  actions.append(localeButton, settingsButton, newChatButton);
+  actions.append(skillsButton, undoButton, localeButton, settingsButton, newChatButton);
   providerLabel.append(providerCaption, provider);
   modelLabel.append(modelCaption, model);
   selectors.append(providerLabel, modelLabel);
@@ -52,6 +54,12 @@ export function createHeaderBar(
   }
 
   settingsButton.addEventListener('click', openSettings);
+  skillsButton.addEventListener('click', () => dispatch({ type: 'skillsDrawerChanged', payload: { open: !current?.skillsDrawerOpen } }));
+  undoButton.addEventListener('click', () => {
+    if (!current || current.busy || !current.canUndoLastTurn) return;
+    send({ type: 'undoLastTurn', payload: {} });
+    dispatch({ type: 'undoRequested', payload: {} });
+  });
   localeButton.addEventListener('click', () => {
     if (!current) return;
     const locale = current.locale === 'en' ? 'zh-CN' : 'en';
@@ -84,6 +92,9 @@ export function createHeaderBar(
       localeButton.setAttribute('aria-label', t('header.switchLanguage'));
       localeButton.lang = state.locale === 'en' ? 'zh-CN' : 'en';
       settingsButton.textContent = t('header.settings');
+      skillsButton.textContent = t('skills.title'); skillsButton.setAttribute('aria-expanded', String(state.skillsDrawerOpen));
+      undoButton.textContent = t('header.undoLastTurn'); undoButton.title = t('header.undoHint');
+      undoButton.hidden = !state.canUndoLastTurn; undoButton.disabled = state.busy;
       newChatButton.textContent = t('header.newChat');
       newChatButton.disabled = state.busy;
       providerCaption.textContent = t('header.provider');

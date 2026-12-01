@@ -5,6 +5,11 @@ internal static class PluginI18n
     private static readonly IReadOnlyDictionary<string, (string En, string Zh)> Messages =
         new Dictionary<string, (string, string)>(StringComparer.Ordinal)
         {
+            ["panel.undoUnavailable"] = ("The last turn can no longer be undone safely. Review Rhino's undo history; the document or its undo records changed.", "无法安全撤销上一回合。文档或撤销记录已经改变，请检查 Rhino 的撤销历史。"),
+            ["panel.undoCompleted"] = ("All committed batches from the last completed turn were undone. The next turn will re-evaluate the document.", "上一完成回合的全部已提交批次已撤销。下一回合将重新评估文档。"),
+            ["panel.undoIncomplete"] = ("Undo stopped before all batches were reversed. Some batches may remain. Review the document and Rhino's undo history before continuing.", "撤销在全部批次完成前停止，部分批次可能仍保留。请检查文档及 Rhino 的撤销历史后再继续。"),
+            ["panel.skillsReloaded"] = ("Skills reloaded. The next turn starts with fresh model context and the updated skill catalog.", "技能已重新加载。下一回合将使用新的模型上下文和更新后的技能目录。"),
+            ["panel.historySaveFailed"] = ("The conversation summary could not be saved. The current conversation is still available in this panel.", "无法保存对话摘要。当前对话仍可在此面板查看。"),
             ["panel.title"] = ("MikiRhino", "MikiRhino"),
             ["panel.missingBundle"] = ("Build the panel with npm ci && npm run build in ui/, then rebuild the plugin.", "请在 ui/ 中运行 npm ci && npm run build，然后重新构建插件。"),
             ["panel.transportUnavailable"] = ("The native WebView2 message channel is unavailable. Update or repair the Rhino WebView2 installation, then reopen this panel.", "原生 WebView2 消息通道不可用。请更新或修复 Rhino 的 WebView2 安装，然后重新打开面板。"),

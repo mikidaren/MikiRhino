@@ -15,7 +15,8 @@ public sealed class UiBridgeSerializationTests
         { new FocusObjectRequest(Guid.NewGuid().ToString()), "focusObject" },
         { new PreviewDiffRequest(true), "previewDiff" },
         { new SaveSettingsRequest("OpenAiCompatible", "https://example.com/v1", "m", "en", "secret-fixture"), "saveSettings" },
-        { new RefreshModelsRequest(), "refreshModels" }
+        { new RefreshModelsRequest(), "refreshModels" },
+        { new UndoLastTurnRequest(), "undoLastTurn" }, { new ReloadSkillsRequest(), "reloadSkills" }
     };
     public static TheoryData<HostToUiEvent, string> Events => new()
     {
@@ -25,7 +26,7 @@ public sealed class UiBridgeSerializationTests
         { new ApprovalRequestedEvent("a", "DesignBasis", "Basis", "Approve", true), "approvalRequested" },
         { new DiffUpdatedEvent([new BridgeDiffItem(Guid.NewGuid().ToString(), "Object")], [], []), "diffUpdated" },
         { new MetricsUpdatedEvent(null, 4, null, 1, 2, 21.5), "metricsUpdated" },
-        { new RunStateChangedEvent(false, "completed"), "runStateChanged" }
+        { new RunStateChangedEvent(false, "completed", true), "runStateChanged" }
     };
 
     [Theory, MemberData(nameof(Requests))]
@@ -112,9 +113,40 @@ public sealed class UiBridgeSerializationTests
         Assert.Equal("host.bridge.invalid", error.Data["i18nKey"]);
     }
 
+    [Fact]
+    public void CapturesRoundTripAndOnlyBoundedPngDataIsAccepted()
+    {
+        const string png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a6SsAAAAASUVORK5CYII=";
+        var capture = new ToolActivityEvent("t", "get_viewport_image", "done", "Captured", png);
+        var json = UiBridgeCodec.SerializeEvent("e", capture);
+        Assert.Equal(capture, UiBridgeCodec.ParseEvent(json).Event);
+        foreach (var invalid in new[] { "javascript:alert(1)", "data:image/svg+xml,<svg onload=evil()>", "https://example.test/image.png", png + "<script>" })
+            Assert.Throws<InvalidOperationException>(() => UiBridgeCodec.SerializeEvent("e", capture with { ViewportImage = invalid }));
+        var message = new MessageCommittedEvent(new BridgeChatMessage("m", "assistant", "Capture", ViewportImage: png));
+        Assert.Equal(message, UiBridgeCodec.ParseEvent(UiBridgeCodec.SerializeEvent("e", message)).Event);
+    }
+
+    [Fact]
+    public void SummaryAndSkillMetadataRejectSecretsToolsImagesAndUnknownScopes()
+    {
+        var node = JsonNode.Parse(UiBridgeCodec.SerializeEvent("e", Hydrated()))!;
+        foreach (var field in new[] { "apiKey", "tools", "viewportImage", "arguments" })
+        {
+            var altered = node.DeepClone(); altered["payload"]!["sessionSummary"]![0]![field] = "secret-sentinel";
+            var error = Assert.Throws<InvalidOperationException>(() => UiBridgeCodec.ParseEvent(altered.ToJsonString()));
+            Assert.DoesNotContain("secret-sentinel", error.ToString());
+        }
+        var scope = node.DeepClone(); scope["payload"]!["skills"]![0]!["scope"] = "Unknown";
+        Assert.Throws<InvalidOperationException>(() => UiBridgeCodec.ParseEvent(scope.ToJsonString()));
+        Assert.Throws<InvalidOperationException>(() => UiBridgeCodec.SerializeEvent("e", Hydrated() with { SessionSummary = [new("tool", "raw args")] }));
+        Assert.Throws<InvalidOperationException>(() => UiBridgeCodec.SerializeEvent("e", Hydrated() with { SessionSummary = [new("assistant", new string('x', 1201))] }));
+        Assert.Throws<InvalidOperationException>(() => UiBridgeCodec.SerializeEvent("e", Hydrated() with { SessionSummary = Enumerable.Repeat(new BridgeSessionSummary("user", "x"), 41).ToArray() }));
+        Assert.Throws<InvalidOperationException>(() => UiBridgeCodec.SerializeEvent("e", new RunStateChangedEvent(true, CanUndoLastTurn: true)));
+    }
+
     private static HydratedEvent Hydrated() => new("en", new SettingsSummary(true, "OpenAiCompatible", "https://example.com/v1", "m"),
         [new BridgeModelDescriptor("m", "Model", "OpenAiCompatible")],
-        [new BridgeSkillMetadata("cad-sync", "/sync", "Sync", "同步", "Inspect", "检查")], false, "Document", "Millimeters");
+        [new BridgeSkillMetadata("cad-sync", "/sync", "Sync", "同步", "Inspect", "检查")], false, "Document", "Millimeters", false, "document-7", [new BridgeSessionSummary("user", "Sanitized request")]);
 
     private static bool HasSecretField(JsonElement item) => item.ValueKind switch
     {

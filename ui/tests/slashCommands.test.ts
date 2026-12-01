@@ -8,7 +8,7 @@ const skills: SkillMetadata[] = ['sync', 'drawing', 'grasshopper', 'audit'].map(
   id: name,
   slashCommand: `/${name}`,
   name: `${name} skill`,
-  nameZh: `${name} 中文`,
+  scope: 'BuiltIn', nameZh: `${name} 中文`,
   description: `${name} description`,
   descriptionZh: `${name} 说明`,
 }));

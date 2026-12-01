@@ -10,6 +10,7 @@ public sealed class RhinoTransactionScope : ITransactionScope
     private readonly uint _expectedSerial;
     private readonly string _locale;
     private readonly Action? _onClosed;
+    private readonly Action<uint>? _onCommitted;
     private readonly TransactionLifecycle _lifecycle;
     private uint _record;
     private bool _markerAdded;
@@ -17,12 +18,13 @@ public sealed class RhinoTransactionScope : ITransactionScope
     private bool _released;
 
     internal RhinoTransactionScope(RhinoDoc document, uint expectedSerial, string locale,
-        Action? onClosed = null)
+        Action? onClosed = null, Action<uint>? onCommitted = null)
     {
         _document = document;
         _expectedSerial = expectedSerial;
         _locale = locale;
         _onClosed = onClosed;
+        _onCommitted = onCommitted;
         _lifecycle = new TransactionLifecycle(BeginCore, () => Finish(false), () => Finish(true));
     }
 
@@ -67,6 +69,7 @@ public sealed class RhinoTransactionScope : ITransactionScope
             var record = _record;
             if (!_document.EndUndoRecord(record)) throw HostMessages.Error("host.undoCleanupFailed", _locale);
             _record = 0;
+            if (!rollback) _onCommitted?.Invoke(record);
             if (rollback && _markerAdded && !_document.Undo()) throw HostMessages.Error("host.undoCleanupFailed", _locale);
             _document.Views.Redraw();
         }

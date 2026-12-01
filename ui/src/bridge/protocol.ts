@@ -21,6 +21,7 @@ export interface SkillMetadata {
   nameZh: string;
   description: string;
   descriptionZh: string;
+  scope: 'BuiltIn' | 'UserGlobal' | 'ProjectLocal';
 }
 
 export interface PlanStep {
@@ -35,7 +36,10 @@ export interface ChatMessage {
   text: string;
   isError?: boolean;
   plan?: PlanStep[];
+  viewportImage?: string;
 }
+
+export interface SessionSummary { role: 'user' | 'assistant'; text: string }
 
 export interface Approval {
   approvalId: string;
@@ -55,6 +59,7 @@ export interface ToolActivity {
   name: string;
   status: 'running' | 'done' | 'error';
   summary: string;
+  viewportImage?: string;
 }
 
 export interface Metrics {
@@ -82,17 +87,19 @@ export type UiToHostRequest =
   | { type: 'focusObject'; payload: { objectId: string } }
   | { type: 'previewDiff'; payload: { enabled: boolean } }
   | { type: 'saveSettings'; payload: { providerKind: string; baseUrl: string; modelId: string; apiKey?: string; locale: Locale } }
+  | { type: 'undoLastTurn'; payload: Record<string, never> }
+  | { type: 'reloadSkills'; payload: Record<string, never> }
   | { type: 'refreshModels'; payload: Record<string, never> };
 
 export type HostToUiEvent =
-  | { type: 'hydrated'; payload: { locale: Locale; settingsSummary: SettingsSummary; models: ModelDescriptor[]; skills: SkillMetadata[]; yolo: boolean; documentName: string; units: string } }
+  | { type: 'hydrated'; payload: { locale: Locale; settingsSummary: SettingsSummary; models: ModelDescriptor[]; skills: SkillMetadata[]; yolo: boolean; documentName: string; units: string; canUndoLastTurn: boolean; documentId: string; sessionSummary?: SessionSummary[] } }
   | { type: 'streamDelta'; payload: { messageId: string; textDelta: string } }
   | { type: 'messageCommitted'; payload: { message: ChatMessage } }
   | { type: 'toolActivity'; payload: ToolActivity }
   | { type: 'approvalRequested'; payload: Approval }
   | { type: 'diffUpdated'; payload: ObjectDiff }
   | { type: 'metricsUpdated'; payload: Metrics }
-  | { type: 'runStateChanged'; payload: { busy: boolean; outcome?: string } };
+  | { type: 'runStateChanged'; payload: { busy: boolean; outcome?: string; canUndoLastTurn: boolean } };
 
 /** All messages crossing the WebView boundary use this envelope. */
 export interface BridgeEnvelope {

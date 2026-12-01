@@ -2,6 +2,7 @@ import type {
   Approval, ChatMessage, HostToUiEvent, Locale, Metrics, ModelDescriptor, ObjectDiff,
   PlanStep, SettingsSummary, SkillMetadata, ToolActivity,
 } from '../bridge/protocol';
+import { isViewportImage } from '../bridge/viewportImage';
 
 export interface AppState {
   locale: Locale;
@@ -10,6 +11,11 @@ export interface AppState {
   skills: SkillMetadata[];
   yolo: boolean;
   documentName: string;
+  documentId: string;
+  canUndoLastTurn: boolean;
+  sessionRestored: boolean;
+  skillsDrawerOpen: boolean;
+  lightboxImage: string | null;
   units: string;
   messages: ChatMessage[];
   tools: ToolActivity[];
@@ -25,6 +31,9 @@ export type StoreAction = HostToUiEvent
   | { type: 'localeChanged'; payload: { locale: Locale } }
   | { type: 'approvalResolved'; payload: { approvalId: string } }
   | { type: 'executionModeChanged'; payload: { yolo: boolean } }
+  | { type: 'skillsDrawerChanged'; payload: { open: boolean } }
+  | { type: 'lightboxChanged'; payload: { image: string | null } }
+  | { type: 'undoRequested'; payload: Record<string, never> }
   | { type: 'chatCleared'; payload: Record<string, never> };
 
 export function createInitialState(): AppState {
@@ -35,7 +44,7 @@ export function createInitialState(): AppState {
     messages: [], tools: [], approvals: [], plan: [],
     diff: { created: [], modified: [], deleted: [] },
     metrics: { inputTokens: null, outputTokens: null, cachedInputTokens: null, callsWithUsage: 0, callsWithoutUsage: 0, wallTimeMs: 0 },
-    busy: false,
+    busy: false, documentId: '', canUndoLastTurn: false, sessionRestored: false, skillsDrawerOpen: false, lightboxImage: null,
   };
 }
 
@@ -55,6 +64,7 @@ function copyPlan(plan: PlanStep[]): PlanStep[] {
 function copyMessage(message: ChatMessage): ChatMessage {
   const result: ChatMessage = { id: message.id, role: message.role, text: message.text };
   if (message.isError !== undefined) result.isError = message.isError;
+  if (isViewportImage(message.viewportImage)) result.viewportImage = message.viewportImage;
   if (message.plan !== undefined) result.plan = copyPlan(message.plan);
   return result;
 }
@@ -69,14 +79,18 @@ export function reducer(state: AppState, action: StoreAction): AppState {
   switch (action.type) {
     case 'hydrated': {
       const payload = action.payload;
+      const reset = state.documentId !== payload.documentId || payload.sessionSummary !== undefined;
+      const base = reset ? { ...state, ...createInitialState(), skillsDrawerOpen: state.skillsDrawerOpen } : state;
+      const restored = payload.sessionSummary?.map((entry, index) => ({ id: `restored-${index}`, role: entry.role, text: entry.text }));
       return {
-        ...state, locale: payload.locale, settings: copySettings(payload.settingsSummary),
+        ...base, ...(restored ? { messages: restored, sessionRestored: restored.length > 0 } : {}), locale: payload.locale, settings: copySettings(payload.settingsSummary),
         models: payload.models.map(model => ({ id: model.id, displayName: model.displayName, providerKind: model.providerKind })),
         skills: payload.skills.map(skill => ({
           id: skill.id, slashCommand: skill.slashCommand, name: skill.name, nameZh: skill.nameZh,
-          description: skill.description, descriptionZh: skill.descriptionZh,
+          description: skill.description, descriptionZh: skill.descriptionZh, scope: skill.scope,
         })),
         yolo: payload.yolo, documentName: payload.documentName, units: payload.units,
+        documentId: payload.documentId, canUndoLastTurn: payload.canUndoLastTurn,
       };
     }
     case 'streamDelta': {
@@ -95,8 +109,9 @@ export function reducer(state: AppState, action: StoreAction): AppState {
       };
     }
     case 'toolActivity': {
-      const { toolCallId, name, status, summary } = action.payload;
-      return { ...state, tools: upsert(state.tools, { toolCallId, name, status, summary }, item => item.toolCallId === toolCallId) };
+      const { toolCallId, name, status, summary, viewportImage } = action.payload;
+      const image = isViewportImage(viewportImage) ? { viewportImage } : {};
+      return { ...state, tools: upsert(state.tools, { toolCallId, name, status, summary, ...image }, item => item.toolCallId === toolCallId) };
     }
     case 'approvalRequested': {
       const { approvalId, kind, title, description, nonBypassable } = action.payload;
@@ -119,9 +134,15 @@ export function reducer(state: AppState, action: StoreAction): AppState {
     case 'runStateChanged': {
       const { outcome: _previousOutcome, ...next } = state;
       return action.payload.outcome === undefined
-        ? { ...next, busy: action.payload.busy }
-        : { ...next, busy: action.payload.busy, outcome: action.payload.outcome };
+        ? { ...next, busy: action.payload.busy, canUndoLastTurn: !action.payload.busy && action.payload.canUndoLastTurn }
+        : { ...next, busy: action.payload.busy, outcome: action.payload.outcome, canUndoLastTurn: !action.payload.busy && action.payload.canUndoLastTurn };
     }
+    case 'skillsDrawerChanged':
+      return { ...state, skillsDrawerOpen: action.payload.open, lightboxImage: null };
+    case 'lightboxChanged':
+      return { ...state, lightboxImage: isViewportImage(action.payload.image) ? action.payload.image : null, skillsDrawerOpen: false };
+    case 'undoRequested':
+      return { ...state, canUndoLastTurn: false };
     case 'localeChanged':
       return { ...state, locale: action.payload.locale };
     case 'executionModeChanged':
@@ -129,7 +150,7 @@ export function reducer(state: AppState, action: StoreAction): AppState {
     case 'chatCleared':
       return {
         ...createInitialState(), locale: state.locale, settings: state.settings, models: state.models,
-        skills: state.skills, yolo: state.yolo, documentName: state.documentName, units: state.units,
+        skills: state.skills, yolo: state.yolo, documentName: state.documentName, documentId: state.documentId, units: state.units,
       };
   }
 }
