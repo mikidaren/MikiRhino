@@ -5,6 +5,7 @@ public static class McpI18n
     private static readonly IReadOnlyDictionary<string, (string En, string Zh)> Messages = new Dictionary<string, (string, string)>
     {
         ["mcp.discoveryInvalid"] = ("MCP discovery requires a private regular file, a loopback endpoint and a valid running process.", "MCP 自动发现需要仅当前用户可访问的普通文件、回环端点及有效进程。"),
+        ["mcp.discoveryWriteFailed"] = ("MCP discovery could not be published (stage: {0}, code: 0x{1:X8}).", "无法发布 MCP 自动发现文件（阶段：{0}，代码：0x{1:X8}）。"),
         ["mcp.options"] = ("MCP requires 127.0.0.1, a valid port and bounded request limits.", "MCP 需要 127.0.0.1、有效端口和受限的请求参数。"),
         ["mcp.document"] = ("MCP requires a nonzero, explicitly bound document identity.", "MCP 需要显式绑定的非零文档标识。"),
         ["mcp.state"] = ("The MCP server is not in a valid state for this operation.", "MCP 服务器当前状态不允许此操作。"),

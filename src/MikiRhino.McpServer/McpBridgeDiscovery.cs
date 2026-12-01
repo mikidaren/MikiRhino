@@ -26,9 +26,11 @@ public static class McpBridgeDiscovery
         lock (Sync)
         {
             string? temporary = null;
+            var stage = "validate";
             try
             {
                 Validate(descriptor);
+                stage = "path";
                 path = SafePath(path);
                 using var ownership = OwnPath(path);
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -37,17 +39,38 @@ public static class McpBridgeDiscovery
                 var bytes = JsonSerializer.SerializeToUtf8Bytes(descriptor, Json);
                 if (bytes.Length > MaximumBytes) throw McpI18n.Error("mcp.discoveryInvalid");
                 // Permissions are applied at creation, before even the first credential byte is written.
+                stage = "create";
                 using (var stream = CreatePrivate(temporary))
                 {
+                    stage = "write";
                     stream.Write(bytes);
                     stream.Flush(flushToDisk: true);
                 }
+                stage = "path";
                 _ = SafePath(path);
                 _ = SafePath(temporary);
-                File.Move(temporary, path, overwrite: true);
+                stage = "move";
+                try { File.Move(temporary, path, overwrite: true); }
+                catch (Exception error) when (OperatingSystem.IsWindows() && McpBridgeWindowsPublication.IsOpenFileConflict(error))
+                {
+                    stage = "windows.path";
+                    _ = SafePath(path);
+                    _ = SafePath(temporary);
+                    stage = "windows.rename";
+                    McpBridgeWindowsPublication.Replace(temporary, path);
+                }
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or JsonException or InvalidOperationException)
-            { throw McpI18n.Error("mcp.discoveryInvalid"); }
+            {
+                // Only fixed stage identifiers and numeric error codes survive. Native exceptions
+                // can contain filenames; never retain them as InnerException or diagnostic text.
+                var failureStage = error.Data["discoveryStage"] as string ?? stage;
+                var failure = new InvalidOperationException(McpI18n.Text("mcp.discoveryWriteFailed", "en", failureStage, error.HResult));
+                failure.Data["i18nKey"] = "mcp.discoveryWriteFailed";
+                failure.Data["discoveryStage"] = failureStage;
+                failure.Data["hResult"] = error.HResult;
+                throw failure;
+            }
             finally
             {
                 if (temporary is not null)

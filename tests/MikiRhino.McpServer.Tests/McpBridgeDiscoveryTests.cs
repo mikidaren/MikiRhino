@@ -68,6 +68,51 @@ public sealed class McpBridgeDiscoveryTests : IDisposable
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PublicationReplacesAnOpenGenerationAndPreservesTheNewPrivatePermissions(bool loosenOldPermissions)
+    {
+        var path = Path.Combine(_directory, "mcp-桥接.json");
+        McpBridgeDiscovery.Write(Descriptor, path);
+        if (loosenOldPermissions)
+        {
+            if (OperatingSystem.IsWindows()) AddInheritedWindowsPermission(path);
+            else File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead);
+        }
+        using var heldReader = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        var replacement = Descriptor with { Token = "new-private-native-token-fixture", ActiveDocumentName = "新文件.3dm" };
+
+        // The old handle stays open throughout publication; success cannot depend on a retry
+        // eventually finding a gap between readers. It must still refer to the complete old file.
+        McpBridgeDiscovery.Write(replacement, path);
+        using var original = JsonDocument.Parse(heldReader);
+        Assert.Equal(Descriptor.Token, original.RootElement.GetProperty("token").GetString());
+        Assert.Equal(Descriptor.ActiveDocumentName, original.RootElement.GetProperty("activeDocumentName").GetString());
+        var current = Assert.IsType<McpBridgeDescriptor>(McpBridgeDiscovery.TryReadLive(path));
+        Assert.Equal(replacement.Token, current.Token);
+        Assert.Equal(replacement.ActiveDocumentName, current.ActiveDocumentName);
+        if (OperatingSystem.IsWindows()) AssertPrivateWindows(path);
+        else Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(path));
+        Assert.Single(Directory.GetFiles(_directory));
+    }
+
+    [Fact]
+    public void PublicationFailureReportsOnlyTheStageAndNumericCode()
+    {
+        Directory.CreateDirectory(Pathname);
+        var error = Assert.Throws<InvalidOperationException>(() => McpBridgeDiscovery.Write(Descriptor, Pathname));
+        Assert.Null(error.InnerException);
+        Assert.DoesNotContain(Pathname, error.ToString());
+        Assert.DoesNotContain(Descriptor.Token, error.ToString());
+        Assert.Equal("mcp.discoveryWriteFailed", error.Data["i18nKey"]);
+        Assert.IsType<string>(error.Data["discoveryStage"]);
+        Assert.IsType<int>(error.Data["hResult"]);
+        Assert.Contains("0x", error.Message);
+        Assert.Empty(Directory.GetFiles(_directory));
+        Assert.True(Directory.Exists(Pathname));
+    }
+
+    [Theory]
     [InlineData("http://example.com/mcp")]
     [InlineData("https://example.com/mcp")]
     [InlineData("http://127.0.0.2:8000/mcp")]
