@@ -114,12 +114,18 @@ internal sealed class OptionsToolsAdapter(RhinoCadHost host, RhinoPreviewConduit
                 !x.TryGetProperty("summary", out _))) throw Error("options.invalid");
         var candidates = input.Options.Select(x => new DesignOption(Guid.NewGuid().ToString("N"), x.Code, x.Title,
             x.Summary, x.ThumbnailDataUrl, x.Metrics, x.SourceKind, x.TargetId, x.ParameterValues, x.PreviewObjectIds)).ToArray();
-        var set = new DesignOptionSet(Guid.NewGuid().ToString("N"), input.Title, null, false, candidates);
+        return Present(new DesignOptionSet(Guid.NewGuid().ToString("N"), input.Title, null, false, candidates), token);
+    }
+
+    internal ToolCallResult Present(DesignOptionSet set, CancellationToken token, DesignOptionBinding? measuredBinding = null)
+    {
+        var candidates = set.Options;
         var ghTargets = candidates.Where(x => x.SourceKind == DesignOptionSourceKind.GrasshopperParameters).Select(x => x.TargetId).Distinct().ToArray();
         if (ghTargets.Length > 1) throw Error("options.invalid");
         string? ghRevision = null;
         if (ghTargets.Length > 0) ghRevision = new GrasshopperToolsAdapter(host, locale).ReadParameterControlsSnapshot(ghTargets[0]).Revision;
         var binding = new DesignOptionBinding(host.DocumentSerial, ParameterInteractionController.DocumentRevision(host.BoundDocument()), ghTargets.FirstOrDefault(), ghRevision);
+        if (measuredBinding is not null && binding != measuredBinding) throw Error("options.stale");
         // Validate before any native mutation or registration, including duplicate codes and malformed PNGs.
         var validation = new DesignOptionStore(locale); validation.Present(set, binding);
         foreach (var option in candidates.Where(x => x.SourceKind == DesignOptionSourceKind.RhinoPreviewGeometry))

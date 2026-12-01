@@ -59,7 +59,8 @@ internal sealed partial class GrasshopperToolsAdapter
             return result;
         }
         var previous = GetOptional(canvas!, "Document");
-        if (previous is not null) { RequireIdentity(previous, RuntimeId(previous)); RequireIdle(previous); }
+        // This graph is only the canvas to restore on failure. The new graph owns the edit and solve.
+        if (previous is not null) { RequireCanvasIdentity(previous, RuntimeId(previous)); RequireIdle(previous); }
         var plan = compiler.CompileToLivePlan(recipe, layout);
         return CommitLiveGraph(builder!, canvas!, previous, null, plan, validation.Warnings, file, path, xml, token);
     }

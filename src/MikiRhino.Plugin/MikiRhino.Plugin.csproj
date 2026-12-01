@@ -30,6 +30,7 @@
     <ProjectReference Include="../MikiRhino.Tools.Site/MikiRhino.Tools.Site.csproj" />
     <ProjectReference Include="../MikiRhino.Tools.Grasshopper/MikiRhino.Tools.Grasshopper.csproj" />
     <ProjectReference Include="../MikiRhino.Tools.Options/MikiRhino.Tools.Options.csproj" />
+    <ProjectReference Include="../MikiRhino.Tools.Analysis/MikiRhino.Tools.Analysis.csproj" />
     <!-- Rhino supplies these SDK assemblies at runtime. Keep the reference-only boundary
          and the scoped compatibility setting prescribed by S2-01. -->
     <PackageReference Include="RhinoCommon" Version="8.21.25188.17001" ExcludeAssets="runtime" NoWarn="NU1701" Condition="'$(RhinoTarget)' == 'rh8'" />

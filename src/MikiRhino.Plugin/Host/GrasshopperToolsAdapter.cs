@@ -148,7 +148,8 @@ internal sealed partial class GrasshopperToolsAdapter(RhinoCadHost host, string 
     }
 
     private ToolCallResult ApplyParameters(object document, IReadOnlyList<GhParameterPatch> patches, CancellationToken cancellationToken,
-        bool previewOnly = false, RhinoPreviewConduit? preview = null, string? expectedRevision = null, Action? readbackGuard = null)
+        bool previewOnly = false, RhinoPreviewConduit? preview = null, string? expectedRevision = null, Action? readbackGuard = null,
+        Action<ParameterPreviewGeometry>? measure = null)
     {
         RequireRevision(document, expectedRevision);
         if (patches.Any(patch => !patch.ClampedOrValid)) return Result(false, new { applied = false, patches });
@@ -179,7 +180,7 @@ internal sealed partial class GrasshopperToolsAdapter(RhinoCadHost host, string 
             readbackGuard?.Invoke();
             return patches.All(patch => graph.Parameters.Any(control => control.InstanceGuid == patch.InstanceGuid && SameValue(control.CurrentValue, patch.Value!.Value)));
         },
-            () => true, new { patches }, cancellationToken, previewOnly, preview, expectedRevision);
+            () => true, new { patches }, cancellationToken, previewOnly, preview, expectedRevision, measure);
     }
 
     private ToolCallResult Script(JsonElement arguments, CancellationToken cancellationToken)
@@ -219,7 +220,8 @@ internal sealed partial class GrasshopperToolsAdapter(RhinoCadHost host, string 
 
     private ToolCallResult Mutate(object document, GhGraphSnapshot before, object[] targets, Action apply,
         Func<GhGraphSnapshot, bool> verify, Func<bool> verifySourceRollback, object changes, CancellationToken cancellationToken,
-        bool previewOnly = false, RhinoPreviewConduit? preview = null, string? expectedRevision = null)
+        bool previewOnly = false, RhinoPreviewConduit? preview = null, string? expectedRevision = null,
+        Action<ParameterPreviewGeometry>? measure = null)
     {
         RequireIdentity(document, before.RuntimeId!);
         RequireIdle(document);
@@ -291,6 +293,13 @@ internal sealed partial class GrasshopperToolsAdapter(RhinoCadHost host, string 
                         foreach (var id in modifiedIds) previewGeometry.Add(id, PreviewKind.Modify, host.FindObject(id).Geometry);
                         foreach (var id in deletedIds) previewGeometry.Add(id, PreviewKind.Delete,
                             deletedGeometry.GetValueOrDefault(id) ?? throw Error("gh.readbackFailed"));
+                        if (measure is not null)
+                        {
+                            if (after.Diagnostics.Any(item => item.Level == GhDiagnosticLevel.Error)) throw Error("gh.solveFailed");
+                            measure(previewGeometry);
+                            var measured = new ToolCallResult(true, "{}");
+                            return (measured, measured);
+                        }
                         var evaluated = Result(true, new { applied = false, preview = true, changes, graph = after, capturedGeometryCount = previewGeometry.Count,
                             gfaM2 = Metric(document, "gfam2", "gfa(m²)", "gfa(m2)"), wwrPct = Metric(document, "wwrpct", "wwr%", "wwr(%)") });
                         finalizationResult = evaluated;
@@ -346,6 +355,7 @@ internal sealed partial class GrasshopperToolsAdapter(RhinoCadHost host, string 
             if (previewOnly)
             {
                 RequireIdentity(document, before.RuntimeId!); cancellationToken.ThrowIfCancellationRequested();
+                if (measure is not null) return committedResult!;
                 var evaluated = Result(true, new { applied = false, preview = true, changes, graph = after, restoredGraph, capturedGeometryCount = previewGeometry.Count });
                 previewGeometry.Publish(preview!);
                 committedResult = finalizationResult = evaluated;
@@ -481,12 +491,23 @@ internal sealed partial class GrasshopperToolsAdapter(RhinoCadHost host, string 
         return canvas is null ? throw Error("gh.noDocument") : GetOptional(canvas, "Document") ?? throw Error("gh.noDocument");
     }
 
-    private void RequireIdentity(object document, string expected)
+    private RhinoDoc RequireCanvasIdentity(object document, string expected)
     {
         var rhino = host.BoundDocument();
-        if (!ReferenceEquals(document, ActiveDocument()) || RuntimeId(document) != expected ||
-            GetOptional(document, "RhinoDocument") is RhinoDoc bound && bound.RuntimeSerialNumber != rhino.RuntimeSerialNumber)
+        GoalGraphOwnership.RequireActiveCanvas(document, ActiveDocument(), expected, RuntimeId(document), locale);
+        return rhino;
+    }
+
+    private void RequireIdentity(object document, string expected)
+    {
+        var rhino = RequireCanvasIdentity(document, expected);
+        if (GetOptional(document, "RhinoDocument") is RhinoDoc bound && bound.RuntimeSerialNumber != rhino.RuntimeSerialNumber)
             throw Error("gh.documentChanged");
+        if (GoalOwnership.For(document) is { } source)
+        {
+            ManagedGraphs.TryGetValue(document, out var owner);
+            source.Require(expected, Get<Guid>(document, "DocumentID"), rhino.RuntimeSerialNumber, owner?.RhinoSerial, locale);
+        }
     }
 
     private void RequireIdle(object document)

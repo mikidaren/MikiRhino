@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFramework>net8.0</TargetFramework><IsPackable>false</IsPackable><IsTestProject>true</IsTestProject><TreatWarningsAsErrors>true</TreatWarningsAsErrors></PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" PrivateAssets="all" />
+    <ProjectReference Include="../../src/MikiRhino.Tools.Analysis/MikiRhino.Tools.Analysis.csproj" />
+    <ProjectReference Include="../../src/MikiRhino.Skills/MikiRhino.Skills.csproj" />
+    <ProjectReference Include="../../src/MikiRhino.Tools.Options/MikiRhino.Tools.Options.csproj" />
+    <ProjectReference Include="../../src/MikiRhino.Tools.Grasshopper/MikiRhino.Tools.Grasshopper.csproj" />
+    <Compile Include="../../src/MikiRhino.Plugin/Host/GoalGraphOwnership.cs" Link="GoalGraphOwnership.cs" />
+    <Compile Include="../../src/MikiRhino.Plugin/Host/GoalSeekOptionSet.cs" Link="GoalSeekOptionSet.cs" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

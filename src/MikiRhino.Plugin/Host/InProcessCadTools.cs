@@ -3,6 +3,8 @@ using MikiRhino.Host.Abstractions;
 using MikiRhino.OpenBim;
 using MikiRhino.OpenBim.Localization;
 using MikiRhino.Skills.Model;
+using MikiRhino.Tools.Analysis;
+using MikiRhino.Tools.Analysis.Localization;
 using MikiRhino.Tools.Ifc;
 using MikiRhino.Tools.Ifc.Localization;
 using MikiRhino.Tools.Drawing;
@@ -32,6 +34,7 @@ public sealed class InProcessCadTools(RhinoCadHost host, RhinoPreviewConduit pre
         .Concat(GrasshopperToolDefinitions.ForLocale(locale))
         .Concat(SiteToolDefinitions.ForLocale(locale))
         .Concat(OptionsToolDefinitions.ForLocale(locale))
+        .Concat(AnalysisToolDefinitions.ForLocale(locale))
         .ToArray();
     private readonly SyncToolsAdapter _sync = new(host, preview, locale);
     private readonly IfcToolsAdapter _ifc = new(host, locale);
@@ -54,6 +57,13 @@ public sealed class InProcessCadTools(RhinoCadHost host, RhinoPreviewConduit pre
         if (name == "openbim_export_ifc")
             return _ifc.ExportAsync(ownedArguments, operation => ExecuteOnUiThread(operation, context, preserveCompletedResult: true), context.CancellationToken);
         if (name == "site_fetch_osm") return _site.ImportAsync(ownedArguments, context);
+        if (name is "analysis_solar_hours" or "analysis_view_quality" or "parametric_goal_seek")
+            return ExecuteOnUiThread(() =>
+            {
+                var descriptor = _tools.Single(tool => tool.Name == name);
+                if (!ToolArgumentValidator.IsValid(ownedArguments, descriptor.Parameters)) throw HostMessages.Error("host.invalidArguments", locale);
+                return new AnalysisToolsAdapter(host, preview, Options, locale).Invoke(name, ownedArguments, context.CancellationToken);
+            }, context, preserveCompletedResult: true);
         return ExecuteOnUiThread(() =>
         {
             var descriptor = _tools.SingleOrDefault(tool => tool.Name == name)
@@ -105,6 +115,7 @@ public sealed class InProcessCadTools(RhinoCadHost host, RhinoPreviewConduit pre
                 completion.TrySetResult(new(false, JsonSerializer.Serialize(new
                 {
                     error = key.StartsWith("options.", StringComparison.Ordinal) ? OptionsI18n.Text(key, locale)
+                        : key.StartsWith("analysis.", StringComparison.Ordinal) ? AnalysisI18n.Text(key, locale)
                         : key.StartsWith("drawing.", StringComparison.Ordinal) ? DrawingI18n.Text(key, locale)
                         : key.StartsWith("gh.", StringComparison.Ordinal) ? GhI18n.Text(key, locale)
                         : key.StartsWith("openbim.", StringComparison.Ordinal) ? OpenBimI18n.Text(key, locale)
