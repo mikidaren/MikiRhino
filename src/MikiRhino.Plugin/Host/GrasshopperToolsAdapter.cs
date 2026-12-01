@@ -1,6 +1,8 @@
 using System.Collections;
 using System.Globalization;
 using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using MikiRhino.Host.Abstractions;
@@ -11,6 +13,7 @@ using MikiRhino.Tools.Grasshopper.Models;
 using MikiRhino.Tools.Grasshopper.Serialization;
 using Rhino;
 using Rhino.DocObjects;
+using Rhino.Geometry;
 
 namespace MikiRhino.Plugin.Host;
 
@@ -20,10 +23,13 @@ internal sealed class GrasshopperToolsAdapter(RhinoCadHost host, string locale)
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     { Converters = { new JsonStringEnumConverter() } };
 
-    public ToolCallResult Invoke(string name, JsonElement arguments, CancellationToken cancellationToken)
+    public ToolCallResult Invoke(string name, JsonElement arguments, CancellationToken cancellationToken,
+        bool previewOnly = false, RhinoPreviewConduit? preview = null, string? expectedRevision = null)
     {
         host.BoundDocument();
         cancellationToken.ThrowIfCancellationRequested();
+        if (previewOnly && (name != "gh_set_parameters" || preview is null) || expectedRevision is not null && name != "gh_set_parameters")
+            throw Error("gh.invalidArguments");
         switch (name)
         {
             case "gh_inspect_graph":
@@ -50,10 +56,69 @@ internal sealed class GrasshopperToolsAdapter(RhinoCadHost host, string locale)
                     if (flag.ValueKind is not (JsonValueKind.True or JsonValueKind.False)) throw Error("gh.invalidArguments");
                     clamp = flag.GetBoolean();
                 }
-                return ApplyParameters(document, new GhParameterPatchPlanner().Plan(ReadGraph(document), requests, clamp, locale), cancellationToken);
+                return ApplyParameters(document, new GhParameterPatchPlanner().Plan(ReadGraph(document), requests, clamp, locale),
+                    cancellationToken, previewOnly, preview, expectedRevision);
             case "gh_patch_script_component": return Script(arguments, cancellationToken);
             default: throw Error("gh.invalidArguments");
         }
+    }
+
+    /// <summary>Revision of serialized persistent objects, supported script sources and editable control schema.</summary>
+    public string ParameterRevision()
+    {
+        host.BoundDocument(); var document = ActiveDocument(); RequireIdle(document);
+        var result = ParameterRevision(document); RequireIdentity(document, RuntimeId(document)); return result;
+    }
+
+    /// <summary>Reads controls and their revision from the same expected live graph without yielding the UI thread.</summary>
+    public (GhGraphSnapshot Graph, string Revision) ReadParameterControlsSnapshot(string expectedRuntimeId)
+    {
+        host.BoundDocument();
+        var document = ActiveDocument();
+        RequireIdentity(document, expectedRuntimeId); RequireIdle(document);
+        var graph = ReadGraph(document);
+        var revision = ParameterRevision(document);
+        RequireIdentity(document, expectedRuntimeId); RequireIdle(document);
+        return (graph, revision);
+    }
+
+    private string ParameterRevision(object document)
+    {
+        var objects = Objects(document);
+        var scripts = objects.Where(obj => new[] {
+            "GhPython.Component.ScriptingAncestorComponent", "ScriptComponents.Component_CSNET_Script",
+            "RhinoCodePluginGH.Components.Python3Component", "RhinoCodePluginGH.Components.IronPython2Component",
+            "RhinoCodePluginGH.Components.CSharpComponent", "RhinoCodePluginGH.Components.ScriptComponent"
+        }.Any(name => IsType(obj, name))).Select(obj =>
+            new GrasshopperScriptRevision(Get<Guid>(obj, "InstanceGuid"), GrasshopperScriptSource.Open(obj, locale).SourceHash));
+        return GrasshopperParameterRevision.Create(ReadGraph(document), scripts, locale, PersistentRevisions(objects));
+    }
+
+    private IEnumerable<GrasshopperPersistentRevision> PersistentRevisions(IEnumerable<object> objects)
+    {
+        var chunkType = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(assembly => assembly.GetName().Name == "GH_IO")?
+            .GetType("GH_IO.Serialization.GH_LooseChunk", throwOnError: false) ?? throw Error("gh.unsupportedApi");
+        var create = chunkType.GetConstructor([typeof(string)]) ?? throw Error("gh.unsupportedApi");
+        var bytes = 0L;
+        foreach (var obj in objects)
+        {
+            // Normal GH object serialization includes expressions, port modifiers and persistent data.
+            // Loose chunks omit document header/archive metadata and cannot store runtime messages.
+            var chunk = create.Invoke(["ParameterRevision"]);
+            try
+            {
+                if (Call(obj, "Write", chunk) is not true || Call(chunk, "Serialize_Xml") is not string xml) throw Error("gh.unsupportedApi");
+                var data = Encoding.UTF8.GetBytes(xml);
+                if ((bytes += data.Length) > 8 * 1024 * 1024) throw Error("gh.graphTooLarge");
+                yield return new(Get<Guid>(obj, "InstanceGuid"), Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant());
+            }
+            finally { (chunk as IDisposable)?.Dispose(); }
+        }
+    }
+
+    private void RequireRevision(object document, string? expected)
+    {
+        if (expected is not null && !string.Equals(expected, ParameterRevision(document), StringComparison.Ordinal)) throw Error("gh.documentChanged");
     }
 
     public ToolCallResult InvokeSkill(SkillDefinition skill, JsonElement arguments, CancellationToken cancellationToken)
@@ -71,13 +136,16 @@ internal sealed class GrasshopperToolsAdapter(RhinoCadHost host, string locale)
         return ApplyParameters(document, binding.Patches, cancellationToken);
     }
 
-    private ToolCallResult ApplyParameters(object document, IReadOnlyList<GhParameterPatch> patches, CancellationToken cancellationToken)
+    private ToolCallResult ApplyParameters(object document, IReadOnlyList<GhParameterPatch> patches, CancellationToken cancellationToken,
+        bool previewOnly = false, RhinoPreviewConduit? preview = null, string? expectedRevision = null)
     {
+        RequireRevision(document, expectedRevision);
         if (patches.Any(patch => !patch.ClampedOrValid)) return Result(false, new { applied = false, patches });
         var before = ReadGraph(document);
         var targets = patches.Select(patch => FindObject(document, patch.InstanceGuid!.Value)).ToArray();
         return Mutate(document, before, targets, () =>
         {
+            RequireRevision(document, expectedRevision);
             for (var index = 0; index < patches.Count; index++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -96,7 +164,7 @@ internal sealed class GrasshopperToolsAdapter(RhinoCadHost host, string locale)
                 if (attributes is not null) Call(attributes, "ExpireLayout");
             }
         }, graph => patches.All(patch => graph.Parameters.Any(control => control.InstanceGuid == patch.InstanceGuid && SameValue(control.CurrentValue, patch.Value!.Value))),
-            () => true, new { patches }, cancellationToken);
+            () => true, new { patches }, cancellationToken, previewOnly, preview, expectedRevision);
     }
 
     private ToolCallResult Script(JsonElement arguments, CancellationToken cancellationToken)
@@ -135,16 +203,22 @@ internal sealed class GrasshopperToolsAdapter(RhinoCadHost host, string locale)
     }
 
     private ToolCallResult Mutate(object document, GhGraphSnapshot before, object[] targets, Action apply,
-        Func<GhGraphSnapshot, bool> verify, Func<bool> verifySourceRollback, object changes, CancellationToken cancellationToken)
+        Func<GhGraphSnapshot, bool> verify, Func<bool> verifySourceRollback, object changes, CancellationToken cancellationToken,
+        bool previewOnly = false, RhinoPreviewConduit? preview = null, string? expectedRevision = null)
     {
         RequireIdentity(document, before.RuntimeId!);
         RequireIdle(document);
         var previousEnabled = Get<bool>(document, "Enabled");
         var previousModified = Get<bool>(document, "IsModified");
+        var rollbackTargets = previewOnly ? Objects(document) : targets;
+        if (previewOnly) GrasshopperPreviewSafety.RequireRestorable(rollbackTargets, locale);
+        var originalRevision = previewOnly ? ParameterRevision(document) : null;
         var undoUtil = Get<object>(document, "UndoUtil");
         var undoServer = Get<object>(document, "UndoServer");
         // Each generic record is built before editing. Combine their public actions into one private batch record.
-        var records = targets.Select(obj => Call(undoUtil, "CreateGenericObjectEvent", GhI18n.Text("gh.transactionTitle", locale), obj)!).ToArray();
+        // Preview owns all serializable original GH objects: a component can change its own
+        // persistent state during evaluation even when only a slider was directly edited.
+        var records = rollbackTargets.Select(obj => Call(undoUtil, "CreateGenericObjectEvent", GhI18n.Text("gh.transactionTitle", locale), obj)!).ToArray();
         var record = records[0];
         foreach (var extra in records.Skip(1))
             foreach (var action in Enumerate(Get<object>(extra, "Actions"))) Call(record, "AddAction", action);
@@ -153,6 +227,10 @@ internal sealed class GrasshopperToolsAdapter(RhinoCadHost host, string locale)
         _ = Method(undoServer, "RemoveRecord", [recordId]);
         _ = Method(undoUtil, "RecordEvent", [record]);
         GhGraphSnapshot? after = null;
+        GhGraphSnapshot? restoredGraph = null;
+        using var previewGeometry = new ParameterPreviewGeometry(locale);
+        var beforeGeometry = previewOnly ? ParameterPreviewGeometry.Snapshot(host.BoundDocument()) : null;
+        var deletedGeometry = new Dictionary<Guid, GeometryBase>();
         var beforeCad = RhinoState();
         var modifiedComponentIds = targets.Select(obj => Get<Guid>(obj, "InstanceGuid")).ToArray();
         var changedAttributes = new HashSet<Guid>();
@@ -160,13 +238,22 @@ internal sealed class GrasshopperToolsAdapter(RhinoCadHost host, string locale)
         {
             if (args.Document.RuntimeSerialNumber == host.DocumentSerial) changedAttributes.Add(args.RhinoObject.Id);
         }
+        void ObjectDeleted(object? sender, RhinoObjectEventArgs args)
+        {
+            if (previewOnly && args.TheObject.Document?.RuntimeSerialNumber == host.DocumentSerial &&
+                beforeCad.ContainsKey(args.ObjectId) && !deletedGeometry.ContainsKey(args.ObjectId))
+                deletedGeometry.Add(args.ObjectId, args.TheObject.Geometry.Duplicate());
+        }
         ITransactionScope? transaction = null;
         ToolCallResult? committedResult = null;
         ToolCallResult? finalizationResult = null;
         RhinoDoc.ModifyObjectAttributes += AttributesChanged;
+        if (previewOnly) RhinoDoc.DeleteRhinoObject += ObjectDeleted;
         try
         {
-            transaction = host.BeginTransaction(GhI18n.Text("gh.transactionTitle", locale));
+            transaction = previewOnly
+                ? RhinoTransactionScope.BeginPreview(host, GhI18n.Text("gh.transactionTitle", locale))
+                : host.BeginTransaction(GhI18n.Text("gh.transactionTitle", locale));
             committedResult = GrasshopperBatchTransaction.Execute(
                 transaction, action => WhileDisabled(document, action, previousEnabled),
                 () => { RequireIdentity(document, before.RuntimeId!); RequireIdle(document); }, apply,
@@ -179,10 +266,22 @@ internal sealed class GrasshopperToolsAdapter(RhinoCadHost host, string locale)
                     if (after.Diagnostics.Any(item => item.Level == GhDiagnosticLevel.Error && !oldErrors.Contains(item))) throw Error("gh.solveFailed");
                     Set(document, "IsModified", true);
                     var afterCad = RhinoState();
+                    var createdIds = afterCad.Keys.Except(beforeCad.Keys).Order().ToArray();
+                    var modifiedIds = afterCad.Keys.Intersect(beforeCad.Keys).Where(id => changedAttributes.Contains(id) || afterCad[id] != beforeCad[id]).Order().ToArray();
+                    var deletedIds = beforeCad.Keys.Except(afterCad.Keys).Order().ToArray();
+                    if (previewOnly)
+                    {
+                        CaptureSolvedGeometry(document, previewGeometry, cancellationToken);
+                        foreach (var id in createdIds) previewGeometry.Add(id, PreviewKind.Add, host.FindObject(id).Geometry);
+                        foreach (var id in modifiedIds) previewGeometry.Add(id, PreviewKind.Modify, host.FindObject(id).Geometry);
+                        foreach (var id in deletedIds) previewGeometry.Add(id, PreviewKind.Delete,
+                            deletedGeometry.GetValueOrDefault(id) ?? throw Error("gh.readbackFailed"));
+                        var evaluated = Result(true, new { applied = false, preview = true, changes, graph = after, capturedGeometryCount = previewGeometry.Count });
+                        finalizationResult = evaluated;
+                        return (evaluated, evaluated);
+                    }
                     var result = new ToolCallResult(true, GhOutputBudget.Serialize(new { applied = true, changes, modifiedComponentIds, graph = after }, JsonOptions, locale),
-                        CreatedIds: afterCad.Keys.Except(beforeCad.Keys).Order().ToArray(),
-                        ModifiedIds: afterCad.Keys.Intersect(beforeCad.Keys).Where(id => changedAttributes.Contains(id) || afterCad[id] != beforeCad[id]).Order().ToArray(),
-                        DeletedIds: beforeCad.Keys.Except(afterCad.Keys).Order().ToArray());
+                        CreatedIds: createdIds, ModifiedIds: modifiedIds, DeletedIds: deletedIds);
                     finalizationResult = result with
                     {
                         ContentText = GhOutputBudget.Serialize(new
@@ -203,6 +302,12 @@ internal sealed class GrasshopperToolsAdapter(RhinoCadHost host, string locale)
                     // Undo this private snapshot directly. Never pop the document's previous user undo event.
                     try { Call(record, "Undo", document); }
                     finally { Call(undoServer, "RemoveRecord", recordId); }
+                    if (previewOnly)
+                    {
+                        // Clear candidate outputs before restoring the native display in its
+                        // separately protected original-parameter solution below.
+                        Call(document, "ExpireSolution"); Call(document, "ExpirePreview", false);
+                    }
                 },
                 () =>
                 {
@@ -214,7 +319,21 @@ internal sealed class GrasshopperToolsAdapter(RhinoCadHost host, string locale)
                             current.InstanceGuid == old.InstanceGuid && SameValue(old.CurrentValue, current.CurrentValue))))
                         throw Error("gh.rollbackFailed");
                     Set(document, "IsModified", previousModified);
-                }, cancellationToken, locale);
+                    if (previewOnly)
+                    {
+                        ParameterPreviewGeometry.VerifyRestored(host.BoundDocument(), beforeGeometry!, locale);
+                        RequireRevision(document, originalRevision);
+                        restoredGraph = restored;
+                    }
+                }, cancellationToken, locale, previewOnly,
+                () => restoredGraph = RestorePreviewEvaluation(document, before, beforeGeometry!, originalRevision!, previousModified, previousEnabled));
+            if (previewOnly)
+            {
+                RequireIdentity(document, before.RuntimeId!); cancellationToken.ThrowIfCancellationRequested();
+                var evaluated = Result(true, new { applied = false, preview = true, changes, graph = after, restoredGraph, capturedGeometryCount = previewGeometry.Count });
+                previewGeometry.Publish(preview!);
+                committedResult = finalizationResult = evaluated;
+            }
         }
         catch (Exception failure) when (transaction is not null && failure is not OperationCanceledException && failure.Data["i18nKey"] as string != "gh.rollbackFailed")
         {
@@ -224,10 +343,99 @@ internal sealed class GrasshopperToolsAdapter(RhinoCadHost host, string locale)
         }
         finally
         {
+            if (previewOnly) RhinoDoc.DeleteRhinoObject -= ObjectDeleted;
+            foreach (var geometry in deletedGeometry.Values) geometry.Dispose();
             try { RhinoDoc.ModifyObjectAttributes -= AttributesChanged; }
             catch (Exception) when (committedResult is not null) { committedResult = finalizationResult!; }
         }
         return committedResult!;
+    }
+
+    private GhGraphSnapshot RestorePreviewEvaluation(object document, GhGraphSnapshot before,
+        ParameterPreviewSnapshot beforeGeometry, string originalRevision, bool previousModified, bool previousEnabled)
+    {
+        RequireIdentity(document, before.RuntimeId!); RequireIdle(document);
+        var objects = Objects(document);
+        GrasshopperPreviewSafety.RequireRestorable(objects, locale);
+        RequireRevision(document, originalRevision);
+        var undoUtil = Get<object>(document, "UndoUtil");
+        var undoServer = Get<object>(document, "UndoServer");
+        var records = objects.Select(obj => Call(undoUtil, "CreateGenericObjectEvent", GhI18n.Text("gh.transactionTitle", locale), obj)!).ToArray();
+        var record = records[0];
+        foreach (var extra in records.Skip(1))
+            foreach (var action in Enumerate(Get<object>(extra, "Actions"))) Call(record, "AddAction", action);
+        var recordId = Get<Guid>(record, "Guid");
+        GhGraphSnapshot? restoredGraph = null;
+        var transaction = RhinoTransactionScope.BeginPreview(host, GhI18n.Text("gh.transactionTitle", locale));
+        GrasshopperPreviewRestoration.Execute(transaction,
+            action => WhileDisabled(document, action, previousEnabled),
+            () =>
+            {
+                // Real evaluation restores component-owned display caches, which generic Undo
+                // and volatile parameter-tree copies cannot reconstruct. This is one extra
+                // synchronous solve, not a time bound or a sandbox for third-party components.
+                // Random/time-dependent outputs can differ from the earlier original solution.
+                Call(document, "NewSolution", true);
+                RequireIdentity(document, before.RuntimeId!); RequireIdle(document);
+                RequireRevision(document, originalRevision);
+                restoredGraph = ReadGraph(document);
+                var previousErrors = before.Diagnostics.Where(item => item.Level == GhDiagnosticLevel.Error).ToHashSet();
+                if (restoredGraph.Diagnostics.Any(item => item.Level == GhDiagnosticLevel.Error && !previousErrors.Contains(item)))
+                    throw Error("gh.solveFailed");
+            },
+            () =>
+            {
+                try { Call(record, "Undo", document); }
+                finally { Call(undoServer, "RemoveRecord", recordId); }
+            },
+            () =>
+            {
+                RequireIdentity(document, before.RuntimeId!);
+                ParameterPreviewGeometry.VerifyRestored(host.BoundDocument(), beforeGeometry, locale);
+                RequireRevision(document, originalRevision);
+                // Expire only the display cache; ExpireSolution here would erase the restored data.
+                Call(document, "ExpirePreview", false);
+                // GH ExpirePreview itself calls Modified(), so reset this flag afterward.
+                Set(document, "IsModified", previousModified);
+            }, locale);
+        host.BoundDocument().Views.Redraw();
+        return ReadGraph(document);
+    }
+
+    private void CaptureSolvedGeometry(object document, ParameterPreviewGeometry capture, CancellationToken cancellationToken)
+    {
+        var visited = 0;
+        foreach (var obj in Objects(document))
+        {
+            if (GetOptional(obj, "Hidden") is true) continue;
+            var parameters = GetOptional(obj, "Params");
+            IEnumerable<object> outputs = parameters is null ? [obj] : Enumerate(Get<object>(parameters, "Output"));
+            foreach (var output in outputs)
+            {
+                var data = GetOptional(output, "VolatileData");
+                if (data is null) continue;
+                // IGH_StructureEnumerator implements IEnumerable<IGH_Goo>, despite its name.
+                if (Call(data, "AllData", true) is not IEnumerable items) throw Error("gh.unsupportedApi");
+                foreach (var goo in items)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (++visited > 100000) throw Error("gh.graphTooLarge");
+                    if (goo is null || !goo.GetType().GetInterfaces().Any(type => type.FullName == "Grasshopper.Kernel.Types.IGH_GeometricGoo")) continue;
+                    var variable = Call(goo, "ScriptVariable");
+                    if (variable is GeometryBase geometry) capture.Add(Guid.NewGuid(), PreviewKind.Add, geometry);
+                    else
+                    {
+                        using GeometryBase? converted = variable switch
+                        {
+                            Point3d point => new Rhino.Geometry.Point(point), Line line => new LineCurve(line),
+                            Arc arc => new ArcCurve(arc), Circle circle => new ArcCurve(circle), Box box => box.ToBrep(),
+                            Rectangle3d rectangle => rectangle.ToNurbsCurve(), _ => null
+                        };
+                        if (converted is not null) capture.Add(Guid.NewGuid(), PreviewKind.Add, converted);
+                    }
+                }
+            }
+        }
     }
 
     private void WhileDisabled(object document, Action action, bool? restoreEnabled = null)

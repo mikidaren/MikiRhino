@@ -2,6 +2,7 @@ import './styles/theme.css';
 import { createHostBridge } from './bridge/hostBridge';
 import type { SendRequest } from './bridge/protocol';
 import { createStore } from './state/store';
+import type { BoundMarkupCapture } from './state/store';
 import { setLocale, t } from './i18n';
 import { createHeaderBar } from './components/HeaderBar';
 import { createChatTimeline } from './components/ChatTimeline';
@@ -12,27 +13,42 @@ import { createComposer } from './components/Composer';
 import { createLightboxModal } from './components/LightboxModal';
 import { createSkillsDrawer } from './components/SkillsDrawer';
 import { createSettingsModal } from './components/SettingsModal';
+import { createViewportMarkupModal } from './components/ViewportMarkupModal';
 
 export function mountApp(root: HTMLElement): () => void {
   const store = createStore();
   const bridge = createHostBridge((event) => store.dispatch(event));
   let errorSequence = 0;
   const send: SendRequest = (request) => {
-    try { bridge.send(request); }
+    try { bridge.send(request); return true; }
     catch {
       store.dispatch({ type: 'messageCommitted', payload: { message: {
         id: `bridge-error-${++errorSequence}`, role: 'system', text: t('bridge.sendFailed'), isError: true,
       } } });
+      return false;
     }
   };
   const settings = createSettingsModal(send, store.dispatch);
   const header = createHeaderBar(send, store.dispatch, () => settings.open());
-  const timeline = createChatTimeline(image => store.dispatch({ type: 'lightboxChanged', payload: { image } }));
+  const timeline = createChatTimeline(image => store.dispatch({ type: 'lightboxChanged', payload: { image } }), send);
   const lightbox = createLightboxModal(store.dispatch);
   const plan = createPlanAndApprovalCard(send, store.dispatch);
   const diff = createDiffInspector(send);
   const meter = createMeterFooter();
   const composer = createComposer(send, store.dispatch);
+  let activeCapture: BoundMarkupCapture | null = null;
+  const markup = createViewportMarkupModal({
+    labels: () => ({ title: t('markup.title'), pen: t('markup.pen'), box: t('markup.box'), arrow: t('markup.arrow'),
+      text: t('markup.text'), color: t('markup.color'), red: t('markup.red'), amber: t('markup.amber'), cyan: t('markup.cyan'),
+      undo: t('markup.undo'), clear: t('markup.clear'), cancel: t('markup.cancel'), attach: t('markup.attach'),
+      textLabel: t('markup.textLabel'), noteLabel: t('markup.noteLabel'), canvasLabel: t('markup.canvasLabel'),
+      loading: t('markup.loading'), imageError: t('markup.imageError'), exportError: t('markup.exportError') }),
+    onAttach: attachment => {
+      const capture = activeCapture;
+      if (capture) store.dispatch({ type: 'markupAttached', payload: { ...attachment, documentId: capture.documentId, markupCaptureId: capture.captureId } });
+    },
+    onCancel: () => store.dispatch({ type: 'markupCaptureCancelled', payload: {} }),
+  });
   const skills = createSkillsDrawer(send, store.dispatch, composer.insertSkill);
   const workspace = document.createElement('main');
   workspace.className = 'workspace';
@@ -48,7 +64,7 @@ export function mountApp(root: HTMLElement): () => void {
   connection.dataset.mock = String(bridge.isMock);
   const app = document.createElement('div');
   app.className = 'app-shell';
-  app.append(header.element, connection, workspace, meter.element, settings.element, skills.element, lightbox.element);
+  app.append(header.element, connection, workspace, meter.element, settings.element, skills.element, lightbox.element, markup.element);
   root.replaceChildren(app);
   const views = [header, timeline, plan, diff, meter, composer, settings, skills, lightbox];
   const render = (): void => {
@@ -59,6 +75,13 @@ export function mountApp(root: HTMLElement): () => void {
     workspace.setAttribute('aria-label', t('app.mainLabel'));
     connection.textContent = t(bridge.isMock ? 'app.mockMode' : 'app.connectedMode');
     for (const view of views) view.update(state);
+    const capture = state.markupCapture;
+    if (capture?.captureId !== activeCapture?.captureId || capture?.documentId !== activeCapture?.documentId) {
+      activeCapture = capture;
+      if (capture) markup.open(capture);
+      else markup.close();
+    }
+    markup.updateLabels();
   };
   const unsubscribe = store.subscribe(render);
   render();
@@ -66,6 +89,7 @@ export function mountApp(root: HTMLElement): () => void {
   return () => {
     unsubscribe();
     bridge.dispose();
+    markup.dispose(); activeCapture = null;
     for (const view of views) if ('dispose' in view && typeof view.dispose === 'function') view.dispose();
     root.replaceChildren();
   };

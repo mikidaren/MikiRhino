@@ -1,10 +1,11 @@
-import type { ChatMessage, ToolActivity } from '../bridge/protocol';
+import type { ChatMessage, SendRequest, ToolActivity } from '../bridge/protocol';
 import { t } from '../i18n';
 import type { TranslationKey } from '../i18n';
 import { renderMarkdown } from '../rendering/safeMarkdown';
 import { isViewportImage } from '../bridge/viewportImage';
 export { renderMarkdown } from '../rendering/safeMarkdown';
 import type { AppState } from '../state/store';
+import { createInlineSliderCard } from './InlineSliderCard';
 
 const outcomeKeys = new Map<string, TranslationKey>([
   ['idle', 'outcome.idle'],
@@ -30,7 +31,7 @@ function thumbnail(openImage: (image: string) => void) {
   } };
 }
 
-function messageView(openImage: (image: string) => void) {
+function messageView(openImage: (image: string) => void, send: SendRequest) {
   const element = document.createElement('article');
   const role = document.createElement('div');
   role.className = 'message-role';
@@ -39,20 +40,37 @@ function messageView(openImage: (image: string) => void) {
   const capture = thumbnail(openImage);
   element.append(role, body, capture.element);
   let previous: string | undefined; let locale = '';
+  let card: ReturnType<typeof createInlineSliderCard> | null = null; let cardKey = '';
   return {
     element,
-    update(message: ChatMessage, language: string) {
+    update(message: ChatMessage, state: AppState) {
       element.className = `chat-message message-${message.role}${message.isError ? ' error-banner' : ''}`;
       element.dataset.messageId = message.id;
       if (message.isError) element.setAttribute('role', 'alert');
       else element.removeAttribute('role');
       role.textContent = t(message.isError ? 'chat.error' : `chat.${message.role}`);
       capture.update(message.viewportImage);
-      if (previous !== message.text || locale !== language) {
+      if (previous !== message.text || locale !== state.locale) {
         body.replaceChildren(renderMarkdown(message.text));
-        previous = message.text; locale = language;
+        previous = message.text; locale = state.locale;
       }
+      const controls = message.parameterControls;
+      const nextKey = controls ? JSON.stringify(controls) : '';
+      if (nextKey !== cardKey) {
+        card?.dispose(); card = null; cardKey = nextKey;
+        if (controls) {
+          card = createInlineSliderCard(controls, {
+            labels: () => ({ apply: t('parameters.apply'), invalid: t('parameters.invalid'), stale: t('parameters.stale'),
+              disabled: t('parameters.disabled'), error: t('parameters.error') }),
+            onApply: payload => { if (send({ type: 'applyParameters', payload }) === false) throw new Error(); },
+          });
+          element.append(card.element);
+        }
+      }
+      card?.setStatus({ disabled: state.busy,
+        stale: !controls || controls.documentId !== state.documentId || !state.activeParameterCardIds.includes(controls.cardId) });
     },
+    dispose() { card?.dispose(); card = null; element.remove(); },
   };
 }
 
@@ -82,7 +100,7 @@ function toolView(openImage: (image: string) => void) {
   };
 }
 
-export function createChatTimeline(openImage: (image: string) => void = () => {}) {
+export function createChatTimeline(openImage: (image: string) => void = () => {}, send: SendRequest = () => false) {
   const element = document.createElement('section');
   element.className = 'chat-timeline';
   const heading = document.createElement('h2');
@@ -118,11 +136,11 @@ export function createChatTimeline(openImage: (image: string) => void = () => {}
       empty.hidden = state.messages.length > 0;
       const messageIds = new Set(state.messages.map(message => message.id));
       for (const [id, view] of messageViews) {
-        if (!messageIds.has(id)) { view.element.remove(); messageViews.delete(id); }
+        if (!messageIds.has(id)) { view.dispose(); messageViews.delete(id); }
       }
       for (const [index, message] of state.messages.entries()) {
-        const view = messageViews.get(message.id) ?? messageView(openImage);
-        view.update(message, state.locale);
+        const view = messageViews.get(message.id) ?? messageView(openImage, send);
+        view.update(message, state);
         messageViews.set(message.id, view);
         if (messages.children[index] !== view.element) {
           messages.insertBefore(view.element, messages.children[index] ?? null);
@@ -147,6 +165,10 @@ export function createChatTimeline(openImage: (image: string) => void = () => {}
           outcome: t(outcomeKeys.get(state.outcome) ?? 'outcome.finished'),
         }) : '';
       runStatus.hidden = !runStatus.textContent;
+    },
+    dispose() {
+      for (const view of messageViews.values()) view.dispose();
+      messageViews.clear(); toolViews.clear(); element.remove();
     },
   };
 }

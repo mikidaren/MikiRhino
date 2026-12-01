@@ -1,5 +1,6 @@
 using System.Reflection;
 using Eto.Forms;
+using MikiRhino.Host.Abstractions.Bridge;
 
 namespace MikiRhino.Plugin.UI;
 
@@ -62,7 +63,7 @@ internal sealed class NativeWebViewChannel : IDisposable
             Subscribe(core, "WebMessageReceived", (_, args) =>
             {
                 if (_failed || _disposed || Read(args, "Source") is not string source || source != "about:blank") return;
-                if (Read(args, "WebMessageAsJson") is string json && json.Length <= 4 * 1024 * 1024) _receive(json);
+                if (Read(args, "WebMessageAsJson") is string json && UiBridgeCodec.IsWithinMessageLimit(json)) _receive(json);
             });
             Subscribe(core, "NavigationStarting", (_, args) =>
             {

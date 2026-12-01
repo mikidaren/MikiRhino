@@ -51,11 +51,12 @@ public sealed class InProcessCadTools(RhinoCadHost host, RhinoPreviewConduit pre
         }, context, preserveCompletedResult: name is "openbim_apply" or "project_link_files" or "render_apply_viewport_style" or "render_capture_views" or "drawing_export_pdf" or "gh_inspect_graph" or "gh_set_parameters" or "gh_patch_script_component");
     }
 
-    public Task<ToolCallResult> InvokePythonSkillAsync(PythonSkillDispatch skill, JsonElement arguments, ToolExecutionContext context)
+    public Task<ToolCallResult> InvokePythonSkillAsync(PythonSkillDispatch skill, JsonElement arguments, ToolExecutionContext context,
+        bool previewOnly = false, IReadOnlyList<Guid>? replacementIds = null, string? expectedScriptHash = null)
     {
         var ownedArguments = arguments.Clone();
         return ExecuteOnUiThread(() => new RhinoPythonRunner(host, locale, preview)
-            .ExecuteSkill(skill, ownedArguments, context.CancellationToken), context);
+            .ExecuteSkill(skill, ownedArguments, context.CancellationToken, previewOnly, replacementIds, expectedScriptHash), context, preserveCompletedResult: true);
     }
 
     public Task<ToolCallResult> InvokeGrasshopperSkillAsync(SkillDefinition skill, JsonElement arguments, ToolExecutionContext context)

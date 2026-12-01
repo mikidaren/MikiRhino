@@ -8,10 +8,12 @@ internal static class GrasshopperBatchTransaction
 {
     internal static T Execute<T>(ITransactionScope transaction, Action<Action> whileDisabled, Action validate,
         Action apply, Action solve, Func<(T Committed, T FinalizationFailed)> readback, Action publishUndo, Action rollbackGrasshopper,
-        Action verifyRollback, CancellationToken cancellationToken, string locale)
+        Action verifyRollback, CancellationToken cancellationToken, string locale, bool previewOnly = false,
+        Action? restorePreviewEvaluation = null)
     {
         var committed = false;
         var disposalAttempted = false;
+        var rollbackAttempted = false;
         var finalizationFailed = false;
         (T Committed, T FinalizationFailed) results = default!;
         try
@@ -27,6 +29,12 @@ internal static class GrasshopperBatchTransaction
             // Prepare both bounded responses before commit. No serialization or readback may fail afterward.
             results = readback();
             cancellationToken.ThrowIfCancellationRequested();
+            if (previewOnly)
+            {
+                Rollback();
+                cancellationToken.ThrowIfCancellationRequested();
+                return results.Committed;
+            }
             publishUndo();
             validate();
             cancellationToken.ThrowIfCancellationRequested();
@@ -41,28 +49,7 @@ internal static class GrasshopperBatchTransaction
             if (committed) finalizationFailed = true;
             else
             {
-                try
-                {
-                    whileDisabled(() =>
-                    {
-                        // Rhino undo notifications must not re-execute the graph being restored.
-                        try { rollbackGrasshopper(); }
-                        finally { disposalAttempted = true; transaction.Dispose(); }
-                        verifyRollback();
-                    });
-                }
-                catch (Exception cleanup)
-                {
-                    // A failure entering the disabled scope must not abandon an open Rhino record.
-                    if (!disposalAttempted)
-                    {
-                        try { disposalAttempted = true; transaction.Dispose(); }
-                        catch (Exception disposal) { cleanup = new AggregateException(cleanup, disposal); }
-                    }
-                    var combined = new AggregateException(GhI18n.Text("gh.rollbackFailed", locale), failure, cleanup);
-                    combined.Data["i18nKey"] = "gh.rollbackFailed";
-                    throw combined;
-                }
+                if (!rollbackAttempted) Rollback(failure);
                 throw;
             }
         }
@@ -75,5 +62,36 @@ internal static class GrasshopperBatchTransaction
             }
         }
         return finalizationFailed ? results.FinalizationFailed : results.Committed;
+
+        void Rollback(Exception? failure = null)
+        {
+            rollbackAttempted = true;
+            try
+            {
+                whileDisabled(() =>
+                {
+                    // Rhino undo notifications must not re-execute the graph being restored.
+                    try { rollbackGrasshopper(); }
+                    finally { disposalAttempted = true; transaction.Dispose(); }
+                    verifyRollback();
+                });
+                // The original inputs and CAD are restored before a fresh, separately protected
+                // solution restores native GH display caches. Cancellation cannot skip cleanup.
+                if (previewOnly) restorePreviewEvaluation?.Invoke();
+            }
+            catch (Exception cleanup)
+            {
+                // A failure entering the disabled scope must not abandon an open Rhino record.
+                if (!disposalAttempted)
+                {
+                    try { disposalAttempted = true; transaction.Dispose(); }
+                    catch (Exception disposal) { cleanup = new AggregateException(cleanup, disposal); }
+                }
+                var combined = new AggregateException(GhI18n.Text("gh.rollbackFailed", locale),
+                    failure is null ? [cleanup] : [failure, cleanup]);
+                combined.Data["i18nKey"] = "gh.rollbackFailed";
+                throw combined;
+            }
+        }
     }
 }

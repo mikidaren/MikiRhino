@@ -8,6 +8,7 @@ using MikiRhino.Agent.Workflow;
 using MikiRhino.Core.Configuration;
 using MikiRhino.Core.Security;
 using MikiRhino.Host.Abstractions;
+using MikiRhino.Host.Abstractions.Bridge;
 using MikiRhino.Providers;
 using MikiRhino.Providers.Contracts;
 
@@ -75,13 +76,15 @@ public sealed class ModelingSession
     }
 
     public async Task<ModelingSessionResult> RunAsync(string prompt, ProviderEndpointConfig config, DocumentSnapshot document,
-        ModelingRunOptions? options = null, ModelingSessionEvents? events = null, CancellationToken cancellationToken = default)
+        ModelingRunOptions? options = null, ModelingSessionEvents? events = null, CancellationToken cancellationToken = default,
+        ViewportMarkupAttachment? markup = null)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(document);
         options ??= new();
         options.Validate();
         if (string.IsNullOrWhiteSpace(prompt)) throw AgentI18n.Error("session.invalidPrompt", options.Locale);
+        markup?.Validate();
         if (Interlocked.CompareExchange(ref _running, 1, 0) != 0) throw AgentI18n.Error("session.busy", options.Locale);
         var run = new RunState(options, events ?? new(), document);
         try
@@ -90,7 +93,7 @@ public sealed class ModelingSession
             try
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                outcome = await RunCoreAsync(prompt, config, run, cancellationToken).ConfigureAwait(false);
+                outcome = await RunCoreAsync(prompt, config, run, cancellationToken, markup).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -111,7 +114,8 @@ public sealed class ModelingSession
         finally { Volatile.Write(ref _running, 0); }
     }
 
-    private async Task<string> RunCoreAsync(string prompt, ProviderEndpointConfig config, RunState run, CancellationToken cancellationToken)
+    private async Task<string> RunCoreAsync(string prompt, ProviderEndpointConfig config, RunState run, CancellationToken cancellationToken,
+        ViewportMarkupAttachment? markup)
     {
         if (run.Document.DocumentSerial == 0 || (_documentSerial.HasValue && _documentSerial != run.Document.DocumentSerial))
             throw AgentI18n.Error("session.documentChanged", run.Options.Locale);
@@ -131,7 +135,13 @@ public sealed class ModelingSession
         _documentSerial = run.Document.DocumentSerial;
         // Consent binds retained history even when credential retrieval fails before transmission.
         _endpointFingerprint = fingerprint;
-        Add(new(ChatRole.User, [new TextPart(prompt)]), run);
+        var userContent = new List<ChatContentPart> { new TextPart(prompt) };
+        if (markup is not null)
+        {
+            userContent.Add(new TextPart(JsonSerializer.Serialize(new { viewportCamera = markup.CameraSummary, markupNote = markup.MarkupNote })));
+            userContent.Add(new ImageDataPart("image/png", markup.ImageDataUrl[ViewportMarkupAttachment.PngPrefix.Length..]));
+        }
+        Add(new(ChatRole.User, userContent.AsReadOnly()), run);
         run.Events.StatusChanged?.Invoke("running");
         var system = AgentI18n.Text("session.basePrompt", run.Options.Locale) + "\n" +
             (run.Options.ArchitecturalMode ? AgentI18n.Text("session.architecturalPrompt", run.Options.Locale) + "\n" : "") +

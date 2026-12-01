@@ -1,8 +1,9 @@
 import type {
-  BridgeEnvelope, HostToUiEvent, Locale, SettingsSummary, SkillMetadata, UiToHostRequest,
+  BridgeEnvelope, HostToUiEvent, Locale, ParameterControls, SettingsSummary, SkillMetadata, UiToHostRequest,
 } from './protocol';
 import { t } from '../i18n';
 import { isViewportImage } from './viewportImage';
+import { isMarkupImage } from './markupImage';
 
 type Receiver = (event: HostToUiEvent) => void;
 type MessageListener = (event: MessageEvent) => void;
@@ -37,6 +38,31 @@ function rows(value: unknown, validate: (row: Record<string, unknown>) => boolea
 }
 function count(value: unknown): boolean {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+}
+
+function boundedText(value: unknown, max: number, allowEmpty = false): value is string {
+  return typeof value === 'string' && value.length <= max && (allowEmpty || value.trim().length > 0);
+}
+
+/** Closed, finite schemas only: renderer inputs never come from model text or HTML. */
+export function isParameterControls(value: unknown): value is ParameterControls {
+  if (!record(value) || !only(value, 'cardId', 'title', 'targetKind', 'targetId', 'controls', 'documentId') ||
+      !boundedText(value.cardId, 128) || !boundedText(value.title, 256) || !boundedText(value.targetId, 128) ||
+      value.targetKind !== 'Grasshopper' && value.targetKind !== 'PythonSkill' ||
+      value.documentId !== undefined && !boundedText(value.documentId, 128) ||
+      !Array.isArray(value.controls) || value.controls.length < 1 || value.controls.length > 32) return false;
+  const names = new Set<string>();
+  return value.controls.every((control: unknown) => {
+    if (!record(control) || !only(control, 'name', 'label', 'min', 'max', 'step', 'value', 'unit') ||
+        !boundedText(control.name, 128) || names.has(control.name) || !boundedText(control.label, 256) ||
+        control.unit !== undefined && !boundedText(control.unit, 32, true) ||
+        ![control.min, control.max, control.step, control.value].every(n => typeof n === 'number' && Number.isFinite(n))) return false;
+    const min = control.min as number; const max = control.max as number; const step = control.step as number; const current = control.value as number;
+    const ticks = (max - min) / step; const index = (current - min) / step;
+    if (min >= max || step <= 0 || step > max - min || min + step === min || !Number.isFinite(ticks) ||
+        ticks > Number.MAX_SAFE_INTEGER || current < min || current > max || Math.abs(index - Math.round(index)) > 1e-6) return false;
+    names.add(control.name); return true;
+  });
 }
 
 function selection(value: unknown): boolean {
@@ -85,12 +111,20 @@ export function decodeHostEvent(input: unknown): HostToUiEvent | null {
       break;
     }
     case 'selectionChanged': valid = only(payload, 'selection') && selection(payload.selection); break;
+    case 'markupCaptured':
+      valid = only(payload, 'viewportName', 'cameraSummary', 'imageDataUrl', 'captureId', 'documentId') &&
+        boundedText(payload.viewportName, 256, true) && boundedText(payload.cameraSummary, 2048) && isMarkupImage(payload.imageDataUrl) &&
+        (payload.captureId === undefined || boundedText(payload.captureId, 128)) &&
+        (payload.documentId === undefined || boundedText(payload.documentId, 128)); break;
+    case 'parameterControls': valid = isParameterControls(payload); break;
+    case 'spatialInteractionsCleared': valid = only(payload, 'documentId') && boundedText(payload.documentId, 128); break;
     case 'streamDelta': valid = only(payload, 'messageId', 'textDelta') && strings(payload, 'messageId', 'textDelta'); break;
     case 'messageCommitted': {
       const message = payload.message;
-      valid = only(payload, 'message') && record(message) && only(message, 'id', 'role', 'text', 'isError', 'plan', 'viewportImage') && strings(message, 'id', 'text') &&
+      valid = only(payload, 'message') && record(message) && only(message, 'id', 'role', 'text', 'isError', 'plan', 'viewportImage', 'parameterControls') && strings(message, 'id', 'text') &&
         ['user', 'assistant', 'system'].includes(String(message.role)) &&
         (message.viewportImage === undefined || isViewportImage(message.viewportImage)) &&
+        (message.parameterControls === undefined || message.role === 'assistant' && isParameterControls(message.parameterControls)) &&
         (message.isError === undefined || typeof message.isError === 'boolean') &&
         (message.plan === undefined || rows(message.plan, (step) => only(step, 'id', 'title', 'status') && strings(step, 'id', 'title') &&
           ['pending', 'running', 'done', 'error'].includes(String(step.status))));
@@ -215,6 +249,7 @@ export function createMockBridge(receive: Receiver): HostBridge {
           break;
         case 'refreshModels': case 'reloadSkills': hydrate(); break;
         case 'undoLastTurn': break; // The demo never changes native geometry.
+        case 'captureForMarkup': case 'applyParameters': throw new Error(t('bridge.sendFailed'));
         case 'setExecutionMode': yolo = request.payload.yolo; hydrate(); break;
         case 'newChat': cancelTimers(); busy = false; calls = 0; started = Date.now(); finish('idle'); hydrate(); break;
         case 'stopRun': cancelTimers(); message(t('mock.stopped'), 'system'); finish('cancelled'); break;

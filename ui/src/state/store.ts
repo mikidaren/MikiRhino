@@ -1,8 +1,19 @@
 import type {
   Approval, ChatMessage, HostToUiEvent, Locale, Metrics, ModelDescriptor, ObjectDiff,
-  PlanStep, SelectionSummary, SettingsSummary, SkillMetadata, ToolActivity,
+  MarkupCaptured, ParameterControls, PlanStep, SelectionSummary, SettingsSummary, SkillMetadata, ToolActivity,
 } from '../bridge/protocol';
 import { isViewportImage } from '../bridge/viewportImage';
+import { isMarkupImage } from '../bridge/markupImage';
+
+export interface BoundMarkupCapture extends MarkupCaptured { captureId: string; documentId: string }
+export interface MarkupDraft {
+  annotatedViewportImage: string;
+  cameraSummary: string;
+  markupNote: string;
+  markupCaptureId: string;
+  documentId: string;
+  viewportName: string;
+}
 
 export interface AppState {
   locale: Locale;
@@ -19,6 +30,10 @@ export interface AppState {
   units: string;
   selection: SelectionSummary;
   includeSelection: boolean;
+  markupCapturePendingDocumentId: string | null;
+  markupCapture: BoundMarkupCapture | null;
+  markupDraft: MarkupDraft | null;
+  activeParameterCardIds: string[];
   messages: ChatMessage[];
   tools: ToolActivity[];
   approvals: Approval[];
@@ -31,6 +46,11 @@ export interface AppState {
 
 export type StoreAction = HostToUiEvent
   | { type: 'selectionInclusionChanged'; payload: { includeSelection: boolean } }
+  | { type: 'markupCaptureRequested'; payload: { documentId: string } }
+  | { type: 'markupCaptureCancelled'; payload: Record<string, never> }
+  | { type: 'markupAttached'; payload: Omit<MarkupDraft, 'viewportName'> }
+  | { type: 'markupRemoved'; payload: Record<string, never> }
+  | { type: 'promptSubmitted'; payload: { markupCaptureId?: string } }
   | { type: 'localeChanged'; payload: { locale: Locale } }
   | { type: 'approvalResolved'; payload: { approvalId: string } }
   | { type: 'executionModeChanged'; payload: { yolo: boolean } }
@@ -49,6 +69,7 @@ export function createInitialState(): AppState {
     metrics: { inputTokens: null, outputTokens: null, cachedInputTokens: null, callsWithUsage: 0, callsWithoutUsage: 0, wallTimeMs: 0 },
     busy: false, documentId: '', canUndoLastTurn: false, sessionRestored: false, skillsDrawerOpen: false, lightboxImage: null,
     selection: emptySelection(), includeSelection: true,
+    markupCapturePendingDocumentId: null, markupCapture: null, markupDraft: null, activeParameterCardIds: [],
   };
 }
 
@@ -82,7 +103,32 @@ function copyMessage(message: ChatMessage): ChatMessage {
   if (message.isError !== undefined) result.isError = message.isError;
   if (isViewportImage(message.viewportImage)) result.viewportImage = message.viewportImage;
   if (message.plan !== undefined) result.plan = copyPlan(message.plan);
+  if (message.parameterControls !== undefined) result.parameterControls = copyControls(message.parameterControls);
   return result;
+}
+
+function copyControls(card: ParameterControls): ParameterControls {
+  return { cardId: card.cardId, title: card.title, targetKind: card.targetKind, targetId: card.targetId,
+    ...(card.documentId !== undefined ? { documentId: card.documentId } : {}),
+    controls: card.controls.map(({ name, label, min, max, step, value, unit }) => ({ name, label, min, max, step, value,
+      ...(unit !== undefined ? { unit } : {}) })),
+  };
+}
+
+function currentCard(state: AppState, card: ParameterControls): boolean {
+  return !!state.documentId && card.documentId === state.documentId;
+}
+
+function withCard(state: AppState, message: ChatMessage): AppState {
+  const card = message.parameterControls!;
+  if (!currentCard(state, card)) return state;
+  const previous = state.messages.find(item => item.parameterControls && item.parameterControls.documentId === card.documentId &&
+    item.parameterControls.targetKind === card.targetKind && item.parameterControls.targetId === card.targetId);
+  // A refreshed host capability replaces its target's old view, preserving the conversation position.
+  const updated = previous ? { ...message, id: previous.id } : message;
+  const active = state.activeParameterCardIds.includes(card.cardId)
+    ? state.activeParameterCardIds : [...state.activeParameterCardIds, card.cardId].slice(-16);
+  return { ...state, messages: upsert(state.messages, updated, item => item.id === updated.id), activeParameterCardIds: active };
 }
 
 function upsert<T>(items: T[], value: T, matches: (item: T) => boolean): T[] {
@@ -114,6 +160,38 @@ export function reducer(state: AppState, action: StoreAction): AppState {
       return { ...state, selection: copySelection(action.payload.selection) };
     case 'selectionInclusionChanged':
       return { ...state, includeSelection: action.payload.includeSelection };
+    case 'markupCaptureRequested':
+      return !state.busy && !!state.documentId && action.payload.documentId === state.documentId
+        ? { ...state, markupCapturePendingDocumentId: state.documentId, markupCapture: null, lightboxImage: null, skillsDrawerOpen: false } : state;
+    case 'markupCaptured': {
+      const capture = action.payload;
+      if (state.busy || !state.documentId || capture.documentId !== state.documentId || !capture.captureId ||
+          state.markupCapturePendingDocumentId !== state.documentId || !isMarkupImage(capture.imageDataUrl)) return state;
+      return { ...state, markupCapturePendingDocumentId: null, markupDraft: null, markupCapture: {
+        captureId: capture.captureId, documentId: state.documentId, cameraSummary: capture.cameraSummary,
+        viewportName: capture.viewportName, imageDataUrl: capture.imageDataUrl,
+      } };
+    }
+    case 'markupCaptureCancelled':
+      return { ...state, markupCapturePendingDocumentId: null, markupCapture: null };
+    case 'markupAttached': {
+      const draft = action.payload; const capture = state.markupCapture;
+      if (!capture || draft.documentId !== state.documentId || draft.markupCaptureId !== capture.captureId ||
+          draft.cameraSummary !== capture.cameraSummary || draft.markupNote.length > 2048 || !isMarkupImage(draft.annotatedViewportImage)) return state;
+      return { ...state, markupCapture: null, markupCapturePendingDocumentId: null,
+        markupDraft: { annotatedViewportImage: draft.annotatedViewportImage, cameraSummary: capture.cameraSummary,
+          markupNote: draft.markupNote, markupCaptureId: capture.captureId, documentId: capture.documentId, viewportName: capture.viewportName } };
+    }
+    case 'markupRemoved':
+      return { ...state, markupDraft: null };
+    case 'promptSubmitted':
+      return { ...state, activeParameterCardIds: [], markupCapture: null, markupCapturePendingDocumentId: null,
+        markupDraft: action.payload.markupCaptureId === state.markupDraft?.markupCaptureId ? null : state.markupDraft };
+    case 'spatialInteractionsCleared':
+      return action.payload.documentId === state.documentId
+        ? { ...state, markupCapturePendingDocumentId: null, markupCapture: null, markupDraft: null, activeParameterCardIds: [] } : state;
+    case 'parameterControls':
+      return withCard(state, { id: `parameters-${action.payload.cardId}`, role: 'assistant', text: '', parameterControls: copyControls(action.payload) });
     case 'streamDelta': {
       const { messageId, textDelta } = action.payload;
       const existing = state.messages.find(message => message.id === messageId);
@@ -124,8 +202,10 @@ export function reducer(state: AppState, action: StoreAction): AppState {
     }
     case 'messageCommitted': {
       const message = copyMessage(action.payload.message);
+      if (message.parameterControls && !currentCard(state, message.parameterControls)) return state;
+      const base = message.parameterControls ? withCard(state, message) : { ...state, messages: upsert(state.messages, message, item => item.id === message.id) };
       return {
-        ...state, messages: upsert(state.messages, message, item => item.id === message.id),
+        ...base,
         plan: message.plan === undefined ? state.plan : copyPlan(message.plan),
       };
     }
@@ -163,7 +243,7 @@ export function reducer(state: AppState, action: StoreAction): AppState {
     case 'lightboxChanged':
       return { ...state, lightboxImage: isViewportImage(action.payload.image) ? action.payload.image : null, skillsDrawerOpen: false };
     case 'undoRequested':
-      return { ...state, canUndoLastTurn: false };
+      return { ...state, canUndoLastTurn: false, activeParameterCardIds: [], markupCapture: null, markupDraft: null, markupCapturePendingDocumentId: null };
     case 'localeChanged':
       return { ...state, locale: action.payload.locale };
     case 'executionModeChanged':

@@ -143,6 +143,103 @@ public sealed class GrasshopperBatchTransactionTests
         Assert.True(state.CadChanged);
     }
 
+    [Fact]
+    public void SuccessfulPreviewReadsSolvedGeometryThenRollsBackBothSnapshotsWithoutPublishingUndo()
+    {
+        var state = new State();
+        Assert.Same(state.PreviewResult, state.Execute(previewOnly: true));
+        Assert.Equal(new[] { "apply", "solve", "readback", "rollback-gh", "rollback-rhino", "verify-rollback" }, state.Events);
+        Assert.False(state.GraphChanged);
+        Assert.False(state.CadChanged);
+        Assert.True(state.Enabled);
+        Assert.Equal(0, state.Commits);
+        Assert.Equal(1, state.Rollbacks);
+        Assert.Equal(1, state.Disposals);
+        Assert.Null(state.PreviewResult.CreatedIds);
+    }
+
+    [Theory]
+    [InlineData("apply")]
+    [InlineData("solve")]
+    [InlineData("readback")]
+    public void PreviewFailuresRestoreBothSnapshotsAndNeverPublishAnUndoRecord(string failure)
+    {
+        var state = new State { FailAt = failure };
+        Assert.Equal(failure, Assert.Throws<InvalidOperationException>(() => state.Execute(previewOnly: true)).Message);
+        Assert.False(state.GraphChanged);
+        Assert.False(state.CadChanged);
+        Assert.Equal(1, state.Rollbacks);
+        Assert.DoesNotContain("publish", state.Events);
+        Assert.DoesNotContain("commit", state.Events);
+    }
+
+    [Fact]
+    public void CancelledPreviewAfterReadbackRollsBackWithoutReturningTheCandidate()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var state = new State { AfterReadback = cancellation.Cancel };
+        Assert.Throws<OperationCanceledException>(() => state.Execute(cancellation.Token, previewOnly: true));
+        Assert.False(state.GraphChanged);
+        Assert.False(state.CadChanged);
+        Assert.Equal(1, state.Rollbacks);
+        Assert.DoesNotContain("publish", state.Events);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void FailedPreviewRestorationIsReportedOnceAndStillClosesTheRhinoRecord(bool failRollback, bool failVerification)
+    {
+        var state = new State { FailRollback = failRollback, FailVerification = failVerification };
+        var failure = Assert.Throws<AggregateException>(() => state.Execute(previewOnly: true));
+        Assert.Equal("gh.rollbackFailed", failure.Data["i18nKey"]);
+        Assert.Equal(1, state.Events.Count(item => item == "rollback-gh"));
+        Assert.Equal(1, state.Disposals);
+        Assert.Equal(0, state.Commits);
+        Assert.False(state.CadChanged);
+        Assert.True(state.Enabled);
+    }
+
+    [Fact]
+    public void PreviewRestoresNativeEvaluationOnlyAfterBothOriginalSnapshotsAreVerified()
+    {
+        var state = new State { RestorePreviewEvaluation = true };
+        Assert.Same(state.PreviewResult, state.Execute(previewOnly: true));
+        Assert.Equal(new[] { "rollback-gh", "rollback-rhino", "verify-rollback", "restore-evaluation" }, state.Events.TakeLast(4));
+        Assert.Equal(0, state.Commits);
+    }
+
+    [Fact]
+    public void CancellationCannotSkipRestoringTheOriginalEvaluatedDisplay()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var state = new State { RestorePreviewEvaluation = true, AfterReadback = cancellation.Cancel };
+        Assert.Throws<OperationCanceledException>(() => state.Execute(cancellation.Token, previewOnly: true));
+        Assert.Equal(new[] { "rollback-gh", "rollback-rhino", "verify-rollback", "restore-evaluation" }, state.Events.TakeLast(4));
+        Assert.Equal(1, state.Events.Count(item => item == "restore-evaluation"));
+        Assert.DoesNotContain("publish", state.Events);
+    }
+
+    [Fact]
+    public void OriginalEvaluationFailureIsReportedAsRollbackFailureWithoutRetryingThePrivateUndo()
+    {
+        var state = new State { RestorePreviewEvaluation = true, FailAt = "restore-evaluation" };
+        var failure = Assert.Throws<AggregateException>(() => state.Execute(previewOnly: true));
+        Assert.Equal("gh.rollbackFailed", failure.Data["i18nKey"]);
+        Assert.Equal(1, state.Events.Count(item => item == "rollback-gh"));
+        Assert.Equal(1, state.Disposals);
+        Assert.False(state.CadChanged);
+        Assert.DoesNotContain("publish", state.Events);
+    }
+
+    [Fact]
+    public void AnUnverifiedOriginalSceneCannotStartAnAdditionalEvaluation()
+    {
+        var state = new State { RestorePreviewEvaluation = true, FailVerification = true };
+        Assert.Throws<AggregateException>(() => state.Execute(previewOnly: true));
+        Assert.DoesNotContain("restore-evaluation", state.Events);
+    }
+
     private sealed class State : ITransactionScope
     {
         public bool Enabled { get; private set; } = true;
@@ -159,12 +256,15 @@ public sealed class GrasshopperBatchTransactionTests
         public bool FailRestoreAfterApply { get; init; }
         public bool FailEveryRestore { get; init; }
         public bool FailFinalDispose { get; init; }
+        public bool RestorePreviewEvaluation { get; init; }
         public Action? AfterApply { get; init; }
         public Action? AfterSolve { get; init; }
+        public Action? AfterReadback { get; init; }
         public Action? AfterCommit { get; init; }
         public ToolCallResult CommittedResult { get; } = new(true, "{\"applied\":true}",
             CreatedIds: [Guid.NewGuid()], ModifiedIds: [Guid.NewGuid()], DeletedIds: [Guid.NewGuid()]);
         public ToolCallResult FinalizationResult { get; }
+        public ToolCallResult PreviewResult { get; } = new(true, "{\"applied\":false,\"preview\":true,\"capturedGeometryCount\":1}");
         private bool _disposed;
         private bool _solved;
         private int _restoreCount;
@@ -172,7 +272,7 @@ public sealed class GrasshopperBatchTransactionTests
         public State() => FinalizationResult = CommittedResult with
         { ContentText = "{\"applied\":true,\"finalizationDiagnostic\":{\"i18nKey\":\"gh.finalizationFailed\"}}" };
 
-        public ToolCallResult Execute(CancellationToken cancellationToken = default) => GrasshopperBatchTransaction.Execute(this,
+        public ToolCallResult Execute(CancellationToken cancellationToken = default, bool previewOnly = false) => GrasshopperBatchTransaction.Execute(this,
             action =>
             {
                 var enabled = Enabled;
@@ -188,7 +288,7 @@ public sealed class GrasshopperBatchTransactionTests
             () => { Assert.True(Enabled); if (_solved) AfterSolve?.Invoke(); },
             () => { Assert.False(Enabled); GraphChanged = true; Event("apply"); AfterApply?.Invoke(); },
             () => { Assert.True(Enabled); _solved = true; CadChanged = true; Event("solve"); },
-            () => { Assert.True(Enabled); Event("readback"); return (CommittedResult, FinalizationResult); },
+            () => { Assert.True(Enabled); Assert.True(GraphChanged); Assert.True(CadChanged); Event("readback"); AfterReadback?.Invoke(); return previewOnly ? (PreviewResult, PreviewResult) : (CommittedResult, FinalizationResult); },
             () => { Assert.True(Enabled); Event("publish"); },
             () =>
             {
@@ -203,7 +303,14 @@ public sealed class GrasshopperBatchTransactionTests
                 Events.Add("verify-rollback");
                 Assert.False(CadChanged);
                 if (FailVerification) throw new InvalidOperationException("restoration mismatch");
-            }, cancellationToken, "en");
+            }, cancellationToken, "en", previewOnly, RestorePreviewEvaluation ? () =>
+            {
+                Assert.True(Enabled);
+                Assert.False(GraphChanged);
+                Assert.False(CadChanged);
+                Assert.Equal(1, Disposals);
+                Event("restore-evaluation");
+            } : null);
 
         private void Event(string name) { Events.Add(name); if (FailAt == name) throw new InvalidOperationException(name); }
         public void Begin(string description) => throw new NotSupportedException("The adapter begins the host transaction before coordinating a batch.");

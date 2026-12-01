@@ -7,6 +7,9 @@
     <ProjectReference Include="../../src/MikiRhino.Tools.Grasshopper/MikiRhino.Tools.Grasshopper.csproj" />
     <Compile Include="../../src/MikiRhino.Plugin/Host/GrasshopperScriptSource.cs" Link="Host/GrasshopperScriptSource.cs" />
     <Compile Include="../../src/MikiRhino.Plugin/Host/GrasshopperBatchTransaction.cs" Link="Host/GrasshopperBatchTransaction.cs" />
+    <Compile Include="../../src/MikiRhino.Plugin/Host/GrasshopperParameterRevision.cs" Link="Host/GrasshopperParameterRevision.cs" />
+    <Compile Include="../../src/MikiRhino.Plugin/Host/GrasshopperPreviewRestoration.cs" Link="Host/GrasshopperPreviewRestoration.cs" />
+    <Compile Include="../../src/MikiRhino.Plugin/Host/GrasshopperPreviewSafety.cs" Link="Host/GrasshopperPreviewSafety.cs" />
     <None Update="Fixtures/*.ghx" CopyToOutputDirectory="PreserveNewest" />
     <Using Include="Xunit" />
   </ItemGroup>
