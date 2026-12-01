@@ -27,6 +27,7 @@
     <ProjectReference Include="../MikiRhino.OpenBim/MikiRhino.OpenBim.csproj" />
     <ProjectReference Include="../MikiRhino.Tools.Ifc/MikiRhino.Tools.Ifc.csproj" />
     <ProjectReference Include="../MikiRhino.Tools.Sync/MikiRhino.Tools.Sync.csproj" />
+    <ProjectReference Include="../MikiRhino.Tools.Site/MikiRhino.Tools.Site.csproj" />
     <ProjectReference Include="../MikiRhino.Tools.Grasshopper/MikiRhino.Tools.Grasshopper.csproj" />
     <!-- Rhino supplies these SDK assemblies at runtime. Keep the reference-only boundary
          and the scoped compatibility setting prescribed by S2-01. -->

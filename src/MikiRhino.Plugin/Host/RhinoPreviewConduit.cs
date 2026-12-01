@@ -203,6 +203,7 @@ public sealed class RhinoPreviewConduit(uint expectedSerial, string locale = "en
                 case Extrusion extrusion: e.Display.DrawExtrusionWires(extrusion, color, 3); break;
                 case Curve curve: e.Display.DrawCurve(curve, color, 3); break;
                 case Mesh mesh: e.Display.DrawMeshWires(mesh, color, 3); break;
+                case TextDot dot: e.Display.DrawDot(dot, color, Color.White, color); break;
                 case Rhino.Geometry.Point point: e.Display.DrawPoint(point.Location, PointStyle.RoundControlPoint, 6, color); break;
                 case Surface surface:
                     using (var brep = surface.ToBrep()) e.Display.DrawBrepWires(brep, color, 3);

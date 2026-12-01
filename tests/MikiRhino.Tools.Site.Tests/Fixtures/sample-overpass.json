@@ -1,0 +1,12 @@
+{
+  "version": 0.6,
+  "generator": "MikiRhino synthetic format fixture; not downloaded OSM data",
+  "elements": [
+    {"type":"way","id":1001,"tags":{"building":"office","name":"Fixture A","height":"18.5 m"},"geometry":[{"lat":48.1370,"lon":11.5750},{"lat":48.1370,"lon":11.5752},{"lat":48.1372,"lon":11.5752},{"lat":48.1372,"lon":11.5750},{"lat":48.1370,"lon":11.5750}]},
+    {"type":"way","id":1002,"tags":{"building":"apartments","building:levels":"5"},"geometry":[{"lat":48.1370,"lon":11.5754},{"lat":48.1370,"lon":11.5756},{"lat":48.1372,"lon":11.5756},{"lat":48.1372,"lon":11.5754},{"lat":48.1370,"lon":11.5754}]},
+    {"type":"way","id":1003,"tags":{"building":"yes"},"geometry":[{"lat":48.1374,"lon":11.5750},{"lat":48.1374,"lon":11.5752},{"lat":48.1376,"lon":11.5752},{"lat":48.1376,"lon":11.5750},{"lat":48.1374,"lon":11.5750}]},
+    {"type":"way","id":2001,"tags":{"highway":"residential","width":"7 m","name":"Fixture Road"},"geometry":[{"lat":48.1368,"lon":11.5748},{"lat":48.1378,"lon":11.5748}]},
+    {"type":"way","id":3001,"tags":{"natural":"water"},"geometry":[{"lat":48.1374,"lon":11.5754},{"lat":48.1374,"lon":11.5756},{"lat":48.1376,"lon":11.5756},{"lat":48.1376,"lon":11.5754},{"lat":48.1374,"lon":11.5754}]},
+    {"type":"way","id":4001,"tags":{"leisure":"park"},"geometry":[{"lat":48.1374,"lon":11.5758},{"lat":48.1374,"lon":11.5760},{"lat":48.1376,"lon":11.5760},{"lat":48.1376,"lon":11.5758},{"lat":48.1374,"lon":11.5758}]}
+  ]
+}

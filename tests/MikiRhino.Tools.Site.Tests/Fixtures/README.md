@@ -1,0 +1,27 @@
+# Site format fixtures
+
+`sample-overpass.json`, `sample-site.osm` and `sample-site.geojson` are hand-authored, deterministic examples of the actual Overpass JSON, OSM XML 0.6, and RFC 7946 GeoJSON structures. They describe the same fictional geometry near Munich. The identifiers, names, heights and positions do not represent surveyed or downloaded OpenStreetMap features. These fixtures are repository-authored MIT test data. No OSM extraction date, real building accuracy, or live Overpass verification is claimed.
+
+Format references: [Overpass output formats](https://wiki.openstreetmap.org/wiki/Overpass_API/Overpass_QL#Output_format_(out)), [OSM XML](https://wiki.openstreetmap.org/wiki/OSM_XML), [GeoJSON RFC 7946](https://www.rfc-editor.org/rfc/rfc7946).
+
+Tests exercise inline Overpass way geometry, XML node references, GeoJSON longitude/latitude order and numeric properties, explicit height, levels-derived height, missing-height fallback, roads, water and parks. Additional inline test cases cover complete multipolygon relations (including joined/reversed member fragments), holes, malformed geometry, dateline/pole projection, bounded network streams, and exact analytic urban metrics. Runtime integration still requires native Rhino 8/9 validation and representative real OSM extracts.
+
+## Real OSM excerpt and provenance
+
+`real-eiffel.osm` contains actual OpenStreetMap data for Eiffel Tower way **5013364**, version **187**, timestamp **2026-10-04T07:53:13Z**. It was retrieved on **2026-12-01** from the primary OSM API: <https://api.openstreetmap.org/api/0.6/way/5013364/full>. The raw 30,443-byte response had SHA-256 `5f30d8bdbb64e6e996c085c6cef1f30fb910e22cf57a4cad22f8d3e27bebe2d8`.
+
+The committed excerpt retains all 128 nodes' IDs and coordinates, the way's ID/version/timestamp, its 129 ordered node references (including closure), and its original `building`, `height` and `name` tags. The OSM root attribution/license fields are retained. Unneeded contributor-account metadata and unrelated descriptive tags were removed; retained source values were not changed. Source metadata refers to the retrieved snapshot, not a claim about future OSM state. The tagged 330 m height is mapped data, not a surveyed dimension or a claim that a footprint extrusion reproduces the tower's actual form.
+
+`real-eiffel-derived-overpass.json` expands those exact node references into Overpass-compatible inline `geometry`; `real-eiffel-derived.geojson` expresses the same ring in RFC 7946 longitude/latitude order. These two files are deterministic format conversions of the real OSM excerpt, **not direct Overpass or GeoJSON downloads**. A reference Overpass request returned HTTP 406 in this environment; live Overpass service success is not claimed. Tests parse all three files and check their real ID/name/height and closed 129-point footprint.
+
+Real excerpt and its conversions: **© OpenStreetMap contributors**, under the [Open Database License (ODbL)](https://opendatacommons.org/licenses/odbl/1-0/), with attribution and licensing at <https://www.openstreetmap.org/copyright>. These are test data, not a runtime library or source-code dependency. The authored `sample-*` fixtures remain MIT repository data.
+
+## Coordinate and metric conventions
+
+WGS84 angular input is projected onto a spherical local tangent chart with mean Earth radius 6,371,008.8 m. X is east and Y is north; Z is zero until native building extrusion. This approximates site context and spherical Haversine distances; it is not an ellipsoidal survey projection. The query radius selects a bounded geographic box within 10–2500 m of its origin. Complete ways crossing that selection are retained, subject to a 5 km distance cap from the origin. The parser does not clip roads or silently truncate building polygons. Offline inputs without a supplied origin use their spherical coordinate centroid and radius 2500 m.
+
+Polygon rings remain explicitly closed. GeoJSON holes and complete OSM multipolygons are preserved; open area rings, missing relation members, self-intersections, touching/outside/nested holes, and unsupported area geometry fail before host writes. Recognized features are building tags, highway lines, natural=water/waterway=riverbank, leisure=park/garden, and landuse=forest/grass/meadow/recreation_ground. Unrelated point features are ignored. Non-WGS84 GeoJSON CRS declarations are rejected.
+
+Coverage is the exact planar union of building footprints clipped to the supplied site polygon, subtracting holes. It never double-counts overlap. Estimated context FAR sums each clipped building footprint times its reported levels, or height / 3.2 when levels are missing. It does not infer actual floor plans, mezzanines, underground floors or planning-law GFA exclusions. Buildings whose clipped area is zero do not contribute to counts or height statistics. Percentiles linearly interpolate at `(n − 1) × p`; an empty sample reports zero.
+
+Setbacks support convex polygons. Edge classification uses the outward normal's dominant axis: south is front, north is rear, and east/west (including exact diagonal ties) are sides. This orientation is independent of vertex order. Offset half-planes intersect inward; a fully consumed envelope has area zero and an empty ring. Concave setback input fails explicitly. Individual rings are capped at 2048 edges, import at 50,000 vertices/5000 features, and metrics at 4096 combined edges/20,000 elevation strips to bound computation.

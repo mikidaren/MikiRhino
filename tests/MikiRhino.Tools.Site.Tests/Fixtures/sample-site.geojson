@@ -1,0 +1,12 @@
+{
+  "type":"FeatureCollection",
+  "fixtureProvenance":"MikiRhino synthetic format fixture; not downloaded OSM data",
+  "features":[
+    {"type":"Feature","id":"1001","properties":{"building":"office","name":"Fixture A","height":"18.5 m"},"geometry":{"type":"Polygon","coordinates":[[[11.5750,48.1370],[11.5752,48.1370],[11.5752,48.1372],[11.5750,48.1372],[11.5750,48.1370]]]}},
+    {"type":"Feature","id":"1002","properties":{"building":"apartments","building:levels":5},"geometry":{"type":"Polygon","coordinates":[[[11.5754,48.1370],[11.5756,48.1370],[11.5756,48.1372],[11.5754,48.1372],[11.5754,48.1370]]]}},
+    {"type":"Feature","id":"1003","properties":{"building":"yes"},"geometry":{"type":"Polygon","coordinates":[[[11.5750,48.1374],[11.5752,48.1374],[11.5752,48.1376],[11.5750,48.1376],[11.5750,48.1374]]]}},
+    {"type":"Feature","properties":{"highway":"residential","width":"7 m","name":"Fixture Road"},"geometry":{"type":"LineString","coordinates":[[11.5748,48.1368],[11.5748,48.1378]]}},
+    {"type":"Feature","properties":{"natural":"water"},"geometry":{"type":"Polygon","coordinates":[[[11.5754,48.1374],[11.5756,48.1374],[11.5756,48.1376],[11.5754,48.1376],[11.5754,48.1374]]]}},
+    {"type":"Feature","properties":{"leisure":"park"},"geometry":{"type":"Polygon","coordinates":[[[11.5758,48.1374],[11.5760,48.1374],[11.5760,48.1376],[11.5758,48.1376],[11.5758,48.1374]]]}}
+  ]
+}
