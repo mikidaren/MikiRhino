@@ -21,6 +21,7 @@
     <ProjectReference Include="../MikiRhino.Host.Abstractions/MikiRhino.Host.Abstractions.csproj" />
     <ProjectReference Include="../MikiRhino.Agent/MikiRhino.Agent.csproj" />
     <ProjectReference Include="../MikiRhino.Skills/MikiRhino.Skills.csproj" />
+    <ProjectReference Include="../MikiRhino.Tools.Drawing/MikiRhino.Tools.Drawing.csproj" />
     <!-- Rhino supplies these SDK assemblies at runtime. Keep the reference-only boundary
          and the scoped compatibility setting prescribed by S2-01. -->
     <PackageReference Include="RhinoCommon" Version="8.21.25188.17001" ExcludeAssets="runtime" NoWarn="NU1701" Condition="'$(RhinoTarget)' == 'rh8'" />
