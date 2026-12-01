@@ -1,0 +1,139 @@
+using System.Reflection;
+using Eto.Forms;
+
+namespace MikiRhino.Plugin.UI;
+
+/// <summary>
+/// Compatibility shim for Rhino 8.11's Eto, which predates WebView.MessageReceived.
+/// Only the public, host-supplied WebView2 messaging surface is inspected. Application
+/// messages still pass through UiBridgeCodec; no Rhino AI host or private API is used.
+/// </summary>
+internal sealed class NativeWebViewChannel : IDisposable
+{
+    private readonly List<(object Source, EventInfo Event, Delegate Handler)> _subscriptions = [];
+    private readonly Action<string> _receive;
+    private readonly Action _unavailable;
+    private object? _core;
+    private bool _disposed;
+    private bool _failed;
+
+    internal NativeWebViewChannel(WebView view, Action<string> receive, Action unavailable)
+    {
+        _receive = receive;
+        _unavailable = unavailable;
+        try
+        {
+            var native = view.ControlObject;
+            if (native is null || !IsNativeWebView(native.GetType())) throw PluginI18n.Error("panel.transportUnavailable");
+            Subscribe(native, "CoreWebView2InitializationCompleted", (_, args) =>
+            {
+                if (Read(args, "IsSuccess") is not true) { Fail(); return; }
+                Attach(native);
+            });
+            if (Read(native, "CoreWebView2") is not null) Attach(native);
+        }
+        catch (Exception) { Fail(); }
+    }
+
+    internal bool IsReady => _core is not null && !_failed && !_disposed;
+
+    internal void Send(string json)
+    {
+        if (!IsReady) throw PluginI18n.Error("panel.transportUnavailable");
+        try { Method(_core!, "PostWebMessageAsJson", typeof(string)).Invoke(_core, [json]); }
+        catch (Exception) { Fail(); throw PluginI18n.Error("panel.transportUnavailable"); }
+    }
+
+    private void Attach(object native)
+    {
+        if (_core is not null || _disposed || _failed) return;
+        try
+        {
+            var core = Read(native, "CoreWebView2");
+            if (core?.GetType().FullName != "Microsoft.Web.WebView2.Core.CoreWebView2")
+                throw PluginI18n.Error("panel.transportUnavailable");
+            var settings = Read(core, "Settings") ?? throw PluginI18n.Error("panel.transportUnavailable");
+            Set(settings, "IsWebMessageEnabled", true);
+            Set(settings, "AreDevToolsEnabled", false);
+            Set(settings, "AreDefaultContextMenusEnabled", false);
+            Set(settings, "AreHostObjectsAllowed", false);
+            SetOptional(settings, "IsPasswordAutosaveEnabled", false);
+            SetOptional(settings, "IsGeneralAutofillEnabled", false);
+            Subscribe(core, "WebMessageReceived", (_, args) =>
+            {
+                if (_failed || _disposed || Read(args, "Source") is not string source || source != "about:blank") return;
+                if (Read(args, "WebMessageAsJson") is string json && json.Length <= 4 * 1024 * 1024) _receive(json);
+            });
+            Subscribe(core, "NavigationStarting", (_, args) =>
+            {
+                if (Read(args, "Uri") is not string uri || uri != "about:blank") Set(args, "Cancel", true);
+            });
+            Subscribe(core, "FrameNavigationStarting", (_, args) => Set(args, "Cancel", true));
+            Subscribe(core, "NewWindowRequested", (_, args) => Set(args, "Handled", true));
+            Subscribe(core, "DownloadStarting", (_, args) => Set(args, "Cancel", true));
+            Subscribe(core, "PermissionRequested", (_, args) =>
+            {
+                var property = args.GetType().GetProperty("State") ?? throw PluginI18n.Error("panel.transportUnavailable");
+                property.SetValue(args, Enum.Parse(property.PropertyType, "Deny"));
+            });
+            _core = core;
+        }
+        catch (Exception) { Fail(); }
+    }
+
+    private void Subscribe(object source, string name, Action<object?, object> callback)
+    {
+        var eventInfo = source.GetType().GetEvent(name, BindingFlags.Instance | BindingFlags.Public)
+            ?? throw PluginI18n.Error("panel.transportUnavailable");
+        // Retain the wrapper, delegate and subscription for the native control lifetime.
+        var wrapper = new Callback((sender, args) =>
+        {
+            if (_disposed || _failed) return;
+            try { callback(sender, args); } catch (Exception) { Fail(); }
+        });
+        var handler = Delegate.CreateDelegate(eventInfo.EventHandlerType!, wrapper,
+            typeof(Callback).GetMethod(nameof(Callback.Invoke))!);
+        eventInfo.AddEventHandler(source, handler);
+        _subscriptions.Add((source, eventInfo, handler));
+    }
+
+    private static bool IsNativeWebView(Type type)
+    {
+        for (Type? candidate = type; candidate is not null; candidate = candidate.BaseType)
+            if (candidate.FullName is "Microsoft.Web.WebView2.Wpf.WebView2" or "Microsoft.Web.WebView2.WinForms.WebView2") return true;
+        return false;
+    }
+
+    private static object? Read(object source, string name) =>
+        source.GetType().GetProperty(name, BindingFlags.Instance | BindingFlags.Public)?.GetValue(source);
+    private static void Set(object source, string name, object value) =>
+        (source.GetType().GetProperty(name, BindingFlags.Instance | BindingFlags.Public)
+            ?? throw PluginI18n.Error("panel.transportUnavailable")).SetValue(source, value);
+    private static void SetOptional(object source, string name, object value) =>
+        source.GetType().GetProperty(name, BindingFlags.Instance | BindingFlags.Public)?.SetValue(source, value);
+    private static MethodInfo Method(object source, string name, params Type[] parameters) =>
+        source.GetType().GetMethod(name, BindingFlags.Instance | BindingFlags.Public, parameters)
+            ?? throw PluginI18n.Error("panel.transportUnavailable");
+
+    private void Fail()
+    {
+        if (_failed || _disposed) return;
+        _failed = true;
+        _core = null;
+        _unavailable();
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        foreach (var (source, eventInfo, handler) in _subscriptions) eventInfo.RemoveEventHandler(source, handler);
+        _subscriptions.Clear();
+        _core = null;
+    }
+
+    private sealed class Callback(Action<object?, object> action)
+    {
+        public void Invoke(object? sender, object args) => action(sender, args);
+    }
+}
