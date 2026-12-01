@@ -13,28 +13,28 @@
 
 ## Milestones
 
-### Milestone 0 — Clean Foundation & Cloud-Verified Core (Sprint 1)
+### Milestone 0 — Clean Foundation & Cloud-Verified Core (Sprint 1 — Completed)
 - [x] Initialize `mikidaren/MikiRhino` with `AGENTS.md`, `ARCHITECTURE.md`, and offline `legacy-invariants.md`.
-- [ ] **S1-01**: Solution scaffold, `MikiRhino.Core` (`ISecretStore`, endpoint security) & `MikiRhino.Providers` (OpenAI, Anthropic + Prompt Cache, Gemini, Magpie preset).
-- [ ] **S1-02**: `MikiRhino.Agent` (`ModelingSession`, `ProjectWorkflow`, `ModelingContextProjection`, `ModelingRunMeter`, `SafetyGate`).
-- [ ] **S1-03**: `MikiRhino.Skills` open `SKILL.md` engine + initial built-in skills (`/sync`, `/drawing`, `/audit`).
-- [ ] **S1-04**: Modular Vite + TypeScript single-file embedded panel UI with full `en` / `zh-CN` i18n, slash-command palette, diff inspector, and token meter.
-- [ ] **S1-05**: `MikiRhino.Host.Abstractions` & `MikiRhino.Plugin` (Rhino 8 & Rhino 9 dual-target In-Process Tool Host via `RhinoTarget=rh8|rh9`, atomic `UndoRecord`, `DisplayConduit` preview scaffold).
+- [x] **S1-01**: Solution scaffold, `MikiRhino.Core` (`ISecretStore`, endpoint security) & `MikiRhino.Providers` (OpenAI, Anthropic + Prompt Cache, Gemini, Magpie preset) — `PR #6` (127 tests).
+- [x] **S1-02**: `MikiRhino.Agent` (`ModelingSession`, `ProjectWorkflow`, `ModelingContextProjection`, `ModelingRunMeter`, `SafetyGate`) — `PR #8` (75 tests).
+- [x] **S1-03**: `MikiRhino.Skills` open `SKILL.md` engine + initial built-in skills (`/sync`, `/drawing`, `/audit`) — `PR #9` (97 tests).
+- [x] **S1-04**: Modular Vite + TypeScript single-file embedded panel UI with full `en` / `zh-CN` i18n, slash-command palette, diff inspector, and token meter — `PR #7` (50 Vitest tests).
+- [x] **S1-05**: `MikiRhino.Host.Abstractions` & `MikiRhino.Plugin` (Rhino 8 & Rhino 9 dual-target In-Process Tool Host via `RhinoTarget=rh8|rh9`, atomic `UndoRecord`, `DisplayConduit` preview scaffold) — `PR #10` (61 host tests; 360/360 .NET + 50/50 Vitest green on Ubuntu & Windows).
 
-**Exit Gate**: Full solution builds (`rh8` default and `-p:RhinoTarget=rh9`) and passes all unit/UI tests in CI; `.rhp` loads cleanly in both local Rhino 8 and Rhino 9 on Windows without `RhinoAI` or `_MCPStart`.
+**Exit Gate**: Passed in CI and local Windows verification (`rh8` & `rh9` Release builds, 0 warnings, 360 .NET + 50 Vitest tests passing). Live Rhino 8/9 host smoke test moves into Milestone 1.
 
-### Milestone 1 — Rhino 8 & 9 Production Reliability
-- [ ] Live Windows integration testing in both **Rhino 8** and **Rhino 9** (selection, layer audits, exact NURBS/Brep creation, viewport capture, `DisplayConduit` diff highlighting).
+### Milestone 1 — Rhino 8 & 9 Production Reliability (Sprint 2 Wave 1: `S2-01`)
+- [ ] **S2-01**: Non-modal docked preview UX (remove modal dialog lock so viewport orbit/zoom stays live), Rhino 8.21+ / 9.0 NuGet alignment, Python skill execution bridge, and `scripts/build-yak.ps1` + `scripts/install-local.ps1`.
+- [ ] Live Windows integration testing in both **Rhino 8 (8.20+)** and **Rhino 9** (selection, layer audits, exact NURBS/Brep creation, viewport capture, `DisplayConduit` diff highlighting).
 - [ ] Single-turn atomic `Ctrl+Z` verification across multi-tool edits in Rhino 8 and Rhino 9.
-- [ ] Dual `.yak` packaging script & automated release verification for Rhino 8 and Rhino 9.
 - [ ] macOS `ISecretStore` (Keychain) and Eto WebView verification prep.
 
 **Exit Gate**: Same codebase produces validated `.yak` packages verified live on both Rhino 8 and Rhino 9 Windows with zero regressions.
 
-### Milestone 2 — Reer AI Functional Parity (Daily AEC Workflows)
-- [ ] **`/sync`**: Batch layer normalization, duplicate block consolidation, naming rules, GFA & window-to-wall ratio (WWR) calculations with viewport violation highlighting.
-- [ ] **`/drawing`**: Automated `ClippingPlane` / section generation, `Make2D` layer sorting, line weights/fills, `Layout` + `DetailView` composition, and vector PDF export.
-- [ ] **`/grasshopper`**: Inspect active `.gh` definitions, read component errors, adjust sliders/panels safely, and generate/patch GH Python/C# script components.
+### Milestone 2 — Reer AI Functional Parity (Sprint 2 Wave 2: `S2-02` – `S2-04`)
+- [ ] **S2-02 (`/sync`)**: Batch layer normalization, duplicate block consolidation, naming rules, GFA & window-to-wall ratio (WWR) calculations with viewport violation highlighting (`MikiRhino.Tools.Sync`).
+- [ ] **S2-03 (`/drawing`)**: Automated `ClippingPlane` / section generation, `Make2D` layer sorting, line weights/fills, `Layout` + `DetailView` composition, and vector PDF export (`MikiRhino.Tools.Drawing`).
+- [ ] **S2-04 (`/grasshopper`)**: Inspect `.ghx` / active `.gh` definitions, read component errors, adjust sliders/panels safely, patch script components, and bind GH-as-Skill workflows (`MikiRhino.Tools.Grasshopper`).
 - [ ] **Miki Skills Community Pack**: Hot-reload project `.miki-rhino/skills/` and user skills; publish starter skill templates.
 
 **Exit Gate**: End-to-end recorded demos on real architectural `.3dm` models covering all four workflows with readback acceptance.
