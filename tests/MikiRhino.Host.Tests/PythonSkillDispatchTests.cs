@@ -11,12 +11,24 @@ public sealed class PythonSkillDispatchTests : IDisposable
     public PythonSkillDispatchTests() => Directory.CreateDirectory(_root);
     public void Dispose() => Directory.Delete(_root, recursive: true);
 
-    [Fact]
-    public void ValidNestedEntryIsReadWithStrictUtf8()
+    [Theory]
+    [InlineData("scripts/main.py")]
+    [InlineData("scripts\\main.py")]
+    public void ValidNestedEntryIsReadWithStrictUtf8(string entry)
     {
         var path = Write("scripts/main.py", "print(__miki_args__['label'])\n# 文本");
-        var skill = new PythonSkillDispatch(_root, "scripts/main.py", path, readOnly: true);
-        Assert.Equal("print(__miki_args__['label'])\n# 文本", skill.ReadScript());
+        foreach (var resolved in new[] { path, Path.GetFullPath(path), path.Replace('\\', '/') }.Distinct())
+        {
+            var skill = new PythonSkillDispatch(_root, entry, resolved, readOnly: true);
+            Assert.Equal("print(__miki_args__['label'])\n# 文本", skill.ReadScript());
+        }
+    }
+
+    [Fact]
+    public void ResolvedEntryMustRemainFullyQualified()
+    {
+        _ = Write("main.py", "pass");
+        AssertKey("host.pythonSkill.unsafePath", () => new PythonSkillDispatch(_root, "main.py", "main.py", true).ReadScript());
     }
 
     [Theory]

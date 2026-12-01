@@ -47,6 +47,7 @@ public sealed class PythonSkillDispatch(string rootDirectory, string entryScript
         try
         {
             if (string.IsNullOrWhiteSpace(rootDirectory) || !Path.IsPathFullyQualified(rootDirectory) ||
+                string.IsNullOrWhiteSpace(resolvedEntryScriptPath) || !Path.IsPathFullyQualified(resolvedEntryScriptPath) ||
                 string.IsNullOrWhiteSpace(entryScript) || entryScript[0] is '/' or '\\' ||
                 entryScript.Any(char.IsControl) || entryScript.IndexOfAny(['<', '>', ':', '"', '|', '?', '*']) >= 0)
                 throw HostI18n.Error("host.pythonSkill.unsafePath", locale);
@@ -57,10 +58,12 @@ public sealed class PythonSkillDispatch(string rootDirectory, string entryScript
             parts = parts.Where(part => part != ".").ToArray();
             var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(rootDirectory));
             var path = Path.GetFullPath(Path.Combine([root, .. parts]));
+            // Catalog paths may use either Windows separator spelling. Compare canonical absolute paths.
+            var resolved = Path.GetFullPath(resolvedEntryScriptPath);
             var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
             var prefix = Path.EndsInDirectorySeparator(root) ? root : root + Path.DirectorySeparatorChar;
             if (parts.Length == 0 || !path.StartsWith(prefix, comparison) ||
-                !string.Equals(path, resolvedEntryScriptPath, comparison))
+                !string.Equals(path, resolved, comparison))
                 throw HostI18n.Error("host.pythonSkill.unsafePath", locale);
             // Inspect ancestors too, so a symlink above the nominal root cannot escape the catalog boundary.
             for (var directory = new DirectoryInfo(root); directory is not null; directory = directory.Parent)
