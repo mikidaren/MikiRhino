@@ -1,0 +1,184 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using MikiRhino.Host.Abstractions.Localization;
+
+namespace MikiRhino.Host.Abstractions.Bridge;
+
+public sealed record UiBridgeEnvelope(string Kind, string Id, string Type, JsonElement Payload)
+{
+    public override string ToString() => nameof(UiBridgeEnvelope) + " { Payload = [REDACTED] }";
+}
+
+public abstract record UiToHostRequest;
+public sealed record ReadyRequest : UiToHostRequest;
+public sealed record SendPromptRequest(string Text, bool ArchitecturalMode, string? SlashCommand = null) : UiToHostRequest;
+public sealed record StopRunRequest : UiToHostRequest;
+public sealed record NewChatRequest : UiToHostRequest;
+public sealed record SetExecutionModeRequest(bool Yolo) : UiToHostRequest;
+public sealed record ResolveApprovalRequest(string ApprovalId, bool Approved, string? Mode = null) : UiToHostRequest;
+public sealed record FocusObjectRequest(string ObjectId) : UiToHostRequest;
+public sealed record PreviewDiffRequest(bool Enabled) : UiToHostRequest;
+public sealed record SaveSettingsRequest(string ProviderKind, string BaseUrl, string ModelId, string Locale, string? ApiKey = null) : UiToHostRequest
+{
+    public override string ToString() => nameof(SaveSettingsRequest) + " { ApiKey = [REDACTED] }";
+}
+public sealed record RefreshModelsRequest : UiToHostRequest;
+
+public sealed record SettingsSummary(bool HasApiKey, string ProviderKind, string BaseUrl, string ModelId, string? MaskedKeyHint = null);
+public sealed record BridgeModelDescriptor(string Id, string DisplayName, string ProviderKind);
+public sealed record BridgeSkillMetadata(string Id, string SlashCommand, string Name, string NameZh, string Description, string DescriptionZh);
+public sealed record BridgePlanStep(string Id, string Title, string Status);
+public sealed record BridgeChatMessage(string Id, string Role, string Text, bool? IsError = null, IReadOnlyList<BridgePlanStep>? Plan = null);
+public sealed record BridgeDiffItem(string ObjectId, string Label);
+
+public abstract record HostToUiEvent;
+public sealed record HydratedEvent(string Locale, SettingsSummary SettingsSummary, IReadOnlyList<BridgeModelDescriptor> Models,
+    IReadOnlyList<BridgeSkillMetadata> Skills, bool Yolo, string DocumentName, string Units) : HostToUiEvent;
+public sealed record StreamDeltaEvent(string MessageId, string TextDelta) : HostToUiEvent;
+public sealed record MessageCommittedEvent(BridgeChatMessage Message) : HostToUiEvent;
+public sealed record ToolActivityEvent(string ToolCallId, string Name, string Status, string Summary) : HostToUiEvent;
+public sealed record ApprovalRequestedEvent(string ApprovalId, string Kind, string Title, string Description, bool NonBypassable) : HostToUiEvent;
+public sealed record DiffUpdatedEvent(IReadOnlyList<BridgeDiffItem> Created, IReadOnlyList<BridgeDiffItem> Modified, IReadOnlyList<BridgeDiffItem> Deleted) : HostToUiEvent;
+public sealed record MetricsUpdatedEvent(
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] long? InputTokens,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] long? OutputTokens,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] long? CachedInputTokens,
+    int CallsWithUsage, int CallsWithoutUsage, double WallTimeMs) : HostToUiEvent;
+public sealed record RunStateChangedEvent(bool Busy, string? Outcome = null) : HostToUiEvent;
+
+/// <summary>Closed protocol. No arbitrary object, extension-data or secret-bearing settings type can be serialized as an event.</summary>
+public static class UiBridgeCodec
+{
+    private const int MaximumMessageCharacters = 1_048_576;
+    private static readonly JsonSerializerOptions Options = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        MaxDepth = 32
+    };
+    private static readonly IReadOnlyDictionary<string, Type> Requests = new Dictionary<string, Type>(StringComparer.Ordinal)
+    {
+        ["ready"] = typeof(ReadyRequest), ["sendPrompt"] = typeof(SendPromptRequest), ["stopRun"] = typeof(StopRunRequest),
+        ["newChat"] = typeof(NewChatRequest), ["setExecutionMode"] = typeof(SetExecutionModeRequest),
+        ["resolveApproval"] = typeof(ResolveApprovalRequest), ["focusObject"] = typeof(FocusObjectRequest),
+        ["previewDiff"] = typeof(PreviewDiffRequest), ["saveSettings"] = typeof(SaveSettingsRequest), ["refreshModels"] = typeof(RefreshModelsRequest)
+    };
+    private static readonly IReadOnlyDictionary<string, Type> Events = new Dictionary<string, Type>(StringComparer.Ordinal)
+    {
+        ["hydrated"] = typeof(HydratedEvent), ["streamDelta"] = typeof(StreamDeltaEvent), ["messageCommitted"] = typeof(MessageCommittedEvent),
+        ["toolActivity"] = typeof(ToolActivityEvent), ["approvalRequested"] = typeof(ApprovalRequestedEvent),
+        ["diffUpdated"] = typeof(DiffUpdatedEvent), ["metricsUpdated"] = typeof(MetricsUpdatedEvent), ["runStateChanged"] = typeof(RunStateChangedEvent)
+    };
+
+    public static string SerializeRequest(string id, UiToHostRequest request) => Serialize(id, "request", request, Requests);
+    public static string SerializeEvent(string id, HostToUiEvent message) => Serialize(id, "event", message, Events);
+    public static (string Id, UiToHostRequest Request) ParseRequest(string json)
+    {
+        var parsed = Parse(json, "request", Requests);
+        return (parsed.Id, (UiToHostRequest)parsed.Value);
+    }
+    public static (string Id, HostToUiEvent Event) ParseEvent(string json)
+    {
+        var parsed = Parse(json, "event", Events);
+        return (parsed.Id, (HostToUiEvent)parsed.Value);
+    }
+
+    private static string Serialize(string id, string kind, object value, IReadOnlyDictionary<string, Type> types)
+    {
+        if (value is null || string.IsNullOrWhiteSpace(id) || id.Length > 128) throw Invalid();
+        var type = types.FirstOrDefault(x => x.Value == value.GetType()).Key;
+        if (type is null) throw Invalid();
+        try
+        {
+            var payload = JsonSerializer.SerializeToElement(value, value.GetType(), Options);
+            if (!ValidPayload(type, payload)) throw Invalid();
+            var json = JsonSerializer.Serialize(new UiBridgeEnvelope(kind, id, type, payload), Options);
+            if (json.Length > MaximumMessageCharacters) throw Invalid();
+            return json;
+        }
+        catch (Exception error) when (error is JsonException or NotSupportedException or ArgumentException)
+        {
+            throw Invalid();
+        }
+    }
+
+    private static (string Id, object Value) Parse(string json, string expectedKind, IReadOnlyDictionary<string, Type> types)
+    {
+        if (string.IsNullOrWhiteSpace(json) || json.Length > MaximumMessageCharacters) throw Invalid();
+        try
+        {
+            using var document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 32 });
+            var envelope = document.RootElement;
+            if (!Object(envelope, Required("kind", Text), Required("id", Id), Required("type", Id), Required("payload", AnyObject)) ||
+                envelope.GetProperty("kind").GetString() != expectedKind) throw Invalid();
+            string type = envelope.GetProperty("type").GetString()!;
+            if (!types.TryGetValue(type, out var runtimeType) || !ValidPayload(type, envelope.GetProperty("payload"))) throw Invalid();
+            var value = JsonSerializer.Deserialize(envelope.GetProperty("payload"), runtimeType, Options);
+            return (envelope.GetProperty("id").GetString()!, value ?? throw Invalid());
+        }
+        catch (Exception error) when (error is JsonException or NotSupportedException or ArgumentException or OverflowException)
+        {
+            // Never retain parser exceptions containing secret-bearing request data.
+            throw Invalid();
+        }
+    }
+
+    private static bool ValidPayload(string type, JsonElement p) => type switch
+    {
+        "ready" or "stopRun" or "newChat" or "refreshModels" => Object(p),
+        "sendPrompt" => Object(p, Required("text", NonEmptyText), Required("architecturalMode", Boolean), Optional("slashCommand", Text)),
+        "setExecutionMode" => Object(p, Required("yolo", Boolean)),
+        "resolveApproval" => Object(p, Required("approvalId", Id), Required("approved", Boolean), Optional("mode", x => Choice(x, "preview", "apply"))),
+        "focusObject" => Object(p, Required("objectId", GuidText)),
+        "previewDiff" => Object(p, Required("enabled", Boolean)),
+        "saveSettings" => Object(p, Required("providerKind", NonEmptyText), Required("baseUrl", NonEmptyText), Required("modelId", Text), Required("locale", Locale), Optional("apiKey", Text)),
+        "hydrated" => Object(p, Required("locale", Locale), Required("settingsSummary", Settings), Required("models", x => Array(x, Model)),
+            Required("skills", x => Array(x, Skill)), Required("yolo", Boolean), Required("documentName", Text), Required("units", Text)),
+        "streamDelta" => Object(p, Required("messageId", Id), Required("textDelta", Text)),
+        "messageCommitted" => Object(p, Required("message", Message)),
+        "toolActivity" => Object(p, Required("toolCallId", Id), Required("name", NonEmptyText), Required("status", x => Choice(x, "running", "done", "error")), Required("summary", Text)),
+        "approvalRequested" => Object(p, Required("approvalId", Id), Required("kind", x => Choice(x, "ToolWrite", "DesignBasis", "DestructiveChange", "EndpointSwitch")),
+            Required("title", Text), Required("description", Text), Required("nonBypassable", Boolean)) &&
+            (p.GetProperty("kind").GetString() == "ToolWrite" || p.GetProperty("nonBypassable").GetBoolean()),
+        "diffUpdated" => Object(p, Required("created", x => Array(x, Diff)), Required("modified", x => Array(x, Diff)), Required("deleted", x => Array(x, Diff))),
+        "metricsUpdated" => Object(p, Required("inputTokens", NullableCount), Required("outputTokens", NullableCount), Required("cachedInputTokens", NullableCount),
+            Required("callsWithUsage", Count), Required("callsWithoutUsage", Count), Required("wallTimeMs", NonNegativeNumber)),
+        "runStateChanged" => Object(p, Required("busy", Boolean), Optional("outcome", Text)),
+        _ => false
+    };
+
+    private static bool Settings(JsonElement p) => Object(p, Required("hasApiKey", Boolean), Required("providerKind", Text), Required("baseUrl", Text), Required("modelId", Text), Optional("maskedKeyHint", Text));
+    private static bool Model(JsonElement p) => Object(p, Required("id", Text), Required("displayName", Text), Required("providerKind", Text));
+    private static bool Skill(JsonElement p) => Object(p, Required("id", Id), Required("slashCommand", Text), Required("name", Text), Required("nameZh", Text), Required("description", Text), Required("descriptionZh", Text));
+    private static bool Plan(JsonElement p) => Object(p, Required("id", Id), Required("title", Text), Required("status", x => Choice(x, "pending", "running", "done", "error")));
+    private static bool Message(JsonElement p) => Object(p, Required("id", Id), Required("role", x => Choice(x, "user", "assistant", "system")), Required("text", Text), Optional("isError", Boolean), Optional("plan", x => Array(x, Plan)));
+    private static bool Diff(JsonElement p) => Object(p, Required("objectId", GuidText), Required("label", Text));
+    private readonly record struct Field(string Name, Func<JsonElement, bool> Check, bool Optional);
+    private static Field Required(string name, Func<JsonElement, bool> check) => new(name, check, false);
+    private static Field Optional(string name, Func<JsonElement, bool> check) => new(name, check, true);
+    private static bool Object(JsonElement value, params Field[] fields)
+    {
+        if (!AnyObject(value)) return false;
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var property in value.EnumerateObject())
+        {
+            var field = fields.FirstOrDefault(x => x.Name == property.Name);
+            if (!seen.Add(property.Name) || field.Check is null || !field.Check(property.Value)) return false;
+        }
+        return fields.All(x => x.Optional || seen.Contains(x.Name));
+    }
+    private static bool AnyObject(JsonElement value) => value.ValueKind == JsonValueKind.Object;
+    private static bool Array(JsonElement value, Func<JsonElement, bool> item) => value.ValueKind == JsonValueKind.Array && value.GetArrayLength() <= 10_000 && value.EnumerateArray().All(item);
+    private static bool Text(JsonElement value) => value.ValueKind == JsonValueKind.String;
+    private static bool NonEmptyText(JsonElement value) => Text(value) && !string.IsNullOrWhiteSpace(value.GetString());
+    private static bool Id(JsonElement value) => NonEmptyText(value) && value.GetString()!.Length <= 128;
+    private static bool GuidText(JsonElement value) => Text(value) && Guid.TryParse(value.GetString(), out var id) && id != Guid.Empty;
+    private static bool Boolean(JsonElement value) => value.ValueKind is JsonValueKind.True or JsonValueKind.False;
+    private static bool Choice(JsonElement value, params string[] choices) => Text(value) && choices.Contains(value.GetString(), StringComparer.Ordinal);
+    private static bool Locale(JsonElement value) => Choice(value, "en", "zh-CN");
+    private static bool Count(JsonElement value) => value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out int number) && number >= 0;
+    private static bool NullableCount(JsonElement value) => value.ValueKind == JsonValueKind.Null || value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out long number) && number >= 0;
+    private static bool NonNegativeNumber(JsonElement value) => value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out double number) && double.IsFinite(number) && number >= 0;
+    private static InvalidOperationException Invalid() => HostI18n.Error("host.bridge.invalid");
+}

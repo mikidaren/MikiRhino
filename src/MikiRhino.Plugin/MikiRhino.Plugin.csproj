@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <TargetExt>.rhp</TargetExt>
+    <Version>0.2.0</Version>
+    <Title>MikiRhino</Title>
+    <Product>MikiRhino</Product>
+    <Description>In-process architectural modeling tools and bilingual workspace for Rhino.</Description>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <RhinoTarget Condition="'$(RhinoTarget)' == ''">rh8</RhinoTarget>
+    <DefineConstants Condition="'$(RhinoTarget)' == 'rh9'">$(DefineConstants);RHINO9</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.InteropServices.GuidAttribute">
+      <_Parameter1>035f2638-af14-4e9b-a9aa-ab533d43973f</_Parameter1>
+    </AssemblyAttribute>
+    <ProjectReference Include="../MikiRhino.Core/MikiRhino.Core.csproj" />
+    <ProjectReference Include="../MikiRhino.Providers/MikiRhino.Providers.csproj" />
+    <ProjectReference Include="../MikiRhino.Host.Abstractions/MikiRhino.Host.Abstractions.csproj" />
+    <ProjectReference Include="../MikiRhino.Agent/MikiRhino.Agent.csproj" />
+    <ProjectReference Include="../MikiRhino.Skills/MikiRhino.Skills.csproj" />
+    <!-- This pinned McNeel SDK publishes net48 reference assets; Rhino supplies the runtime.
+         McNeel guidance: https://discourse.mcneel.com/t/does-rhino-common-nuget-support-net-core/190255/2 -->
+    <PackageReference Include="RhinoCommon" Version="8.11.24254.15001" ExcludeAssets="runtime" NoWarn="NU1701" Condition="'$(RhinoTarget)' == 'rh8'" />
+    <PackageReference Include="RhinoCommon" Version="9.0.26132.12305-wip" ExcludeAssets="runtime" Condition="'$(RhinoTarget)' == 'rh9'" />
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App.WindowsForms" />
+    <EmbeddedResource Include="../../ui/dist/index.html" LogicalName="MikiRhino.Plugin.Panel.html" Condition="Exists('../../ui/dist/index.html')" />
+    <Content Include="../../skills/builtin/**/SKILL.md" Link="skills/builtin/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="ValidateRhinoTarget" BeforeTargets="PrepareForBuild">
+    <Error Condition="'$(RhinoTarget)' != 'rh8' And '$(RhinoTarget)' != 'rh9'" Text="RhinoTarget must be rh8 or rh9. [host.invalidRhinoTarget]" />
+  </Target>
+</Project>
