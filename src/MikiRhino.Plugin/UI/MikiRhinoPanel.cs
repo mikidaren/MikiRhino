@@ -492,7 +492,7 @@ public sealed class MikiRhinoPanel : Panel
         }
     }
 
-    private static string EmbeddedHtml()
+    internal static string EmbeddedHtml()
     {
         using var resource = typeof(MikiRhinoPanel).Assembly.GetManifestResourceStream("MikiRhino.Plugin.Panel.html");
         var html = resource is null ? "<!doctype html><html><head></head><body>" + WebUtility.HtmlEncode(PluginI18n.Text("panel.missingBundle")) + "</body></html>"
