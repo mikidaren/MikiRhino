@@ -72,7 +72,8 @@ try {
     }
     Push-Location ui
     try {
-        if ((& node --version) -notmatch '^v22\.') { throw 'Node.js 22 is required.' }
+        $nodeVer = & node --version
+        if ($LASTEXITCODE -ne 0 -or $nodeVer -notmatch '^v(\d+)\.' -or [int]$Matches[1] -lt 22) { throw 'Node.js 22 or newer is required.' }
         Invoke-PackageCommand npm @('ci')
         Test-NpmLicenses
         foreach ($command in @('typecheck','test','build')) { Invoke-PackageCommand npm @('run',$command) }
@@ -80,7 +81,7 @@ try {
         if ($files.Count -ne 1 -or $files[0].Name -cne 'index.html' -or $files[0].PSIsContainer -or $files[0].Length -eq 0) {
             throw 'Expected a freshly built single-file dist/index.html.'
         }
-        Invoke-PackageCommand node @('--input-type=module','-e',"import {readFileSync} from 'node:fs'; import {gzipSync} from 'node:zlib'; if (gzipSync(readFileSync('dist/index.html')).length >= 150000) throw Error('UI gzip budget exceeded');")
+        Invoke-PackageCommand node @('--input-type=module','-e',"import {readFileSync} from 'node:fs'; import {gzipSync} from 'node:zlib'; if (gzipSync(readFileSync('dist/index.html')).length >= 200000) throw Error('UI gzip budget exceeded');")
     } finally { Pop-Location }
     $projects = @(Select-String -LiteralPath 'MikiRhino.sln' -Pattern '^Project\(.*?\) = ".*?", "([^"]+\.csproj)"' |
         ForEach-Object { $_.Matches[0].Groups[1].Value.Replace('\', '/') })

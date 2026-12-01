@@ -23,7 +23,7 @@ try {
     Push-Location (Join-Path $repo 'ui')
     try {
         $nodeVersion = & node --version
-        if ($LASTEXITCODE -ne 0 -or $nodeVersion -notmatch '^v22\.') { Stop-Package 'nodeVersion' 'Packaging requires Node.js 22.' }
+        if ($LASTEXITCODE -ne 0 -or $nodeVersion -notmatch '^v(\d+)\.' -or [int]$Matches[1] -lt 22) { Stop-Package 'nodeVersion' 'Packaging requires Node.js 22 or newer.' }
         Invoke-PackageCommand 'npm' @('ci')
         Invoke-PackageCommand 'npm' @('run', 'build')
     } finally { Pop-Location }
