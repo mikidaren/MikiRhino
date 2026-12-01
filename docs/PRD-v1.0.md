@@ -1,0 +1,91 @@
+# MikiRhino v1.0 Product Requirements Document (PRD)
+
+**Product**: MikiRhino — The Open Spatial AI Copilot for Rhino 8.20+ & Rhino 9  
+**Document Version**: 1.0  
+**Status**: Approved for Sprint 6 & Sprint 7 Execution  
+**License Model**: MIT Open Core (BYOK + Open Miki Skills + Built-in Loopback MCP)
+
+---
+
+## 1. Product Vision & Strategic Positioning
+
+MikiRhino v0.2.0 established an audited, rock-solid engineering core: 100% in-process `RhinoCommon` execution (no fragile `RhinoAI` reflection or `_MCPStart`), Rhino 8.20+ & 9.0 Windows dual-target `.yak` packaging, multi-provider BYOK routing, deterministic `/sync`, `/drawing`, `/grasshopper`, `/openbim`, `/render`, optional compliant IFC4, and a built-in loopback MCP server.
+
+**MikiRhino v1.0** bridges the remaining experiential gap between "a strong CAD engineering plugin" and **"the spatial AI design workspace architects fall in love with on sight"**—surpassing commercial closed SaaS rivals like **Reer AI** across four pillars:
+1. **Zero-Friction Spatial Awareness**: Live viewport selection sync, 3D HUD metric callouts directly inside the Rhino viewport, and sketch-to-edit redline markup over viewport captures.
+2. **Global Site & Urban Intelligence (`/site`)**: One-prompt OpenStreetMap / GeoJSON / Overpass import projected cleanly into local metric coordinates `(0,0,0)` with semantic Rhino layers, building `UserText`, and instant setback/FAR analysis.
+3. **Human-in-the-Loop Interactive Controls**: Live inline parameter sliders in chat, A/B/C multi-option comparison cards, and visual diff previews—eliminating tedious back-and-forth typing.
+4. **Compelling Presentation Outputs**: Dual-mode `/render` (native viewport captures + BYOK AI architectural rendering via Gemini / OpenAI / local ComfyUI) and `/drawing` pro documentation (poche fills, dimension chains, titleblocks).
+
+---
+
+## 2. Target Personas & Core Jobs-to-be-Done (JTBD)
+
+| Persona | Core Pain Point Today | MikiRhino v1.0 Solution |
+|---|---|---|
+| **Urban & Site Designer** | Downloading `.osm` files manually, paying for CADMapper, fixing broken units/coordinates in Grasshopper | `/site`: Fetch OSM/GeoJSON into exact metric Rhino Extrusions + layers + instant context FAR & setback envelope |
+| **Schematic / Competition Architect** | Typing long spatial descriptions; comparing massing options across messy files; paying extra for SaaS AI renders | Live Selection Chip + Viewport Redline Sketch-to-Edit + A/B/C Design Option Cards + BYOK `/render` |
+| **Computational / GH Designer** | Switching windows to tweak sliders; debugging red/orange GH nodes blindly; sharing scripts across teams | Inline Live Sliders inside chat + `/grasshopper` graph inspector + portable `Miki Skills` (`SKILL.md`) |
+| **Delivery / Technical Architect** | Repetitive layer/block cleanup; manual WWR/GFA audits; broken Make2D/PDF sheets; vendor-locked BIM sync | `/sync` + 3D WWR HUD + `/drawing` Poche/Dimensions/PDF + generalized `/openbim` spatial review + compliant IFC4 |
+
+---
+
+## 3. v1.0 Competitive Matrix vs. Reer AI
+
+| Capability | Reer AI (Closed SaaS) | MikiRhino v0.2.0 | MikiRhino v1.0 Target (Sprint 6 + 7) |
+|---|---|---|---|
+| **Model & Privacy Sovereignty** | Closed SaaS, vendor pricing | **BYOK + Local DPAPI/Keychain + Built-in MCP** | **Same + Explicit consent for external OSM/AI-render** |
+| **In-Process CAD & Undo** | External connector + `Ctrl+Z` | **In-process RhinoCommon + atomic `UndoRecord`** | **Same + non-modal viewport orbit during runs** |
+| **Viewport Selection & 3D HUD** | Basic selection awareness | `DisplayConduit` geometry tint | **Live Selection Chip + 3D Screen-Space Metric/Alert HUD** |
+| **OSM / Site Context (`/site`)** | Site context workflow | Not implemented | **Overpass / `.osm` / `.geojson` -> local `(0,0,0)` Extrusions + FAR/Setback Audit** |
+| **Visual Sketch-to-Edit** | Text + viewport screenshot | Viewport capture + lightbox | **Interactive Canvas Markup (Pen/Box/Arrow/Text) -> Multimodal LLM** |
+| **Parametric UX (`/grasshopper`)** | Text commands + GH nodes | `.ghx` parser + live GH adapter | **Inline Live Parameter Sliders + Debounced Preview + Apply** |
+| **Multi-Option Exploration** | Linear chat turns | Single active preview | **A/B/C Option Cards (Thumbnails + GFA/WWR Matrix + 1-Click Switch)** |
+| **Rendering (`/render`)** | Cloud AI renders & animations | Native viewport styles + PNG capture | **Dual-Mode: Native Styles + BYOK AI Image / Local ComfyUI + Before/After Slider** |
+| **2D Drawings (`/drawing`)** | Sections + line weights + sheets + PDF | Section cuts + Make2D + Layout + PDF | **Adds Section Poche Hatch, Baseline Dimension Chains, Titleblock Presets** |
+| **BIM & Spatial Verification** | Proprietary Revit sync | Multi-storey `/openbim` + optional IFC4 | **Same + 3D Spatial HUD Callouts for failing rooms/doors** |
+| **Skill Ecosystem** | Closed Reer Jigs™ | Open `SKILL.md` (Prompt/Python/GH) | **Same + Live Skills Drawer & Community Pack** |
+| **Reproducibility & QA** | Closed internal | 942 .NET + 83 Vitest + `MikiRhinoSelfTest` | **1000+ automated tests + Head-to-head Live BYOK Benchmarks** |
+
+---
+
+## 4. Flagship v1.0 Modules & Acceptance Criteria
+
+### P0-1 (`S6-01`): Live Viewport Selection Chip & 3D Spatial HUD
+- **User Story**: As an architect, when I select objects in Rhino, I see a live selection pill above the prompt box and can ask "align these" without typing names or IDs; when `/sync` or `/openbim` finds violations, I see clear 3D text callouts right on the model.
+- **Acceptance Criteria**:
+  - Debounced (`~150ms`) Rhino selection sync updates `SelectionChip` (`Count`, geometry breakdown, layers), toggleable include/exclude in prompt.
+  - `IPreviewConduit` supports `HudCallout` (`ObjectId?`, `AnchorM`, `Label`, `Severity`) and `HudBanner`, rendered in screen-space via `DisplayConduit.DrawForeground`.
+  - `sync_compute_wwr` and `openbim_review_spatial` emit structured HUD callouts on violations.
+
+### P0-2 (`S6-02`): `/site` Global OSM & Urban Context Engine
+- **User Story**: As an urban/architectural designer, I want to enter a lat/lon (or import a local `.osm`/`.geojson` file) and immediately get clean metric building extrusions, layered roads/water/parks, building `UserText`, surrounding FAR/height stats, and a setback buildable envelope.
+- **Acceptance Criteria**:
+  - Accurate WGS84 -> local tangent-plane metres `(0,0,0)` projection (`<= 2500m` radius cap).
+  - Parses Overpass JSON, `.osm` XML, and `.geojson` into typed `SiteContextModel` with height/level (`* 3.2m`) resolution.
+  - **Hard Security Gate**: Remote Overpass queries ALWAYS require explicit user/SafetyGate approval before network access; file size capped (`<= 20 MB`).
+  - Generates native `Extrusion` geometry on `Site::Buildings`, curves/surfaces on `Site::Roads::<class>`, `Site::Water`, `Site::Parks`, `Site::Boundary`, plus `SiteUrbanMetricsEngine` FAR/coverage/setback envelope analysis.
+
+### P0-3 (`S6-03`): Visual Sketch-to-Edit & Inline Live Parameter Sliders
+- **User Story**: As a designer, I want to grab a viewport snapshot, circle a facade bay with a red arrow + note, and attach it straight to my prompt; when tweaking parametric louvers or GH definitions, I want real sliders inside chat.
+- **Acceptance Criteria**:
+  - `ViewportMarkupModal`: pure HTML5 `<canvas>` supporting Pen, Box, Arrow, Text, Color, Undo, Clear; composites `<= 1280px` PNG attached to `SendPromptRequest` with camera metadata.
+  - `InlineSliderCard`: renders host-pushed `ParameterControlsEvent` sliders with live readouts, debounced preview updates, and explicit **Apply** button through `SafetyGate`.
+
+### P1-1 (`S7-01`): A/B/C Design Option Explorer
+- Side-by-side option comparison cards with viewport thumbnails + GFA/WWR/OpenBIM metrics, 1-click Rhino preview switching via `DisplayConduit`, and atomic Commit (discarding unchosen temporary options).
+
+### P1-2 (`S7-02`): `/render` Dual-Mode BYOK AI Rendering
+- Viewport depth/clay/line capture routed (after explicit confirmation) to user-configured **Gemini Image / OpenAI Image / local ComfyUI HTTP endpoint**, with interactive before/after split slider and non-overwrite PNG/JPG export.
+
+### P1-3 (`S7-03`): `/drawing` Pro Documentation
+- Automatic section cut poche hatch fills, baseline orthogonal dimension chains, and configurable A3/A1/ArchD titleblock templates.
+
+---
+
+## 5. Non-Functional & Governance Bars
+
+1. **Zero RhinoAI / `_MCPStart` Coupling**: All v1.0 host integrations stay strictly in-process via `ICadHost` and `RhinoCommon` (Rhino 8.20+ & 9.0 Windows; macOS architecture-ready).
+2. **Zero GPL Contamination**: Pure MIT/Apache/BSD/ISC dependencies only.
+3. **Zero Credential Exposure**: Secrets stay behind `ISecretStore`; `UiBridgeCodec` strictly rejects raw secrets.
+4. **UI Budget & Localization**: Single-file `ui/dist/index.html` stays `< 200 KB` gzipped; 100% `en` (default) & `zh-CN` key parity enforced in CI.

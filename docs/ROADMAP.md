@@ -55,3 +55,13 @@
 - [x] **S5-01 (Automated Release Pipeline & Flagship Docs)**: `.github/workflows/release.yml` on `v*` tags + flagship `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CHANGELOG.md` — `PR #37`.
 - [x] **S5-02 (Community Example Skills & Live BYOK Bench)**: 3 architectural example skills (`prompt` / `python` / `grasshopper`) + `--live` BYOK benchmark mode for head-to-head **MikiRhino vs. Reer AI** evaluation — `PR #38` (`942` .NET + `83` Vitest + `89` PS 5.1 packaging checks + `6/6` offline benchmarks).
 - [ ] **Live Hardware UAT**: Local Rhino 8.30 & Rhino 9.0 `MikiRhinoSelfTest` + real `.3dm` walkthrough sign-off -> tag `v0.2.0` -> publish to Yak & Food4Rhino -> archive legacy `Miki-Rhino` & `Magpie-Rhino`.
+
+### Milestone 6 — v1.0 Spatial UX & Global OSM Site Context (Sprint 6 — see [`PRD-v1.0.md`](PRD-v1.0.md))
+- [ ] **S6-01 (Live Selection & 3D Spatial HUD)**: Debounced viewport selection chip + `DisplayConduit` 3D screen-space metric/alert HUD callouts (`/sync` WWR & `/openbim` failures).
+- [ ] **S6-02 (`/site` Global OSM & Urban Context Engine)**: Overpass / `.osm` / `.geojson` -> local metric `(0,0,0)` native Extrusions + `UserText` + context FAR & buildable setback envelope (`MikiRhino.Tools.Site`).
+- [ ] **S6-03 (Visual Sketch-to-Edit & Inline Sliders)**: Interactive HTML5 `<canvas>` viewport redline markup attached to multimodal prompts + live inline parameter sliders in chat.
+
+### Milestone 7 — v1.0 Visual Rendering, Design Options & Pro Drawing (Sprint 7 — see [`PRD-v1.0.md`](PRD-v1.0.md))
+- [ ] **S7-01 (A/B/C Design Option Explorer)**: Multi-option comparison cards with GFA/WWR/OpenBIM metrics + 1-click viewport preview switching + atomic Commit/Discard.
+- [ ] **S7-02 (`/render` Dual-Mode AI Rendering)**: BYOK AI architectural image rendering (Gemini / OpenAI / local ComfyUI) from viewport captures + before/after comparison slider.
+- [ ] **S7-03 (`/drawing` Pro Documentation)**: Section cut poche hatch fills, baseline dimension chains, and configurable sheet titleblock presets.
