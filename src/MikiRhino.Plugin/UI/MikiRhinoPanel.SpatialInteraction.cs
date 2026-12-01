@@ -56,20 +56,34 @@ public sealed partial class MikiRhinoPanel
         return attachment;
     }
 
-    private Task ObserveParametersAsync(string name, JsonElement args, ToolCallResult result, uint serial) => UiThread.Run(() =>
+    private async Task ObserveParametersAsync(string name, JsonElement args, ToolCallResult result, uint serial)
     {
-        if (_disposed || _invalidated || _host?.DocumentSerial != serial || RhinoDoc.ActiveDoc?.RuntimeSerialNumber != serial) return;
         try
         {
-            var card = _parameters?.Observe(name, args, result);
-            if (card is not null) Emit(card);
+            var secrets = await HistorySecretsAsync().ConfigureAwait(false);
+            await UiThread.Run(() =>
+            {
+                if (_disposed || _invalidated || _host?.DocumentSerial != serial || RhinoDoc.ActiveDoc?.RuntimeSerialNumber != serial) return;
+                var card = _parameters?.Observe(name, args, result);
+                if (name is "gh_inspect_graph" or "gh_build_graph" or "gh_patch_graph" or "gh_set_parameters" or "gh_patch_script_component" or "gh_bake_outputs" || card?.TargetKind == "Grasshopper")
+                    RefreshWorkbench(secrets, card);
+                else if (card is not null) Emit(card);
+            }).ConfigureAwait(false);
         }
         catch (Exception)
         {
-            // A completed CAD batch remains completed if optional control projection is unavailable.
-            Message(PluginI18n.Text("panel.parametersUnavailable", _settings.Locale), true);
+            // Secret-store/optional UI failures occur after the native receipt. Never turn a
+            // completed CAD batch into a failed tool call or cause the model to retry it.
+            await UiThread.Run(() =>
+            {
+                if (!_disposed && _channel.IsReady)
+                {
+                    try { Message(PluginI18n.Text("panel.parametersUnavailable", _settings.Locale), true); }
+                    catch (Exception) { TransportUnavailable(); }
+                }
+            }).ConfigureAwait(false);
         }
-    });
+    }
 
     private Task ApplyParametersAsync(ApplyParametersRequest request)
     {
@@ -145,6 +159,18 @@ public sealed partial class MikiRhinoPanel
                     Message(PluginI18n.Text("panel.parametersApplied", _settings.Locale));
                 }
             }).ConfigureAwait(false);
+            if (request.TargetKind == "Grasshopper")
+            {
+                try
+                {
+                    if (request.Commit) await PublishWorkbenchAsync(serial, applied.Card).ConfigureAwait(false);
+                    else await PublishWorkbenchPreviewAsync(request, applied.Result, serial).ConfigureAwait(false);
+                }
+                catch (Exception)
+                {
+                    await UiThread.Run(() => Message(PluginI18n.Text("panel.parametersUnavailable", _settings.Locale), true)).ConfigureAwait(false);
+                }
+            }
         }
         catch (Exception error) when (!request.Commit && error.Data["i18nKey"] as string == "gh.unsupportedApi")
         {
@@ -168,6 +194,8 @@ public sealed partial class MikiRhinoPanel
         Interlocked.Increment(ref _optionGeneration);
         _markupCapture = null; _parameters?.Clear(); _options?.Invalidate();
         _parameterRequests.CancelPending();
+        if (_workbench is { } state)
+            SetWorkbench(state.WithoutInteractions((RhinoDoc.ActiveDoc?.RuntimeSerialNumber ?? 0).ToString(CultureInfo.InvariantCulture)));
         Emit(new SpatialInteractionsClearedEvent((RhinoDoc.ActiveDoc?.RuntimeSerialNumber ?? 0).ToString(CultureInfo.InvariantCulture)));
     }
 }

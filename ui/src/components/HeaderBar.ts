@@ -38,12 +38,28 @@ export function createHeaderBar(
   model.name = 'header-model';
   const context = document.createElement('p');
   context.className = 'document-context';
+  const tabs = document.createElement('div'); tabs.className = 'workspace-tabs'; tabs.setAttribute('role', 'tablist');
+  const chatTab = document.createElement('button'); const workbenchTab = document.createElement('button');
+  const workbenchLabel = document.createElement('span'); const healthBadge = document.createElement('span');
+  healthBadge.className = 'gh-health-badge'; healthBadge.hidden = true; workbenchTab.append(workbenchLabel, healthBadge);
+  for (const [button, tab] of [[chatTab, 'chat'], [workbenchTab, 'workbench']] as const) {
+    button.type = 'button'; button.id = `tab-${tab}`; button.dataset.tab = tab;
+    button.setAttribute('role', 'tab'); button.setAttribute('aria-controls', `panel-${tab}`);
+    button.addEventListener('click', () => dispatch({ type: 'activeTabChanged', payload: { tab } }));
+    button.addEventListener('keydown', event => {
+      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+      event.preventDefault();
+      const target = event.key === 'Home' ? chatTab : event.key === 'End' ? workbenchTab : button === chatTab ? workbenchTab : chatTab;
+      target.click(); target.focus();
+    });
+    tabs.append(button);
+  }
   brand.append(title, subtitle);
   actions.append(skillsButton, undoButton, localeButton, settingsButton, newChatButton);
   providerLabel.append(providerCaption, provider);
   modelLabel.append(modelCaption, model);
   selectors.append(providerLabel, modelLabel);
-  element.append(brand, actions, selectors, context);
+  element.append(brand, actions, selectors, context, tabs);
   let current: AppState | undefined;
 
   function save(providerKind: string, modelId: string, locale: Locale) {
@@ -86,6 +102,16 @@ export function createHeaderBar(
     element,
     update(state: AppState) {
       current = state;
+      tabs.setAttribute('aria-label', t('workbench.tabs'));
+      chatTab.textContent = t('workbench.chatTab'); workbenchLabel.textContent = t('workbench.tab');
+      for (const [button, tab] of [[chatTab, 'chat'], [workbenchTab, 'workbench']] as const) {
+        button.setAttribute('aria-selected', String(state.activeTab === tab)); button.tabIndex = state.activeTab === tab ? 0 : -1;
+      }
+      const metrics = state.ghWorkbench?.metrics;
+      const count = (metrics?.errorCount ?? 0) + (metrics?.warningCount ?? 0);
+      healthBadge.textContent = String(count); healthBadge.hidden = count === 0;
+      healthBadge.dataset.health = metrics?.errorCount ? 'error' : 'warning';
+      healthBadge.setAttribute('aria-label', t('workbench.issueCount', { count }));
       title.textContent = t('header.title');
       subtitle.textContent = t('header.subtitle');
       localeButton.textContent = t(state.locale === 'en' ? 'header.switchToChinese' : 'header.switchToEnglish');

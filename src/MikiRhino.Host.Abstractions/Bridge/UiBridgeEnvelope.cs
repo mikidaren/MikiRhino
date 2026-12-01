@@ -66,7 +66,7 @@ public sealed record MetricsUpdatedEvent(
 public sealed record RunStateChangedEvent(bool Busy, string? Outcome = null, bool CanUndoLastTurn = false) : HostToUiEvent;
 
 /// <summary>Closed protocol. No arbitrary object, extension-data or secret-bearing settings type can be serialized as an event.</summary>
-public static class UiBridgeCodec
+public static partial class UiBridgeCodec
 {
     private const int MaximumMessageCharacters = 12 * 1024 * 1024;
     private static readonly JsonSerializerOptions Options = new()
@@ -80,6 +80,8 @@ public static class UiBridgeCodec
     {
         ["previewDesignOption"] = typeof(PreviewDesignOptionRequest), ["commitDesignOption"] = typeof(CommitDesignOptionRequest),
         ["discardDesignOptions"] = typeof(DiscardDesignOptionsRequest),
+        ["ghInspectWorkbench"] = typeof(GhInspectWorkbenchRequest), ["ghDiagnoseNode"] = typeof(GhDiagnoseNodeRequest),
+        ["ghBakeOutputs"] = typeof(GhBakeOutputsRequest), ["ghSaveAsSkill"] = typeof(GhSaveAsSkillRequest),
         ["captureForMarkup"] = typeof(CaptureForMarkupRequest), ["applyParameters"] = typeof(ApplyParametersRequest),
         ["ready"] = typeof(ReadyRequest), ["sendPrompt"] = typeof(SendPromptRequest), ["stopRun"] = typeof(StopRunRequest),
         ["newChat"] = typeof(NewChatRequest), ["undoLastTurn"] = typeof(UndoLastTurnRequest), ["reloadSkills"] = typeof(ReloadSkillsRequest), ["setExecutionMode"] = typeof(SetExecutionModeRequest),
@@ -90,6 +92,7 @@ public static class UiBridgeCodec
     private static readonly IReadOnlyDictionary<string, Type> Events = new Dictionary<string, Type>(StringComparer.Ordinal)
     {
         ["designOptionsUpdated"] = typeof(DesignOptionSetPayload),
+        ["ghWorkbenchUpdated"] = typeof(GhWorkbenchUpdatedEvent), ["ghSkillSaved"] = typeof(GhSkillSavedEvent),
         ["spatialInteractionsCleared"] = typeof(SpatialInteractionsClearedEvent), ["markupCaptured"] = typeof(MarkupCapturedEvent), ["parameterControls"] = typeof(ParameterControlsEvent),
         ["hydrated"] = typeof(HydratedEvent), ["streamDelta"] = typeof(StreamDeltaEvent), ["messageCommitted"] = typeof(MessageCommittedEvent),
         ["selectionChanged"] = typeof(SelectionChangedEvent),
@@ -153,6 +156,7 @@ public static class UiBridgeCodec
 
     private static bool ValidPayload(string type, JsonElement p) => type switch
     {
+        "ghInspectWorkbench" or "ghDiagnoseNode" or "ghBakeOutputs" or "ghSaveAsSkill" or "ghWorkbenchUpdated" or "ghSkillSaved" => GhWorkbenchPayload(type, p),
         "ready" or "stopRun" or "newChat" or "refreshModels" or "undoLastTurn" or "reloadSkills" => Object(p),
         "focusSelection" or "clearSelection" => Object(p, Required("documentId", Id)),
         "sendPrompt" => Object(p, Required("text", NonEmptyText), Required("architecturalMode", Boolean), Optional("slashCommand", Text), Optional("includeSelection", Boolean), Optional("documentId", Id),
@@ -208,7 +212,8 @@ public static class UiBridgeCodec
         return ParameterCardRegistry.ValidControls(value.GetProperty("controls").Deserialize<ParameterControlItem[]>(Options));
     }
     private static bool ParameterControl(JsonElement value) => Object(value, Required("name", Id), Required("label", x => BoundedText(x, 256)),
-        Required("min", FiniteNumber), Required("max", FiniteNumber), Required("step", FiniteNumber), Required("value", FiniteNumber), Optional("unit", x => BoundedText(x, 32)));
+        Required("min", FiniteNumber), Required("max", FiniteNumber), Required("step", FiniteNumber), Required("value", FiniteNumber), Optional("unit", x => BoundedText(x, 32)),
+        Optional("kind", x => Choice(x, "slider", "toggle")));
 
     private static bool Settings(JsonElement p) => Object(p, Required("hasApiKey", Boolean), Required("providerKind", Text), Required("baseUrl", Text), Required("modelId", Text), Optional("maskedKeyHint", Text));
     private static bool Model(JsonElement p) => Object(p, Required("id", Text), Required("displayName", Text), Required("providerKind", Text));

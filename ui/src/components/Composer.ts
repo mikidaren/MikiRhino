@@ -234,6 +234,7 @@ export function createComposer(send: SendRequest, dispatch: (action: StoreAction
 
   return {
     element,
+    focusPrompt() { input.focus(); },
     insertSkill(skill: SkillMetadata) {
       if (busy) return;
       const remainder = input.value.replace(/^\/\S*\s*/, '').trimStart();

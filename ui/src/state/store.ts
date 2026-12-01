@@ -1,6 +1,6 @@
 import type {
   Approval, ChatMessage, DesignOptionSetPayload, HostToUiEvent, Locale, Metrics, ModelDescriptor, ObjectDiff,
-  MarkupCaptured, ParameterControls, PlanStep, SelectionSummary, SettingsSummary, SkillMetadata, ToolActivity,
+  GhSkillSaved, GhWorkbenchState, MarkupCaptured, ParameterControls, PlanStep, SelectionSummary, SettingsSummary, SkillMetadata, ToolActivity,
 } from '../bridge/protocol';
 import { isViewportImage } from '../bridge/viewportImage';
 import { isMarkupImage } from '../bridge/markupImage';
@@ -32,6 +32,9 @@ export interface AppState {
   selection: SelectionSummary;
   includeSelection: boolean;
   parametricMode: boolean;
+  activeTab: 'chat' | 'workbench';
+  ghWorkbench: GhWorkbenchState | null;
+  ghSkillSaved: GhSkillSaved | null;
   markupCapturePendingDocumentId: string | null;
   markupCapture: BoundMarkupCapture | null;
   markupDraft: MarkupDraft | null;
@@ -50,6 +53,7 @@ export interface AppState {
 export type StoreAction = HostToUiEvent
   | { type: 'selectionInclusionChanged'; payload: { includeSelection: boolean } }
   | { type: 'parametricModeChanged'; payload: { enabled: boolean } }
+  | { type: 'activeTabChanged'; payload: { tab: AppState['activeTab'] } }
   | { type: 'markupCaptureRequested'; payload: { documentId: string } }
   | { type: 'markupCaptureCancelled'; payload: Record<string, never> }
   | { type: 'markupAttached'; payload: Omit<MarkupDraft, 'viewportName'> }
@@ -73,6 +77,7 @@ export function createInitialState(): AppState {
     metrics: { inputTokens: null, outputTokens: null, cachedInputTokens: null, callsWithUsage: 0, callsWithoutUsage: 0, wallTimeMs: 0 },
     busy: false, documentId: '', canUndoLastTurn: false, sessionRestored: false, skillsDrawerOpen: false, lightboxImage: null,
     selection: emptySelection(), includeSelection: true, parametricMode: false,
+    activeTab: 'chat', ghWorkbench: null, ghSkillSaved: null,
     markupCapturePendingDocumentId: null, markupCapture: null, markupDraft: null, activeParameterCardIds: [], designOptionSets: {},
   };
 }
@@ -115,13 +120,42 @@ function copyMessage(message: ChatMessage): ChatMessage {
 function copyControls(card: ParameterControls): ParameterControls {
   return { cardId: card.cardId, title: card.title, targetKind: card.targetKind, targetId: card.targetId,
     ...(card.documentId !== undefined ? { documentId: card.documentId } : {}),
-    controls: card.controls.map(({ name, label, min, max, step, value, unit }) => ({ name, label, min, max, step, value,
-      ...(unit !== undefined ? { unit } : {}) })),
+    controls: card.controls.map(({ name, label, min, max, step, value, unit, kind }) => ({ name, label, min, max, step, value,
+      ...(unit !== undefined ? { unit } : {}), ...(kind !== undefined ? { kind } : {}) })),
   };
 }
 
 function currentCard(state: AppState, card: ParameterControls): boolean {
   return !!state.documentId && card.documentId === state.documentId;
+}
+
+function withoutWorkbenchControls(workbench: GhWorkbenchState | null): GhWorkbenchState | null {
+  if (!workbench) return null;
+  const { controlsCard: _card, ...snapshot } = workbench;
+  return snapshot;
+}
+
+function copyWorkbench(value: GhWorkbenchState): GhWorkbenchState {
+  return {
+    available: value.available, ...(value.documentId ? { documentId: value.documentId } : {}),
+    ...(value.ghDocumentId ? { ghDocumentId: value.ghDocumentId } : {}),
+    ...(value.documentName !== undefined ? { documentName: value.documentName } : {}),
+    stages: value.stages.map(({ id, title, colorHex }) => ({ id, title, colorHex })),
+    nodes: value.nodes.map(({ guid, name, nickName, stageId, x, y, health, solveTimeMs, treeBadges, diagnosticMessage, upstreamGuids }) => ({
+      guid, name, nickName, stageId, x, y, health, treeBadges: [...treeBadges], upstreamGuids: [...upstreamGuids],
+      ...(solveTimeMs !== undefined ? { solveTimeMs } : {}), ...(diagnosticMessage !== undefined ? { diagnosticMessage } : {}),
+    })),
+    wires: value.wires.map(({ fromGuid, toGuid, treeModifier }) => ({ fromGuid, toGuid, ...(treeModifier !== undefined ? { treeModifier } : {}) })),
+    groupedControls: value.groupedControls.map(({ stageId, stageTitle, controls }) => ({ stageId, stageTitle,
+      controls: controls.map(({ name, label, min, max, step, value: current, unit, kind }) => ({ name, label, min, max, step, value: current,
+        ...(unit !== undefined ? { unit } : {}), ...(kind !== undefined ? { kind } : {}) })),
+    })),
+    ...(value.metrics ? { metrics: { solveTotalMs: value.metrics.solveTotalMs, errorCount: value.metrics.errorCount,
+      warningCount: value.metrics.warningCount, ...(value.metrics.gfaM2 !== undefined ? { gfaM2: value.metrics.gfaM2 } : {}),
+      ...(value.metrics.wwrPct !== undefined ? { wwrPct: value.metrics.wwrPct } : {}) } } : {}),
+    bakeTargetGuids: [...value.bakeTargetGuids], ...(value.controlsCard ? { controlsCard: copyControls(value.controlsCard) } : {}),
+    ...(value.previewOnly !== undefined ? { previewOnly: value.previewOnly } : {}),
+  };
 }
 
 function withCard(state: AppState, message: ChatMessage): AppState {
@@ -131,9 +165,13 @@ function withCard(state: AppState, message: ChatMessage): AppState {
     item.parameterControls.targetKind === card.targetKind && item.parameterControls.targetId === card.targetId);
   // A refreshed host capability replaces its target's old view, preserving the conversation position.
   const updated = previous ? { ...message, id: previous.id } : message;
-  const active = state.activeParameterCardIds.includes(card.cardId)
-    ? state.activeParameterCardIds : [...state.activeParameterCardIds, card.cardId].slice(-16);
-  return { ...state, messages: upsert(state.messages, updated, item => item.id === updated.id), activeParameterCardIds: active };
+  const previousId = previous?.parameterControls?.cardId;
+  const active = [...state.activeParameterCardIds.filter(id => id !== previousId && id !== card.cardId), card.cardId].slice(-16);
+  const workbench = state.ghWorkbench;
+  return { ...state, messages: upsert(state.messages, updated, item => item.id === updated.id), activeParameterCardIds: active,
+    ...(workbench?.available && card.targetKind === 'Grasshopper' && card.targetId === workbench.ghDocumentId
+      ? { ghWorkbench: { ...workbench, controlsCard: card } } : {}),
+  };
 }
 
 function withOptions(state: AppState, payload: DesignOptionSetPayload, message?: ChatMessage): AppState {
@@ -170,7 +208,7 @@ export function reducer(state: AppState, action: StoreAction): AppState {
       const payload = action.payload;
       const reset = state.documentId !== payload.documentId || payload.sessionSummary !== undefined;
       const base = reset ? { ...state, ...createInitialState(), skillsDrawerOpen: state.skillsDrawerOpen, includeSelection: state.includeSelection,
-        parametricMode: state.parametricMode } : state;
+        parametricMode: state.parametricMode, activeTab: state.activeTab } : state;
       const restored = payload.sessionSummary?.map((entry, index) => ({ id: `restored-${index}`, role: entry.role, text: entry.text }));
       return {
         ...base, ...(restored ? { messages: restored, sessionRestored: restored.length > 0 } : {}), locale: payload.locale, settings: copySettings(payload.settingsSummary),
@@ -190,6 +228,8 @@ export function reducer(state: AppState, action: StoreAction): AppState {
       return { ...state, includeSelection: action.payload.includeSelection };
     case 'parametricModeChanged':
       return { ...state, parametricMode: action.payload.enabled };
+    case 'activeTabChanged':
+      return { ...state, activeTab: action.payload.tab };
     case 'markupCaptureRequested':
       return !state.busy && !!state.documentId && action.payload.documentId === state.documentId
         ? { ...state, markupCapturePendingDocumentId: state.documentId, markupCapture: null, lightboxImage: null, skillsDrawerOpen: false } : state;
@@ -215,15 +255,32 @@ export function reducer(state: AppState, action: StoreAction): AppState {
     case 'markupRemoved':
       return { ...state, markupDraft: null };
     case 'promptSubmitted':
-      return { ...state, ...staleOptions(state), activeParameterCardIds: [], markupCapture: null, markupCapturePendingDocumentId: null,
+      return { ...state, ...staleOptions(state), activeParameterCardIds: [], ghWorkbench: withoutWorkbenchControls(state.ghWorkbench), markupCapture: null, markupCapturePendingDocumentId: null,
         markupDraft: action.payload.markupCaptureId === state.markupDraft?.markupCaptureId ? null : state.markupDraft };
     case 'spatialInteractionsCleared':
       return action.payload.documentId === state.documentId
-        ? { ...state, ...staleOptions(state), markupCapturePendingDocumentId: null, markupCapture: null, markupDraft: null, activeParameterCardIds: [] } : state;
+        ? { ...state, ...staleOptions(state), markupCapturePendingDocumentId: null, markupCapture: null, markupDraft: null, activeParameterCardIds: [], ghWorkbench: withoutWorkbenchControls(state.ghWorkbench) } : state;
     case 'designOptionsUpdated':
       return withOptions(state, action.payload);
     case 'parameterControls':
       return withCard(state, { id: `parameters-${action.payload.cardId}`, role: 'assistant', text: '', parameterControls: copyControls(action.payload) });
+    case 'ghWorkbenchUpdated': {
+      const incoming = action.payload.state;
+      if (incoming.documentId !== undefined && incoming.documentId !== state.documentId) return state;
+      const snapshot = copyWorkbench(incoming);
+      const card = snapshot.controlsCard;
+      const validCard = snapshot.available && card && currentCard(state, card) && card.targetKind === 'Grasshopper' && card.targetId === snapshot.ghDocumentId;
+      const previousCard = state.ghWorkbench?.controlsCard;
+      const active = state.activeParameterCardIds.filter(id => id !== previousCard?.cardId && id !== card?.cardId);
+      return { ...state, ghWorkbench: validCard ? snapshot : withoutWorkbenchControls(snapshot),
+        activeParameterCardIds: validCard ? [...active, card.cardId].slice(-16) : active,
+        ghSkillSaved: state.ghWorkbench?.ghDocumentId === snapshot.ghDocumentId ? state.ghSkillSaved : null,
+      };
+    }
+    case 'ghSkillSaved': {
+      const { ok, slug, skillPath, message } = action.payload;
+      return { ...state, ghSkillSaved: { ok, message, ...(slug !== undefined ? { slug } : {}), ...(skillPath !== undefined ? { skillPath } : {}) } };
+    }
     case 'streamDelta': {
       const { messageId, textDelta } = action.payload;
       const existing = state.messages.find(message => message.id === messageId);
@@ -276,7 +333,7 @@ export function reducer(state: AppState, action: StoreAction): AppState {
     case 'lightboxChanged':
       return { ...state, lightboxImage: isViewportImage(action.payload.image) ? action.payload.image : null, skillsDrawerOpen: false };
     case 'undoRequested':
-      return { ...state, ...staleOptions(state), canUndoLastTurn: false, activeParameterCardIds: [], markupCapture: null, markupDraft: null, markupCapturePendingDocumentId: null };
+      return { ...state, ...staleOptions(state), canUndoLastTurn: false, activeParameterCardIds: [], ghWorkbench: withoutWorkbenchControls(state.ghWorkbench), markupCapture: null, markupDraft: null, markupCapturePendingDocumentId: null };
     case 'localeChanged':
       return { ...state, locale: action.payload.locale };
     case 'executionModeChanged':

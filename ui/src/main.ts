@@ -14,6 +14,7 @@ import { createLightboxModal } from './components/LightboxModal';
 import { createSkillsDrawer } from './components/SkillsDrawer';
 import { createSettingsModal } from './components/SettingsModal';
 import { createViewportMarkupModal } from './components/ViewportMarkupModal';
+import { createGhWorkbenchView } from './components/GhWorkbenchView';
 
 export function mountApp(root: HTMLElement): () => void {
   const store = createStore();
@@ -36,6 +37,7 @@ export function mountApp(root: HTMLElement): () => void {
   const diff = createDiffInspector(send);
   const meter = createMeterFooter();
   const composer = createComposer(send, store.dispatch);
+  const workbench = createGhWorkbenchView(send, store.dispatch, composer.focusPrompt);
   let activeCapture: BoundMarkupCapture | null = null;
   const markup = createViewportMarkupModal({
     labels: () => ({ title: t('markup.title'), pen: t('markup.pen'), box: t('markup.box'), arrow: t('markup.arrow'),
@@ -54,11 +56,12 @@ export function mountApp(root: HTMLElement): () => void {
   workspace.className = 'workspace';
   const conversation = document.createElement('section');
   conversation.className = 'conversation';
+  conversation.id = 'panel-chat'; conversation.setAttribute('role', 'tabpanel'); conversation.setAttribute('aria-labelledby', 'tab-chat');
   conversation.append(timeline.element, composer.element);
   const inspector = document.createElement('aside');
   inspector.className = 'inspector';
   inspector.append(plan.element, diff.element);
-  workspace.append(conversation, inspector);
+  workspace.append(conversation, workbench.element, inspector);
   const connection = document.createElement('div');
   connection.className = 'connection-status';
   connection.dataset.mock = String(bridge.isMock);
@@ -66,13 +69,20 @@ export function mountApp(root: HTMLElement): () => void {
   app.className = 'app-shell';
   app.append(header.element, connection, workspace, meter.element, settings.element, skills.element, lightbox.element, markup.element);
   root.replaceChildren(app);
-  const views = [header, timeline, plan, diff, meter, composer, settings, skills, lightbox];
+  const views = [header, timeline, plan, diff, meter, composer, settings, skills, lightbox, workbench];
+  let inspectedDocument = ''; let wasWorkbench = false; let needsInspection = false;
   const render = (): void => {
     const state = store.getState();
     setLocale(state.locale);
     document.documentElement.lang = state.locale;
     document.title = t('app.title');
     workspace.setAttribute('aria-label', t('app.mainLabel'));
+    const showingWorkbench = state.activeTab === 'workbench';
+    if (showingWorkbench && (!wasWorkbench || inspectedDocument !== state.documentId)) needsInspection = true;
+    if (!showingWorkbench) needsInspection = false;
+    wasWorkbench = showingWorkbench;
+    workspace.dataset.tab = state.activeTab; workspace.classList.toggle('has-approvals', state.approvals.length > 0);
+    conversation.hidden = showingWorkbench;
     connection.textContent = t(bridge.isMock ? 'app.mockMode' : 'app.connectedMode');
     for (const view of views) view.update(state);
     const capture = state.markupCapture;
@@ -82,6 +92,9 @@ export function mountApp(root: HTMLElement): () => void {
       else markup.close();
     }
     markup.updateLabels();
+    if (needsInspection && !state.busy) {
+      needsInspection = false; inspectedDocument = state.documentId; workbench.refresh();
+    }
   };
   const unsubscribe = store.subscribe(render);
   render();
