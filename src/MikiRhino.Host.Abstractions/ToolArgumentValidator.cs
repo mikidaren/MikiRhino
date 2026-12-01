@@ -45,7 +45,10 @@ public static class ToolArgumentValidator
                     (!rule.TryGetProperty("exclusiveMaximum", out var max) || number < max.GetDouble());
             case "boolean": return value.ValueKind is JsonValueKind.True or JsonValueKind.False;
             case "array":
-                if (value.ValueKind != JsonValueKind.Array || value.GetArrayLength() > 1000 || !Bound(value.GetArrayLength(), rule, "minItems", "maxItems")) return false;
+                // Unspecified arrays retain the original 1,000-item cap. Larger declared arrays are still bounded.
+                var arrayCap = rule.TryGetProperty("maxItems", out var declared) && declared.TryGetInt32(out var limit)
+                    ? Math.Min(limit, 2500) : 1000;
+                if (value.ValueKind != JsonValueKind.Array || value.GetArrayLength() > arrayCap || !Bound(value.GetArrayLength(), rule, "minItems", "maxItems")) return false;
                 var items = rule.GetProperty("items");
                 if (!value.EnumerateArray().All(item => Validate(item, items, depth + 1))) return false;
                 return !rule.TryGetProperty("uniqueItems", out var unique) || !unique.GetBoolean() ||

@@ -12,7 +12,13 @@ public sealed class RhinoPreviewConduit(uint expectedSerial, string locale = "en
     private readonly PreviewState _state = new();
     private List<(PreviewItem Item, GeometryBase Geometry)> _geometry = [];
     private readonly Dictionary<Guid, GeometryBase> _deleted = [];
+    private readonly Guid _heatmapId = Guid.NewGuid();
     private bool _disposed;
+    internal void SetHeatmap(Mesh markers, IEnumerable<HudCallout> extrema)
+    {
+        SetPreview([new PreviewItem(_heatmapId, PreviewKind.Highlight, markers)]);
+        SetCallouts(extrema);
+    }
     public IReadOnlyList<PreviewItem> Items => _state.Items;
     internal long GeometryRevision => _state.GeometryRevision;
     public IReadOnlyList<HudCallout> Callouts => _state.Callouts;
@@ -51,6 +57,8 @@ public sealed class RhinoPreviewConduit(uint expectedSerial, string locale = "en
             throw;
         }
         foreach (var (_, geometry) in _geometry) geometry.Dispose();
+        if (_geometry.Any(row => row.Item.ObjectId == _heatmapId) && !copies.Any(row => row.Item.ObjectId == _heatmapId))
+            _state.SetCallouts([]);
         _geometry = copies;
         _state.SetPreview(copies.Select(row => row.Item));
         _state.SetBanner(copies.Any(row => row.Item.Kind != PreviewKind.Highlight)
@@ -213,6 +221,7 @@ public sealed class RhinoPreviewConduit(uint expectedSerial, string locale = "en
                 case Brep brep: e.Display.DrawBrepWires(brep, color, 3); break;
                 case Extrusion extrusion: e.Display.DrawExtrusionWires(extrusion, color, 3); break;
                 case Curve curve: e.Display.DrawCurve(curve, color, 3); break;
+                case Mesh mesh when item.ObjectId == _heatmapId: e.Display.DrawMeshFalseColors(mesh); break;
                 case Mesh mesh: e.Display.DrawMeshWires(mesh, color, 3); break;
                 case TextDot dot: e.Display.DrawDot(dot, color, Color.White, color); break;
                 case Rhino.Geometry.Point point: e.Display.DrawPoint(point.Location, PointStyle.RoundControlPoint, 6, color); break;
