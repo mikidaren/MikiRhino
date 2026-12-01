@@ -1,0 +1,26 @@
+.settings-dialog { width: min(100%, 620px); }
+.connection-choices { display: grid; gap: 10px; }
+.connection-choices h3, .connection-choices h4, .connection-choices p { margin: 0; }
+.connection-choices > p, .connection-choice p { color: var(--muted); font-size: 12px; line-height: 1.5; }
+.connection-choice { padding: 14px; border: 1px solid var(--border); border-radius: 16px; background: var(--glass-bg); box-shadow: var(--glass-specular); }
+.connection-choice > * + * { margin-top: 8px; }
+.connection-choice h4 { font-size: 13px; }
+.connection-choice > button + button { margin-left: 6px; }
+.connection-recommended { border-color: var(--accent); }
+.connection-details { overflow-wrap: anywhere; }
+.oauth-advanced { display: grid; gap: 8px; }
+.oauth-advanced label { margin-top: 8px; }
+.provider-catalog summary, .oauth-advanced summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
+.provider-group { border: 0; padding: 8px 0; margin: 10px 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.provider-group legend { font-size: 12px; color: var(--muted); font-weight: 650; }
+.provider-card { min-width: 0; border: 1px solid var(--border); border-radius: 14px; overflow: hidden; background: var(--glass-bg); }
+.provider-card > button:first-child { display: flex; flex-direction: column; gap: 6px; width: 100%; height: calc(100% - 32px); min-height: 82px; text-align: left; border: 0; border-radius: 12px; background: transparent; }
+.provider-card > button:only-child { height: 100%; }
+.provider-card > button:focus-visible { outline-offset: -3px; }
+.provider-card > button[aria-pressed="true"], .provider-catalog > button[aria-pressed="true"] { background: var(--pill-active-bg); box-shadow: inset 0 0 0 2px var(--accent); }
+.provider-card code { font-size: 10px; overflow-wrap: anywhere; color: var(--muted); }
+.provider-badge { color: var(--accent); font-size: 10px; }
+.provider-card .provider-docs { width: 100%; min-height: 32px; border-width: 1px 0 0; border-radius: 0; background: transparent; font-size: 11px; }
+.provider-catalog > button { margin-top: 8px; width: 100%; }
+.settings-connection-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 380px) { .provider-group { grid-template-columns: 1fr; } .settings-dialog { padding: 16px; } }

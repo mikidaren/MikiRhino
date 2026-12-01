@@ -44,7 +44,9 @@ internal static class PluginI18n
         };
 
     internal static string Text(string key, string locale = "en") =>
-        Messages.TryGetValue(key, out var message) ? locale == "zh-CN" ? message.Zh : message.En : Messages["panel.requestFailed"].En;
+        Messages.TryGetValue(key, out var message) ? locale == "zh-CN" ? message.Zh : message.En :
+        key.StartsWith("auth.", StringComparison.Ordinal) || key.StartsWith("magpie.", StringComparison.Ordinal)
+            ? MikiRhino.Core.Localization.I18nCatalog.Get(key, locale) : Messages["panel.requestFailed"].En;
 
     internal static InvalidOperationException Error(string key, string locale = "en")
     {

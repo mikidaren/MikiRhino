@@ -1,6 +1,11 @@
 export type Locale = 'en' | 'zh-CN';
 export type ThemePreference = 'system' | 'light' | 'dark';
 
+export interface OAuthProfile {
+  providerId: string; authorizationEndpoint: string; tokenEndpoint: string; clientId: string; scope: string; apiBaseUrl?: string;
+}
+export interface OAuthStatus { configured: boolean; signedIn: boolean; accountLabel?: string; signingIn?: boolean }
+
 export interface SettingsSummary {
   hasApiKey: boolean;
   maskedKeyHint?: string;
@@ -8,6 +13,9 @@ export interface SettingsSummary {
   baseUrl: string;
   modelId: string;
   autoStartMcpBridge?: boolean;
+  oauthProfile?: OAuthProfile;
+  oauthStatus?: OAuthStatus;
+  magpieFollowing?: boolean;
 }
 
 export interface ModelDescriptor {
@@ -22,7 +30,10 @@ export interface McpBridgeStatus { running: boolean; autoStart: boolean; endpoin
 export interface MagpieGatewayModel { id: string; group?: string; strategy?: string }
 export interface MagpieGatewayProbe {
   reachable: boolean; normalizedBaseUrl: string; models: MagpieGatewayModel[];
-  errorKey?: 'magpie.unsafeEndpoint' | 'magpie.unreachable' | 'magpie.timeout' | 'magpie.responseTooLarge' | 'magpie.invalidResponse';
+  modelId?: string; following?: boolean;
+  errorKey?: 'magpie.unsafeEndpoint' | 'magpie.unreachable' | 'magpie.timeout' | 'magpie.responseTooLarge' | 'magpie.invalidResponse' |
+    'magpie.connectionMissing' | 'magpie.connectionUnsafePath' | 'magpie.connectionTooLarge' | 'magpie.connectionInvalid' |
+    'magpie.connectionReadFailed' | 'magpie.invalidApiKey';
 }
 
 export interface SkillMetadata {
@@ -177,9 +188,12 @@ export interface ObjectDiff {
 }
 
 export interface DesignConstraint { id: string; label: string; ruleText: string; enabled: boolean; status: 'Unknown' | 'Pass' | 'Fail' }
-export interface ConnectionTested { ok: boolean; latencyMs: number; modelCount: number; message: string }
+export interface ConnectionTested { ok: boolean; latencyMs: number; modelCount: number; message: string; models?: ModelDescriptor[] }
 
 export type UiToHostRequest =
+  | { type: 'openExternalUrl'; payload: { url: string } }
+  | { type: 'saveOAuthProfile'; payload: OAuthProfile }
+  | { type: 'oauthLogin' | 'oauthLogout' | 'followMagpie' | 'discardTestCredential'; payload: Record<string, never> }
   | { type: 'setMcpBridgeAutoStart' | 'setMcpBridge'; payload: { autoStart: boolean } }
   | { type: 'startMcpBridge' | 'stopMcpBridge'; payload: Record<string, never> }
   | { type: 'probeMagpieGateway'; requestId?: string; payload: { baseUrl?: string } }

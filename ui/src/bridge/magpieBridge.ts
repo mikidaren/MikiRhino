@@ -16,11 +16,14 @@ export function isMcpBridgeStatus(value: unknown): value is McpBridgeStatus {
     (!value.running || value.endpointUrl !== undefined && value.pid !== undefined);
 }
 export function isMagpieGatewayProbe(value: unknown): value is MagpieGatewayProbe {
-  return object(value) && only(value, 'reachable', 'normalizedBaseUrl', 'models', 'errorKey') && typeof value.reachable === 'boolean' &&
+  return object(value) && only(value, 'reachable', 'normalizedBaseUrl', 'models', 'errorKey', 'modelId', 'following') && typeof value.reachable === 'boolean' &&
     (value.normalizedBaseUrl === '' || isLocalBridgeUrl(value.normalizedBaseUrl)) && Array.isArray(value.models) && value.models.length <= 4096 &&
     value.models.every(model => object(model) && only(model, 'id', 'group', 'strategy') && text(model.id, 256) && model.id.trim().length > 0 &&
       (model.group === undefined || text(model.group, 256)) && (model.strategy === undefined || text(model.strategy, 256))) &&
-    (value.errorKey === undefined || ['magpie.unsafeEndpoint', 'magpie.unreachable', 'magpie.timeout', 'magpie.responseTooLarge', 'magpie.invalidResponse'].includes(String(value.errorKey)));
+    (value.modelId === undefined || text(value.modelId, 256)) && (value.following === undefined || typeof value.following === 'boolean') &&
+    (value.errorKey === undefined || ['magpie.unsafeEndpoint', 'magpie.unreachable', 'magpie.timeout', 'magpie.responseTooLarge', 'magpie.invalidResponse',
+      'magpie.connectionMissing', 'magpie.connectionUnsafePath', 'magpie.connectionTooLarge', 'magpie.connectionInvalid',
+      'magpie.connectionReadFailed', 'magpie.invalidApiKey'].includes(String(value.errorKey)));
 }
 export function copyMcpBridgeStatus(value: McpBridgeStatus): McpBridgeStatus {
   return { running: value.running, autoStart: value.autoStart, ...(value.endpointUrl !== undefined ? { endpointUrl: value.endpointUrl } : {}),
@@ -28,5 +31,6 @@ export function copyMcpBridgeStatus(value: McpBridgeStatus): McpBridgeStatus {
 }
 export function copyMagpieGatewayProbe(value: MagpieGatewayProbe): MagpieGatewayProbe {
   return { reachable: value.reachable, normalizedBaseUrl: value.normalizedBaseUrl, models: value.models.map(({ id, group, strategy }) => ({ id,
-    ...(group !== undefined ? { group } : {}), ...(strategy !== undefined ? { strategy } : {}) })), ...(value.errorKey ? { errorKey: value.errorKey } : {}) };
+    ...(group !== undefined ? { group } : {}), ...(strategy !== undefined ? { strategy } : {}) })), ...(value.errorKey ? { errorKey: value.errorKey } : {}),
+    ...(value.modelId !== undefined ? { modelId: value.modelId } : {}), ...(value.following !== undefined ? { following: value.following } : {}) };
 }

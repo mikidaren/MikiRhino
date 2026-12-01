@@ -8,6 +8,12 @@ public sealed record WorkspaceSettings
     public ProviderEndpointConfig Endpoint { get; init; } = new(ProviderKind.OpenAiCompatible, "https://api.openai.com");
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool AutoStartMcpBridge { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public OAuthProviderProfile? OAuthProfile { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OAuthApiBaseUrl { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool OAuthEnabled { get; init; }
     public string Locale { get; init; } = "en";
     private string theme = "system";
     // Older settings files may contain a retired theme name. Keep them loadable.

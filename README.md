@@ -33,7 +33,7 @@ With Rhino installed and a matching package downloaded:
    & 'C:\Program Files\Rhino 8\System\Yak.exe' install 'C:\Downloads\miki-rhino-0.2.0-rh8_21-win.yak'
    ```
 
-3. Open a document and run **`MikiRhino`**. In **Provider settings**, choose your provider, base URL, model ID, and API key, then save. Select a solid and try **`/audit`**.
+3. Open a document and run **`MikiRhino`**. In **Provider settings**, follow an existing Magpie connection, select one of 16 platform cards and test your key, or sign in with a configured public OAuth client. Save, select a solid and try **`/audit`**. See [connection and OAuth setup](docs/AUTHENTICATION.md).
 
 Yak supports [installing a local `.yak` file](https://developer.rhino3d.com/en/guides/yak/yak-cli-reference/#install). You can also use Rhino's PackageManager once the package is published to your Yak feed.
 
@@ -42,7 +42,7 @@ Yak supports [installing a local `.yak` file](https://developer.rhino3d.com/en/g
 | OpenAI-compatible | `https://api.openai.com/v1`, or your compatible service's documented API prefix |
 | Anthropic | `https://api.anthropic.com` |
 | Gemini | `https://generativelanguage.googleapis.com` |
-| Magpie gateway | Your gateway's OpenAI-compatible URL; HTTP is allowed only on loopback |
+| Magpie gateway | Automatically follows Magpie's local connection file; manual gateways require literal HTTP loopback |
 
 Choose a model your account can access, or use **Refresh models**. Saved keys are protected with Windows DPAPI and are never returned to the panel. Your selected provider receives the request and relevant document context; usage follows its terms. English and 简体中文 are available in the panel. Continue with the [five-minute guide](docs/QUICKSTART.md).
 

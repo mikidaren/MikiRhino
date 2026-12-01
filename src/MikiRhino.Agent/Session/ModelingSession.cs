@@ -284,17 +284,23 @@ public sealed class ModelingSession
                 throw AgentI18n.Error("session.truncated", run.Options.Locale);
             if ((calls.Count == 0 && text.Length == 0) || (calls.Count == 0 && reason is "tool_calls" or "tool_use"))
                 throw AgentI18n.Error("session.invalidResponse", run.Options.Locale);
+            // Validate complete values before any response can enter history, workflow, approvals or callbacks.
+            // Deltas may split credentials, and JSON strings may represent them with escaped characters.
+            var responseText = text.ToString();
+            var escapedKey = string.IsNullOrEmpty(apiKey) ? null : JsonSerializer.Serialize(apiKey)[1..^1];
+            if (ReflectsCredential(responseText, apiKey, escapedKey))
+                throw AgentI18n.Error("session.invalidResponse", run.Options.Locale);
             var used = History.SelectMany(message => message.Content).OfType<ToolUsePart>().Select(tool => tool.Id).ToHashSet(StringComparer.Ordinal);
             var withinResponse = new HashSet<string>(StringComparer.Ordinal);
             var tools = new List<ToolUsePart>();
             foreach (var fragments in calls.Values)
             {
-                var tool = fragments.Complete(run.Options.Locale);
+                var tool = fragments.Complete(run.Options.Locale, apiKey, escapedKey);
                 if (!withinResponse.Add(tool.Id)) throw AgentI18n.Error("session.invalidResponse", run.Options.Locale);
                 while (!used.Add(tool.Id)) tool = tool with { Id = NextId("tool") };
                 tools.Add(tool);
             }
-            return new(id, text.ToString(), tools.AsReadOnly(), textChunks.AsReadOnly());
+            return new(id, responseText, tools.AsReadOnly(), textChunks.AsReadOnly());
         }
         finally
         {
@@ -303,6 +309,19 @@ public sealed class ModelingSession
             run.Events.MetricsUpdated?.Invoke(run.Meter.Snapshot());
         }
     }
+
+    private static bool ReflectsCredential(string? value, string? key, string? escapedKey) =>
+        !string.IsNullOrEmpty(key) && value is not null &&
+        (value.Contains(key, StringComparison.Ordinal) || value.Contains(escapedKey!, StringComparison.Ordinal));
+
+    private static bool ReflectsCredential(JsonElement value, string? key, string? escapedKey) => value.ValueKind switch
+    {
+        JsonValueKind.String => ReflectsCredential(value.GetString(), key, escapedKey),
+        JsonValueKind.Object => value.EnumerateObject().Any(property =>
+            ReflectsCredential(property.Name, key, escapedKey) || ReflectsCredential(property.Value, key, escapedKey)),
+        JsonValueKind.Array => value.EnumerateArray().Any(item => ReflectsCredential(item, key, escapedKey)),
+        _ => false
+    };
 
     private async Task<ToolOutcome> ExecuteToolAsync(ToolUsePart tool, IReadOnlyList<ToolDescriptor> descriptors,
         RunState run, CancellationToken cancellationToken)
@@ -534,14 +553,19 @@ public sealed class ModelingSession
             if (current is null) current = fragment;
             else if (current != fragment) current += fragment;
         }
-        public ToolUsePart Complete(string locale)
+        public ToolUsePart Complete(string locale, string? key, string? escapedKey)
         {
             if (string.IsNullOrWhiteSpace(_id) || string.IsNullOrWhiteSpace(_name)) throw AgentI18n.Error("session.invalidResponse", locale);
             var arguments = _arguments.ToString();
+            if (ReflectsCredential(_id, key, escapedKey) || ReflectsCredential(_name, key, escapedKey) ||
+                ReflectsCredential(arguments, key, escapedKey) || ReflectsCredential(_signature, key, escapedKey))
+                throw AgentI18n.Error("session.invalidResponse", locale);
             try
             {
                 using var json = JsonDocument.Parse(arguments);
                 if (json.RootElement.ValueKind != JsonValueKind.Object) throw AgentI18n.Error("session.invalidArguments", locale);
+                if (!string.IsNullOrEmpty(key) && ReflectsCredential(json.RootElement, key, escapedKey))
+                    throw AgentI18n.Error("session.invalidResponse", locale);
             }
             catch (JsonException) { throw AgentI18n.Error("session.invalidArguments", locale); }
             return new(_id, _name, arguments, _signature);

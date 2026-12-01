@@ -16,7 +16,8 @@ public record McpBridgeStatusEvent(bool Running, bool AutoStart, string? Endpoin
 public sealed record McpBridgeStatusUpdatedEvent(bool Running, bool AutoStart, string? EndpointUrl = null, string? ActiveDocumentName = null, int? Pid = null)
     : McpBridgeStatusEvent(Running, AutoStart, EndpointUrl, ActiveDocumentName, Pid);
 public sealed record MagpieGatewayModel(string Id, string? Group = null, string? Strategy = null);
-public sealed record MagpieGatewayProbedEvent(bool Reachable, string NormalizedBaseUrl, IReadOnlyList<MagpieGatewayModel> Models, string? ErrorKey = null) : HostToUiEvent;
+public sealed record MagpieGatewayProbedEvent(bool Reachable, string NormalizedBaseUrl, IReadOnlyList<MagpieGatewayModel> Models, string? ErrorKey = null,
+    string? ModelId = null, bool? Following = null) : HostToUiEvent;
 
 public static partial class UiBridgeCodec
 {
@@ -30,7 +31,9 @@ public static partial class UiBridgeCodec
                 Text(value) && (value.GetString()!.Length == 0 || LocalUrl(value))),
             Required("models", value => Array(value, model => Object(model, Required("id", id => BoundedText(id, 256) && NonEmptyText(id)),
                 Optional("group", group => BoundedText(group, 256)), Optional("strategy", strategy => BoundedText(strategy, 256)))) && value.GetArrayLength() <= 4096),
-            Optional("errorKey", value => Choice(value, "magpie.unsafeEndpoint", "magpie.unreachable", "magpie.timeout", "magpie.responseTooLarge", "magpie.invalidResponse"))),
+            Optional("modelId", value => BoundedText(value, 256) && !value.GetString()!.Any(char.IsControl)), Optional("following", Boolean),
+            Optional("errorKey", value => Choice(value, "magpie.unsafeEndpoint", "magpie.unreachable", "magpie.timeout", "magpie.responseTooLarge", "magpie.invalidResponse",
+                "magpie.connectionMissing", "magpie.connectionUnsafePath", "magpie.connectionTooLarge", "magpie.connectionInvalid", "magpie.connectionReadFailed", "magpie.invalidApiKey"))),
         _ => false
     };
 

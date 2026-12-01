@@ -6,6 +6,8 @@ import { isViewportImage } from './viewportImage';
 import { isMarkupImage } from './markupImage';
 import { isDesignOptions } from './designOptions';
 import { isMagpieGatewayProbe, isMcpBridgeStatus } from './magpieBridge';
+import { isAllowedExternalUrl } from './providerPresets';
+import { isConnectionTested, isOAuthProfile, isOAuthStatus } from './settingsContracts';
 
 type Receiver = (event: HostToUiEvent) => void;
 type MessageListener = (event: MessageEvent) => void;
@@ -200,9 +202,7 @@ export function decodeHostEvent(input: unknown): HostToUiEvent | null {
     case 'constraintsUpdated':
       valid = only(payload, 'documentId', 'constraints', 'constraintsUnavailable') && (payload.constraintsUnavailable === undefined || typeof payload.constraintsUnavailable === 'boolean') && boundedText(payload.documentId, 128) && constraints(payload.constraints); break;
     case 'connectionTested':
-      valid = only(payload, 'ok', 'latencyMs', 'modelCount', 'message') && typeof payload.ok === 'boolean' &&
-        Number.isSafeInteger(payload.latencyMs) && count(payload.latencyMs) && Number.isSafeInteger(payload.modelCount) &&
-        count(payload.modelCount) && boundedText(payload.message, 256); break;
+      valid = isConnectionTested(payload); break;
     case 'hydrated': {
       const summary = payload.settingsSummary;
       valid = only(payload, 'locale', 'settingsSummary', 'models', 'skills', 'yolo', 'documentName', 'units', 'documentId', 'canUndoLastTurn', 'sessionSummary', 'selection', 'constraints', 'constraintsUnavailable', 'mcpBridge', 'theme') &&
@@ -218,7 +218,10 @@ export function decodeHostEvent(input: unknown): HostToUiEvent | null {
         typeof summary.hasApiKey === 'boolean' &&
         (summary.maskedKeyHint === undefined || typeof summary.maskedKeyHint === 'string') &&
         (summary.autoStartMcpBridge === undefined || typeof summary.autoStartMcpBridge === 'boolean') &&
-        only(summary, 'providerKind', 'baseUrl', 'modelId', 'hasApiKey', 'maskedKeyHint', 'autoStartMcpBridge') &&
+        (summary.oauthProfile === undefined || isOAuthProfile(summary.oauthProfile)) &&
+        (summary.oauthStatus === undefined || isOAuthStatus(summary.oauthStatus)) &&
+        (summary.magpieFollowing === undefined || typeof summary.magpieFollowing === 'boolean') &&
+        only(summary, 'providerKind', 'baseUrl', 'modelId', 'hasApiKey', 'maskedKeyHint', 'autoStartMcpBridge', 'oauthProfile', 'oauthStatus', 'magpieFollowing') &&
         rows(payload.models, (row) => only(row, 'id', 'displayName', 'providerKind', 'group', 'strategy') && strings(row, 'id', 'displayName', 'providerKind') &&
           (row.group === undefined || boundedText(row.group, 256, true)) && (row.strategy === undefined || boundedText(row.strategy, 256, true))) &&
         rows(payload.skills, skillMetadata);
@@ -301,7 +304,7 @@ export function createHostBridge(receive: Receiver, browser: Window = window): H
   return {
     isMock: false,
     send(request) {
-      if (disposed) throw new Error(t('bridge.sendFailed'));
+      if (disposed || request.type === 'openExternalUrl' && !isAllowedExternalUrl(request.payload.url)) throw new Error(t('bridge.sendFailed'));
       const envelope: BridgeEnvelope = {
         kind: 'request', id: (request.type === 'testConnection' || request.type === 'probeMagpieGateway') && request.requestId ? request.requestId : `ui-${Date.now().toString(36)}-${++sequence}`, type: request.type, payload: request.payload,
       };
@@ -373,6 +376,12 @@ export function createMockBridge(receive: Receiver): HostBridge {
     send(request) {
       if (disposed) return;
       switch (request.type) {
+        case 'openExternalUrl':
+          if (!isAllowedExternalUrl(request.payload.url)) throw new Error(t('bridge.sendFailed'));
+          message(t('auth.nativeRequired'), 'system'); break;
+        case 'saveOAuthProfile': case 'oauthLogin': case 'oauthLogout': case 'followMagpie':
+          message(t('auth.nativeRequired'), 'system'); break;
+        case 'discardTestCredential': break;
         case 'startMcpBridge': case 'stopMcpBridge': case 'setMcpBridge': case 'setMcpBridgeAutoStart':
           message(t('magpie.nativeRequired'), 'system');
           emit({ type: 'mcpBridgeStatusUpdated', payload: { running: false, autoStart: false } }); break;

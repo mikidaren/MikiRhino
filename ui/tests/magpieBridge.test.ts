@@ -31,7 +31,8 @@ describe('Magpie bridge settings and closed contracts', () => {
     expect(modal.element.querySelector('img')).toBeNull();
     expect(modal.element.querySelector('datalist option')!.getAttribute('value')).toBe('default');
     expect(JSON.stringify(store.getState())).not.toContain('private-key-fixture');
-    expect(field('apiKey').value).toBe('private-key-fixture');
+    expect(field('apiKey').value).toBe('');
+    expect(field('apiKey').disabled).toBe(true);
     off(); modal.dispose();
   });
 
@@ -84,6 +85,28 @@ describe('Magpie bridge settings and closed contracts', () => {
     expect(reducer(initial, { type: 'mcpBridgeStatusUpdated', payload: { ...status, token: 'private-bearer' } } as never)).toBe(initial);
     expect(decodeHostEvent({ kind: 'event', id: '1', type: 'magpieGatewayProbed', payload: { reachable: true,
       normalizedBaseUrl: 'http://localhost:8787/v1', models: [{ id: 'default', token: 'private-bearer' }] } })).toBeNull();
+  });
+
+  it.each(['magpie.connectionMissing', 'magpie.connectionUnsafePath', 'magpie.connectionTooLarge',
+    'magpie.connectionInvalid', 'magpie.connectionReadFailed', 'magpie.invalidApiKey'] as const)
+  ('accepts and displays the native reconnect instruction for %s', errorKey => {
+    const store = createStore(); const send = vi.fn<(request: UiToHostRequest) => void>();
+    const modal = createSettingsModal(send, store.dispatch); const off = store.subscribe(modal.update);
+    try {
+      modal.update(store.getState()); modal.open();
+      const preset = modal.element.querySelector<HTMLSelectElement>('[name="preset"]')!;
+      preset.value = 'magpie-gateway'; preset.dispatchEvent(new Event('change'));
+      const probe = send.mock.calls.at(-1)![0]; if (probe.type !== 'probeMagpieGateway') throw new Error();
+      const event = decodeHostEvent({ kind: 'event', id: probe.requestId, type: 'magpieGatewayProbed',
+        payload: { reachable: false, normalizedBaseUrl: '', models: [], errorKey } });
+      expect(event).not.toBeNull();
+      store.dispatch(event!);
+      expect(store.getState().magpieGateway?.errorKey).toBe(errorKey);
+      expect(modal.element.querySelector('[data-role="magpie-gateway"]')!.textContent).toContain(en[errorKey as keyof typeof en]);
+      expect(en[errorKey as keyof typeof en]).toMatch(/reconnect Magpie-Rhino/iu);
+      expect(zhCN[errorKey as keyof typeof zhCN]).toContain('重新连接 Magpie-Rhino');
+      expect(modal.element.querySelector<HTMLButtonElement>('[data-action="discover-magpie"]')!.disabled).toBe(false);
+    } finally { off(); modal.dispose(); }
   });
 
   it('hydrates auto-start and group metadata with full bilingual parity', () => {

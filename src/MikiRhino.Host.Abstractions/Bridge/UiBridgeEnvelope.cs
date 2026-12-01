@@ -42,7 +42,9 @@ public sealed record MarkupCapturedEvent(string ViewportName, string CameraSumma
     public override string ToString() => nameof(MarkupCapturedEvent) + " { Image = [REDACTED] }";
 }
 
-public sealed record SettingsSummary(bool HasApiKey, string ProviderKind, string BaseUrl, string ModelId, string? MaskedKeyHint = null, bool AutoStartMcpBridge = false);
+public sealed record SettingsSummary(bool HasApiKey, string ProviderKind, string BaseUrl, string ModelId, string? MaskedKeyHint = null, bool AutoStartMcpBridge = false,
+    [property: JsonPropertyName("oauthProfile")] OAuthProfileSummary? OAuthProfile = null,
+    [property: JsonPropertyName("oauthStatus")] OAuthStatusSummary? OAuthStatus = null, bool? MagpieFollowing = null);
 public sealed record BridgeModelDescriptor(string Id, string DisplayName, string ProviderKind, string? Group = null, string? Strategy = null);
 public sealed record BridgeSkillMetadata(string Id, string SlashCommand, string Name, string NameZh, string Description, string DescriptionZh,
     string Scope = "BuiltIn", string Category = "general", bool Enabled = true, bool AlwaysOn = false);
@@ -84,6 +86,9 @@ public static partial class UiBridgeCodec
     };
     private static readonly IReadOnlyDictionary<string, Type> Requests = new Dictionary<string, Type>(StringComparer.Ordinal)
     {
+        ["openExternalUrl"] = typeof(OpenExternalUrlRequest), ["followMagpie"] = typeof(FollowMagpieRequest),
+        ["saveOAuthProfile"] = typeof(SaveOAuthProfileRequest), ["oauthLogin"] = typeof(OAuthLoginRequest), ["oauthLogout"] = typeof(OAuthLogoutRequest),
+        ["discardTestCredential"] = typeof(DiscardTestCredentialRequest),
         ["setSkillEnabled"] = typeof(SetSkillEnabledRequest),
         ["testConnection"] = typeof(TestConnectionRequest), ["updateConstraints"] = typeof(UpdateConstraintsRequest),
         ["previewDesignOption"] = typeof(PreviewDesignOptionRequest), ["commitDesignOption"] = typeof(CommitDesignOptionRequest),
@@ -174,6 +179,7 @@ public static partial class UiBridgeCodec
 
     private static bool ValidPayload(string type, JsonElement p) => type switch
     {
+        "openExternalUrl" or "followMagpie" or "saveOAuthProfile" or "oauthLogin" or "oauthLogout" or "discardTestCredential" => AuthProviderPayload(type, p),
         "setSkillEnabled" or "skillsUpdated" => SkillTogglePayload(type, p),
         "setMcpBridgeAutoStart" or "setMcpBridge" or "startMcpBridge" or "stopMcpBridge" or "probeMagpieGateway" or
             "mcpBridgeStatusUpdated" or "mcpBridgeStatus" or "magpieGatewayProbed" => MagpieBridgePayload(type, p),
@@ -240,7 +246,8 @@ public static partial class UiBridgeCodec
         Required("min", FiniteNumber), Required("max", FiniteNumber), Required("step", FiniteNumber), Required("value", FiniteNumber), Optional("unit", x => BoundedText(x, 32)),
         Optional("kind", x => Choice(x, "slider", "toggle")));
 
-    private static bool Settings(JsonElement p) => Object(p, Required("hasApiKey", Boolean), Required("providerKind", Text), Required("baseUrl", Text), Required("modelId", Text), Optional("maskedKeyHint", Text), Optional("autoStartMcpBridge", Boolean));
+    private static bool Settings(JsonElement p) => Object(p, Required("hasApiKey", Boolean), Required("providerKind", Text), Required("baseUrl", Text), Required("modelId", Text), Optional("maskedKeyHint", Text), Optional("autoStartMcpBridge", Boolean),
+        Optional("oauthProfile", OAuthProfile), Optional("oauthStatus", OAuthStatus), Optional("magpieFollowing", Boolean));
     private static bool Model(JsonElement p) => Object(p, Required("id", Text), Required("displayName", Text), Required("providerKind", Text), Optional("group", x => BoundedText(x, 256)), Optional("strategy", x => BoundedText(x, 256)));
     private static bool Skill(JsonElement p) => Object(p, Required("id", Id), Required("slashCommand", Text), Required("name", Text), Required("nameZh", Text), Required("description", Text), Required("descriptionZh", Text), Required("scope", x => Choice(x, "BuiltIn", "UserGlobal", "ProjectLocal")),
         Optional("category", x => NonEmptyText(x) && BoundedText(x, 64)), Optional("enabled", Boolean), Optional("alwaysOn", Boolean));

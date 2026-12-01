@@ -6,7 +6,7 @@ import type { UiToHostRequest } from '../src/bridge/protocol';
 import { decodeHostEvent } from '../src/bridge/hostBridge';
 
 describe('provider onboarding and document constraints', () => {
-  it('applies presets without reading the password, probes once and drops stale replies', () => {
+  it('clears credentials when applying presets, probes once and drops stale replies', () => {
     const store = createStore();
     const send = vi.fn<(request: UiToHostRequest) => void>();
     const modal = createSettingsModal(send, store.dispatch);
@@ -16,28 +16,33 @@ describe('provider onboarding and document constraints', () => {
     field('apiKey').value = 'private-sentinel';
     field('preset').value = 'gemini'; field('preset').dispatchEvent(new Event('change'));
     expect(field('providerKind').value).toBe('Gemini');
-    expect(field('apiKey').value).toBe('private-sentinel');
+    expect(field('apiKey').value).toBe('');
     expect(field('baseUrl').value).toContain('generativelanguage.googleapis.com');
     expect(field('modelId').value).toMatch(/^gemini-/);
+    field('apiKey').value = 'gemini-private-sentinel';
     const test = modal.element.querySelector<HTMLButtonElement>('[data-action="test-connection"]')!;
     test.click();
     const probe = send.mock.calls[0][0];
     expect(probe.type).toBe('testConnection');
     if (probe.type !== 'testConnection') throw new Error();
-    expect(probe.payload.apiKey).toBe('private-sentinel');
+    expect(probe.payload.apiKey).toBe('gemini-private-sentinel');
+    expect(field('apiKey').value).toBe('');
     const reply = (id?: string) => store.dispatch({ type: 'connectionTested', requestId: id, payload: { ok: true, latencyMs: 23, modelCount: 4, message: 'Connected' } });
     reply('stale'); expect(test.disabled).toBe(true);
     reply(probe.requestId); expect(test.disabled).toBe(false);
-    expect(modal.element.querySelector('[role="status"]')?.textContent).toContain('23 ms');
+    expect(modal.element.querySelector('.connection-pill')?.textContent).toContain('23 ms');
     test.click(); field('modelId').dispatchEvent(new Event('input'));
-    reply(probe.requestId); expect(modal.element.querySelector('[role="status"]')?.textContent).toBe('');
+    const second = send.mock.calls.at(-1)![0]; if (second.type !== 'testConnection') throw new Error();
+    reply(probe.requestId); expect(test.disabled).toBe(true);
+    expect(modal.element.querySelector('.connection-pill')?.textContent).not.toContain('23 ms');
+    reply(second.requestId); expect(test.disabled).toBe(false);
     test.click();
     const current = send.mock.calls.at(-1)![0];
     if (current.type !== 'testConnection') throw new Error();
     modal.update({ ...store.getState(), documentId: 'new-document' });
     reply(current.requestId);
     expect(modal.element.hidden).toBe(true);
-    expect(modal.element.querySelector('[role="status"]')?.textContent).toBe('');
+    expect(modal.element.querySelector('.connection-pill')?.textContent).toBe('');
     expect(JSON.stringify(store.getState())).not.toContain('private-sentinel');
     modal.close(); expect(field('apiKey').value).toBe(''); unsubscribe(); modal.dispose();
   });

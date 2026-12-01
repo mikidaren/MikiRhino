@@ -3,6 +3,7 @@ import type {
   GhSkillSaved, GhWorkbenchState, MarkupCaptured, ParameterControls, PlanStep, SelectionSummary, SettingsSummary, SkillMetadata, ToolActivity,
   MagpieGatewayProbe, McpBridgeStatus, ThemePreference,
 } from '../bridge/protocol';
+import { copyModel, isConnectionTested, isOAuthProfile, isOAuthStatus } from '../bridge/settingsContracts';
 import { isViewportImage } from '../bridge/viewportImage';
 import { isMarkupImage } from '../bridge/markupImage';
 import { copyDesignOptions, isDesignOptions } from '../bridge/designOptions';
@@ -115,6 +116,9 @@ function copySettings(value: SettingsSummary): SettingsSummary {
   };
   if (value.maskedKeyHint !== undefined) result.maskedKeyHint = value.maskedKeyHint;
   if (value.autoStartMcpBridge !== undefined) result.autoStartMcpBridge = value.autoStartMcpBridge;
+  if (isOAuthProfile(value.oauthProfile)) result.oauthProfile = { ...value.oauthProfile };
+  if (isOAuthStatus(value.oauthStatus)) result.oauthStatus = { ...value.oauthStatus };
+  if (typeof value.magpieFollowing === 'boolean') result.magpieFollowing = value.magpieFollowing;
   return result;
 }
 
@@ -258,7 +262,8 @@ export function reducer(state: AppState, action: StoreAction): AppState {
     case 'constraintsUpdated':
       return state.documentId === action.payload.documentId ? { ...state, constraintsUnavailable: action.payload.constraintsUnavailable === true, constraints: action.payload.constraintsUnavailable ? [] : action.payload.constraints.map(row => ({ ...row })) } : state;
     case 'connectionTested':
-      return { ...state, connectionTest: { ...action.payload, requestId: action.requestId } };
+      return isConnectionTested(action.payload) ? { ...state, connectionTest: { ...action.payload,
+        ...(action.payload.models ? { models: action.payload.models.map(copyModel) } : {}), requestId: action.requestId } } : state;
     case 'selectionChanged':
       return { ...state, selection: copySelection(action.payload.selection) };
     case 'selectionInclusionChanged':

@@ -21,7 +21,7 @@ public sealed class LiveBenchmarkCliTests
     {
         await using var server = new MockServer((request, turn) => turn == 1
             ? ProviderSse(provider, "sync_compute_wwr", "{\"maxWwrThreshold\":0.45}", usage: true)
-            : ProviderSse(provider, text: Reply + Secret));
+            : ProviderSse(provider, text: Reply));
         using var output = new OutputDirectory();
         var run = await RunCli(output.Path, LiveArgs(server.Url + prefix, provider));
         Assert.Equal(0, run.Code);
@@ -64,6 +64,41 @@ public sealed class LiveBenchmarkCliTests
         Assert.Contains("deterministic", markdown);
         Assert.DoesNotContain("fixed provider fixtures", markdown);
         AssertPrivate(output.Path, run, Secret, Reply, "maxWwrThreshold", "Flag facades", "Authorization");
+    }
+
+    [Theory]
+    [InlineData("OpenAiCompatible")]
+    [InlineData("MagpieGateway")]
+    [InlineData("Anthropic")]
+    [InlineData("Gemini")]
+    public async Task CredentialReflectedAfterVerifiedToolReadbackFailsTheBenchmarkWithoutLeaking(string provider)
+    {
+        await using var server = new MockServer((_, turn) => turn == 1
+            ? ProviderSse(provider, "sync_compute_wwr", "{\"maxWwrThreshold\":0.45}", usage: true)
+            : ProviderSse(provider, text: Reply + Secret));
+        using var output = new OutputDirectory();
+        var run = await RunCli(output.Path, LiveArgs(server.Url, provider));
+        Assert.Equal(1, run.Code);
+        Assert.Equal(2, server.Requests.Count);
+        Assert.Contains("ViolatingObjectIds", server.Requests[1].Body);
+        Assert.All(server.Requests, request => Assert.DoesNotContain(Secret, request.Body));
+        using var card = ReadCard(output.Path);
+        Assert.Equal(0, card.RootElement.GetProperty("passed").GetInt32());
+        Assert.Equal(1, card.RootElement.GetProperty("totalCases").GetInt32());
+        var row = Assert.Single(card.RootElement.GetProperty("cases").EnumerateArray());
+        Assert.Equal("sync-wwr-audit", row.GetProperty("id").GetString());
+        Assert.False(row.GetProperty("passed").GetBoolean());
+        var metrics = row.GetProperty("metrics");
+        Assert.Equal("failed", metrics.GetProperty("outcome").GetString());
+        Assert.Equal(2, metrics.GetProperty("modelCalls").GetInt32());
+        Assert.Equal(1, metrics.GetProperty("toolDispatches").GetInt32());
+        Assert.Equal(13, card.RootElement.GetProperty("inputTokens").GetInt64());
+        Assert.Equal(5, card.RootElement.GetProperty("outputTokens").GetInt64());
+        Assert.Equal(3, card.RootElement.GetProperty("cachedInputTokens").GetInt64());
+        Assert.Equal(1, card.RootElement.GetProperty("callsWithUsage").GetInt64());
+        Assert.Equal(1, card.RootElement.GetProperty("callsWithoutUsage").GetInt64());
+        Assert.Contains("| sync-wwr-audit | FAIL |", File.ReadAllText(System.IO.Path.Combine(output.Path, "scorecard.md")));
+        AssertPrivate(output.Path, run, Secret, Reply, server.Url, "maxWwrThreshold", "Flag facades", "Authorization");
     }
 
     [Fact]
@@ -190,6 +225,7 @@ public sealed class LiveBenchmarkCliTests
             "incomplete-stream" or "partial-usage" => new(Sse(text: Secret + Reply, usage: variant == "partial-usage").Body.Replace("data: [DONE]\n\n", "")),
             "invalid-tool-arguments" => Sse("sync_compute_wwr", "{" + Secret + Reply),
             "redirect" => new(Secret + Reply, 302, destination.Url + Secret),
+            "text-without-tools" => Sse(text: Reply),
             _ => Sse(text: Secret + Reply)
         });
         using var output = new OutputDirectory();
@@ -216,7 +252,7 @@ public sealed class LiveBenchmarkCliTests
     {
         var model = variant switch { "credential" => Secret, "embedded-credential" => "prefix-" + Secret, _ => "model|![" + Reply + "](https://example.invalid)" };
         await using var server = new MockServer((_, turn) => turn == 1
-            ? Sse("sync_compute_wwr", "{\"maxWwrThreshold\":0.45}") : Sse(text: Secret + Reply));
+            ? Sse("sync_compute_wwr", "{\"maxWwrThreshold\":0.45}") : Sse(text: Reply));
         using var output = new OutputDirectory();
         var directory = System.IO.Path.Combine(output.Path, Secret);
         var run = await RunCli(directory, LiveArgs(server.Url, model: model));
