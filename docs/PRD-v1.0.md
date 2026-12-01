@@ -1,8 +1,8 @@
 # MikiRhino v1.0 Product Requirements Document (PRD)
 
 **Product**: MikiRhino — The Open Spatial AI Copilot for Rhino 8.20+ & Rhino 9  
-**Document Version**: 1.2  
-**Status**: Approved for Sprint 6–7 (Complete) & Sprint 8 Execution (AI Rendering deferred to Backlog)  
+**Document Version**: 1.3  
+**Status**: Approved for Sprint 6–8 (Complete) & Sprint 9 Execution (AI Rendering deferred to Backlog)  
 **License Model**: MIT Open Core (BYOK + Open Miki Skills + Built-in Loopback MCP)
 
 ---
@@ -96,7 +96,16 @@ MikiRhino v0.2.0 established an audited, rock-solid engineering core: 100% in-pr
 ### P1-3 (`S8-03`): Pro `/drawing` Documentation, Provider Onboarding Presets & Design Constraints Pinboard
 - Automatic section cut poche hatch fills, baseline orthogonal dimension chains, elevation markers, configurable A3/A1/ArchD titleblocks, 1-click provider presets + safe connection test in `SettingsModal`, and persistent per-document Design Constraints Pinboard injected into every `ModelingSession` turn.
 
-### Backlog (`S9-01`): `/render` Dual-Mode BYOK AI Rendering (Deferred)
+### P1-4 (`S9-01`): Magpie Bidirectional Auto-Handshake & Marketplace Bridge
+- User-ACL loopback MCP discovery descriptor (`mcp-bridge.json`), optional auto-start bridge, first-class `MagpieGateway` 1-click preset & live probe, and clean thin-bridge architecture contract (`docs/architecture/MAGPIE-BRIDGE.md`) to supersede legacy `mikidaren/Magpie-Rhino` with a pure Marketplace connector pointing to MikiRhino.
+
+### P1-5 (`S9-02`): Apple Liquid Glass UI & Tri-Mode Adaptive Theme
+- Full Apple Liquid Glass design system supporting `System` (default) / `Light Frost` / `Dark Glass`, layered frosted refraction, specular hairline borders, floating pill segmented controls & tactile sliders, WCAG AA contrast, reduced-transparency/motion accessibility fallbacks, and gzip `< 70 KB`.
+
+### P1-6 (`S9-03`): Pluggable Skill Engine (`find_skills`/`activate_skill`) & 4 Built-in AEC Toolkit Packs
+- Weighted bilingual skill search (`find_skills`), progressive tool disclosure (`activate_skill`), plug/unplug toggles in `SkillsDrawer`, and pure `net8.0` `MikiRhino.Tools.Toolkit` + 4 pluggable AEC packs (`panelize`, `diagram`, `cad-clean`, `terrain`).
+
+### Backlog (`S10-01`): `/render` Dual-Mode BYOK AI Rendering (Deferred)
 - Viewport depth/clay/line capture routed (after explicit confirmation) to user-configured **Gemini Image / OpenAI Image / local ComfyUI HTTP endpoint**, with interactive before/after split slider and non-overwrite PNG/JPG export.
 
 ---
