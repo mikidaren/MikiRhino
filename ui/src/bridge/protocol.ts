@@ -41,6 +41,15 @@ export interface ChatMessage {
 
 export interface SessionSummary { role: 'user' | 'assistant'; text: string }
 
+export interface SelectionSummary {
+  count: number;
+  objectIds: string[];
+  truncated: boolean;
+  geometryCountsByType: Record<string, number>;
+  layerNames: string[];
+  boundingBoxMinMaxM?: number[];
+}
+
 export interface Approval {
   approvalId: string;
   kind: 'ToolWrite' | 'DesignBasis' | 'DestructiveChange' | 'EndpointSwitch';
@@ -79,12 +88,14 @@ export interface ObjectDiff {
 
 export type UiToHostRequest =
   | { type: 'ready'; payload: Record<string, never> }
-  | { type: 'sendPrompt'; payload: { text: string; slashCommand?: string; architecturalMode: boolean } }
+  | { type: 'sendPrompt'; payload: { text: string; slashCommand?: string; architecturalMode: boolean; includeSelection?: boolean; documentId?: string } }
   | { type: 'stopRun'; payload: Record<string, never> }
   | { type: 'newChat'; payload: Record<string, never> }
   | { type: 'setExecutionMode'; payload: { yolo: boolean } }
   | { type: 'resolveApproval'; payload: { approvalId: string; approved: boolean; mode?: 'preview' | 'apply' } }
   | { type: 'focusObject'; payload: { objectId: string } }
+  | { type: 'focusSelection'; payload: { documentId: string } }
+  | { type: 'clearSelection'; payload: { documentId: string } }
   | { type: 'previewDiff'; payload: { enabled: boolean } }
   | { type: 'saveSettings'; payload: { providerKind: string; baseUrl: string; modelId: string; apiKey?: string; locale: Locale } }
   | { type: 'undoLastTurn'; payload: Record<string, never> }
@@ -92,7 +103,8 @@ export type UiToHostRequest =
   | { type: 'refreshModels'; payload: Record<string, never> };
 
 export type HostToUiEvent =
-  | { type: 'hydrated'; payload: { locale: Locale; settingsSummary: SettingsSummary; models: ModelDescriptor[]; skills: SkillMetadata[]; yolo: boolean; documentName: string; units: string; canUndoLastTurn: boolean; documentId: string; sessionSummary?: SessionSummary[] } }
+  | { type: 'hydrated'; payload: { locale: Locale; settingsSummary: SettingsSummary; models: ModelDescriptor[]; skills: SkillMetadata[]; yolo: boolean; documentName: string; units: string; canUndoLastTurn: boolean; documentId: string; sessionSummary?: SessionSummary[]; selection?: SelectionSummary } }
+  | { type: 'selectionChanged'; payload: { selection: SelectionSummary } }
   | { type: 'streamDelta'; payload: { messageId: string; textDelta: string } }
   | { type: 'messageCommitted'; payload: { message: ChatMessage } }
   | { type: 'toolActivity'; payload: ToolActivity }

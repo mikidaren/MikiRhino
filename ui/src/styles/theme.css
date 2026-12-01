@@ -111,6 +111,12 @@ pre code { padding: 0; background: transparent; }
 .header-brand p { color: var(--muted); font-size: 11px; }
 .composer { position: relative; padding: 14px 18px 18px; border-top: 1px solid var(--border); background: var(--surface); }
 .composer textarea { display: block; }
+.selection-chip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 10px; padding: 5px; border: 1px solid var(--accent); border-radius: 10px; background: var(--surface-raised); }
+.selection-chip button { font-size: 11px; }
+.selection-chip .selection-toggle { display: grid; flex: 1 1 180px; min-width: 0; gap: 2px; text-align: left; border-color: transparent; overflow-wrap: anywhere; }
+.selection-toggle small { color: var(--accent); font-size: 10px; }
+.selection-excluded { border-color: var(--border); }
+.selection-excluded .selection-toggle, .selection-excluded small { color: var(--muted); }
 .composer-actions, .composer-controls, .composer-footer { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 10px; }
 .composer-actions button[type="submit"], .composer button[type="submit"], .settings-modal button[type="submit"] { margin-left: auto; color: var(--accent-ink); background: var(--accent); border-color: var(--accent); font-weight: 650; }
 .composer label { display: inline-flex; gap: 6px; align-items: center; font-size: 11px; }

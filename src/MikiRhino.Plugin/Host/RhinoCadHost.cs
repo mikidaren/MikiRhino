@@ -16,6 +16,8 @@ public sealed class RhinoCadHost : ICadHost, IDisposable
     private Action? _previewInvalidated;
     private bool _monitoring;
     private bool _disposed;
+    private Eto.Forms.UITimer? _selectionTimer;
+    private Action<SelectionSummary>? _selectionChanged;
     private (int Units, double Absolute, double Relative, double Angular) _documentBasis;
     private readonly string _locale;
     public uint DocumentSerial { get; }
@@ -102,6 +104,81 @@ public sealed class RhinoCadHost : ICadHost, IDisposable
         return new(DocumentSerial, doc.Name ?? string.Empty, doc.ModelUnitSystem.ToString(),
             doc.ModelAbsoluteTolerance, doc.Views.ActiveView?.ActiveViewport.Name ?? string.Empty,
             doc.Layers.Count(layer => !layer.IsDeleted), doc.Objects.GetSelectedObjects(false, false).Count());
+    }
+
+    public SelectionSummary GetSelectionSummary()
+    {
+        var doc = BoundDocument();
+        var objects = doc.Objects.GetSelectedObjects(false, false).Where(obj => !obj.IsDeleted).OrderBy(obj => obj.Id).ToArray();
+        var bounds = BoundingBox.Empty;
+        foreach (var obj in objects) bounds.Union(obj.Geometry.GetBoundingBox(false));
+        var scale = MetresPerUnit(doc);
+        var box = bounds.IsValid && scale.HasValue ? new[] { bounds.Min.X * scale.Value, bounds.Min.Y * scale.Value, bounds.Min.Z * scale.Value,
+            bounds.Max.X * scale.Value, bounds.Max.Y * scale.Value, bounds.Max.Z * scale.Value } : null;
+        if (box?.Any(n => !double.IsFinite(n)) == true) box = null;
+        return new(objects.Length, objects.Take(SelectionSummary.MaximumObjectIds).Select(obj => obj.Id).ToArray(), false,
+            objects.GroupBy(obj => obj.Geometry.GetType().Name).ToDictionary(group => group.Key, group => group.Count()),
+            objects.Select(obj => doc.Layers[obj.Attributes.LayerIndex]?.FullPath ?? string.Empty).Distinct(StringComparer.Ordinal).ToArray(), box);
+    }
+
+    internal static double? MetresPerUnit(RhinoDoc doc)
+    {
+        if (doc.ModelUnitSystem is UnitSystem.None or UnitSystem.Unset or UnitSystem.CustomUnits) return null;
+        var scale = RhinoMath.UnitScale(doc.ModelUnitSystem, UnitSystem.Meters);
+        return double.IsFinite(scale) && scale > 0 ? scale : null;
+    }
+
+    internal HudPoint3D? ObjectAnchorM(Guid objectId)
+    {
+        var doc = BoundDocument();
+        var box = doc.Objects.FindId(objectId)?.Geometry.GetBoundingBox(true);
+        if (box is not { IsValid: true } b || MetresPerUnit(doc) is not { } scale) return null;
+        var center = b.Center;
+        return double.IsFinite(center.X * scale) && double.IsFinite(center.Y * scale) && double.IsFinite(center.Z * scale)
+            ? new(center.X * scale, center.Y * scale, center.Z * scale) : null;
+    }
+
+    /// <summary>Selection is view context, never a document mutation. Eto's timer fires on Rhino's UI thread.</summary>
+    public void MonitorSelection(Action<SelectionSummary> changed)
+    {
+        BoundDocument();
+        ArgumentNullException.ThrowIfNull(changed);
+        _selectionChanged = changed;
+        if (_selectionTimer is not null) return;
+        _selectionTimer = new Eto.Forms.UITimer { Interval = 0.15 };
+        _selectionTimer.Elapsed += PublishSelection;
+        RhinoDoc.SelectObjects += SelectionChanged;
+        RhinoDoc.DeselectObjects += SelectionChanged;
+        RhinoDoc.DeselectAllObjects += SelectionCleared;
+    }
+
+    private void SelectionChanged(object? sender, RhinoObjectSelectionEventArgs args) => ScheduleSelection(args.Document?.RuntimeSerialNumber ?? 0);
+    private void SelectionCleared(object? sender, RhinoDeselectAllObjectsEventArgs args) => ScheduleSelection(args.Document?.RuntimeSerialNumber ?? 0);
+    private void ScheduleSelection(uint serial)
+    {
+        if (_disposed || serial != DocumentSerial || RhinoDoc.ActiveDoc?.RuntimeSerialNumber != DocumentSerial) return;
+        _selectionTimer?.Stop();
+        _selectionTimer?.Start();
+    }
+    private void PublishSelection(object? sender, EventArgs args)
+    {
+        _selectionTimer?.Stop();
+        if (_disposed || RhinoDoc.ActiveDoc?.RuntimeSerialNumber != DocumentSerial) return;
+        _selectionChanged?.Invoke(GetSelectionSummary());
+    }
+
+    public void ClearSelection()
+    {
+        var doc = BoundDocument();
+        doc.Objects.UnselectAll();
+        doc.Views.Redraw();
+    }
+
+    public void FocusSelection()
+    {
+        var doc = BoundDocument();
+        var ids = doc.Objects.GetSelectedObjects(false, false).Select(obj => obj.Id).ToArray();
+        if (ids.Length > 0) ZoomToObjects(ids);
     }
 
     public IReadOnlyList<CadLayer> ListLayers()
@@ -257,6 +334,17 @@ public sealed class RhinoCadHost : ICadHost, IDisposable
     {
         if (_disposed) return;
         if (_transaction is not null) throw HostMessages.Error("host.transactionActive", _locale);
+        if (_selectionTimer is not null)
+        {
+            RhinoDoc.SelectObjects -= SelectionChanged;
+            RhinoDoc.DeselectObjects -= SelectionChanged;
+            RhinoDoc.DeselectAllObjects -= SelectionCleared;
+            _selectionTimer.Stop();
+            _selectionTimer.Elapsed -= PublishSelection;
+            _selectionTimer.Dispose();
+            _selectionTimer = null;
+            _selectionChanged = null;
+        }
         if (_monitoring)
         {
             RhinoDoc.AddRhinoObject -= ObjectChanged;

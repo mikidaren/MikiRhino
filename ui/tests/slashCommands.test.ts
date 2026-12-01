@@ -54,7 +54,7 @@ describe('slash command autocomplete', () => {
     expect(send).not.toHaveBeenCalled();
     key('Enter');
     expect(send).toHaveBeenCalledExactlyOnceWith({
-      type: 'sendPrompt', payload: { text: command, slashCommand: command, architecturalMode: true },
+      type: 'sendPrompt', payload: { text: command, slashCommand: command, architecturalMode: true, includeSelection: true },
     });
     expect(input.value).toBe('');
   });
