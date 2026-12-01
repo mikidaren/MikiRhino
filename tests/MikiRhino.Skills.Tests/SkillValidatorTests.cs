@@ -153,7 +153,7 @@ public sealed class SkillValidatorTests
         var outside = Path.Combine(fixture.Container, "outside");
         Directory.CreateDirectory(outside);
         var link = Path.Combine(fixture.Root, "scripts");
-        LinkDirectory(link, outside);
+        fixture.LinkDirectory(link, outside);
         if (dangling) Directory.Delete(outside);
         AssertError(_validator.Validate(Valid(fixture.Root) with { EntryScript = "scripts/inspect.py" }), "skill.unsafePath", "entryScript");
     }
@@ -163,7 +163,7 @@ public sealed class SkillValidatorTests
     {
         using var fixture = new SkillDirectory();
         var link = Path.Combine(fixture.Container, "linked-skill");
-        LinkDirectory(link, fixture.Root);
+        fixture.LinkDirectory(link, fixture.Root);
         AssertError(_validator.Validate(Valid(link)), "skill.invalidRoot", "rootDirectory");
         const string sentinel = "private-api-key-sentinel";
         var errors = _validator.Validate(Valid(fixture.Root) with { Id = sentinel + "!", EntryScript = "../" + sentinel }).Errors;
@@ -197,9 +197,28 @@ public sealed class SkillValidatorTests
 
     private sealed class SkillDirectory : IDisposable
     {
+        private readonly List<string> _links = [];
         public string Container { get; } = Path.Combine(Path.GetTempPath(), "miki-skill-validation-" + Guid.NewGuid().ToString("N"));
         public string Root { get; }
         public SkillDirectory() { Root = Path.Combine(Container, "skill"); Directory.CreateDirectory(Root); }
-        public void Dispose() { if (Directory.Exists(Container)) Directory.Delete(Container, recursive: true); }
+        public void LinkDirectory(string path, string target)
+        {
+            SkillValidatorTests.LinkDirectory(path, target);
+            _links.Add(path);
+        }
+        public void Dispose()
+        {
+            // Remove junctions explicitly without traversing their targets, including dangling links.
+            foreach (var path in _links)
+            {
+                if (!OperatingSystem.IsWindows()) { File.Delete(path); continue; }
+                var start = new ProcessStartInfo("cmd.exe") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+                foreach (var argument in new[] { "/d", "/c", "rmdir", path }) start.ArgumentList.Add(argument);
+                using var process = Process.Start(start) ?? throw new InvalidOperationException("Could not remove the test junction.");
+                process.WaitForExit();
+                Assert.True(process.ExitCode == 0, "Could not remove the test junction: " + process.StandardError.ReadToEnd());
+            }
+            if (Directory.Exists(Container)) Directory.Delete(Container, recursive: true);
+        }
     }
 }
