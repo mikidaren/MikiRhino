@@ -148,6 +148,7 @@ export const zhCN = {
   'workbench.tab': 'GH 工作台',
   'workbench.issueCount': '{count} 个错误和警告',
   'workbench.noDocument': 'Grasshopper 工作台',
+  'workbench.tidy': '自动整理并解释',
   'workbench.refresh': '刷新',
   'workbench.metrics': 'Grasshopper 指标',
   'workbench.solveMetric': '求解 {value} 毫秒',

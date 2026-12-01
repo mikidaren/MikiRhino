@@ -2,11 +2,36 @@ using MikiRhino.Tools.Grasshopper.Engines;
 using MikiRhino.Tools.Grasshopper.Models;
 using MikiRhino.Tools.Grasshopper.Serialization;
 using System.Text.Json;
+using System.Xml.Linq;
 
 namespace MikiRhino.Tools.Grasshopper.Tests;
 
 public sealed class GhxGraphParserTests
 {
+    [Fact]
+    public void ManySourcesShareTheirSocketIdentityAndNameAndRejectDuplicateTargetFields()
+    {
+        var doc = XDocument.Parse(GhTestData.Xml());
+        var port = doc.Descendants("chunk").First(c => (string?)c.Attribute("name") == "param_input").Element("items")!;
+        XElement Item(string name) => port.Elements("item").Single(i => (string?)i.Attribute("name") == name);
+        var target = Guid.Parse(Item("InstanceGuid").Value); var template = Item("Source");
+        for (var i = 1; i < 1024; i++)
+        {
+            var source = new XElement(template) { Value = Guid.NewGuid().ToString() };
+            source.SetAttributeValue("index", i); port.Add(source);
+        }
+        Item("SourceCount").Value = "1024"; port.SetAttributeValue("count", port.Elements().Count());
+        var wires = new GhxGraphParser().Parse(doc.ToString()).Wires.Where(w => w.TargetParameterGuid == target).ToArray();
+        var targetName = Item("Name").Value;
+        Assert.Equal(1024, wires.Length); Assert.All(wires, w => Assert.Equal(targetName, w.TargetPortName));
+        foreach (var name in new[] { "Name", "InstanceGuid" })
+        {
+            var duplicate = new XElement(Item(name)); port.Add(duplicate); port.SetAttributeValue("count", port.Elements().Count());
+            Assert.Equal("gh.invalidArchive", Assert.Throws<InvalidOperationException>(() => new GhxGraphParser().Parse(doc.ToString())).Data["i18nKey"]);
+            duplicate.Remove();
+        }
+    }
+
     [Fact]
     public void ReadsRealGhIoContainersPortsControlsAndArchivedDiagnostics()
     {

@@ -171,6 +171,7 @@ export type UiToHostRequest =
   | { type: 'discardDesignOptions'; payload: { setId: string } }
   | { type: 'ghInspectWorkbench'; payload: { documentId?: string; ghDocumentId?: string } }
   | { type: 'ghDiagnoseNode'; payload: { ghDocumentId: string; nodeGuid: string } }
+  | { type: 'ghTidyCanvas'; payload: { ghDocumentId: string; applyLayout: boolean; renameGenericSliders: boolean } }
   | { type: 'ghBakeOutputs'; payload: { ghDocumentId: string; targetLayer?: string; nodeGuids?: string[] } }
   | { type: 'ghSaveAsSkill'; payload: { ghDocumentId: string; slug: string; name: string; nameZh?: string; description: string } }
   | { type: 'stopRun'; payload: Record<string, never> }
@@ -193,6 +194,8 @@ export type HostToUiEvent =
   | { type: 'parameterControls'; payload: ParameterControls }
   | { type: 'designOptionsUpdated'; payload: DesignOptionSetPayload }
   | { type: 'ghWorkbenchUpdated'; payload: { state: GhWorkbenchState } }
+  | { type: 'ghTidyRejected'; payload: { ghDocumentId: string; message?: string } }
+  | { type: 'ghCanvasExplained'; payload: { ghDocumentId: string; applied: boolean; markdownSummary: string; movedCount: number; renamedCount: number; groupCount: number } }
   | { type: 'ghSkillSaved'; payload: GhSkillSaved }
   | { type: 'spatialInteractionsCleared'; payload: { documentId: string } }
   | { type: 'streamDelta'; payload: { messageId: string; textDelta: string } }

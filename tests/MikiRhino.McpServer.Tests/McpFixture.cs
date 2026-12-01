@@ -17,9 +17,9 @@ internal sealed class McpFixture : IAsyncDisposable
     internal string Authorization { get; }
     internal string? SessionId { get; set; }
 
-    internal McpFixture(McpServerOptions? options = null, Func<RecordingGate, ISafetyGate>? gate = null)
+    internal McpFixture(McpServerOptions? options = null, Func<RecordingGate, ISafetyGate>? gate = null, IToolRegistry? registry = null)
     {
-        Server = new McpServerHost(Tools, gate?.Invoke(Gate) ?? Gate, 42, options);
+        Server = new McpServerHost(registry ?? Tools, gate?.Invoke(Gate) ?? Gate, 42, options);
         Server.Start();
         using var snippet = JsonDocument.Parse(Server.GetClientSnippet(includeToken: true));
         Authorization = snippet.RootElement.GetProperty("mcpServers").GetProperty("miki-rhino").GetProperty("headers").GetProperty("Authorization").GetString()!;

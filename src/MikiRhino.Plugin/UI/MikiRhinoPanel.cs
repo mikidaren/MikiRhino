@@ -112,6 +112,7 @@ public sealed partial class MikiRhinoPanel : Panel
                 case ReloadSkillsRequest: await ReloadSkillsAsync().ConfigureAwait(false); break;
                 case GhInspectWorkbenchRequest inspect: await TrackWorkbench(InspectWorkbenchAsync(inspect)).ConfigureAwait(false); break;
                 case GhDiagnoseNodeRequest diagnose: await TrackWorkbench(DiagnoseWorkbenchAsync(diagnose)).ConfigureAwait(false); break;
+                case GhTidyCanvasRequest tidy: await TrackWorkbench(TidyWorkbenchAsync(tidy)).ConfigureAwait(false); break;
                 case GhBakeOutputsRequest bake: await TrackWorkbench(BakeWorkbenchAsync(bake)).ConfigureAwait(false); break;
                 case GhSaveAsSkillRequest skill: await TrackWorkbench(SaveWorkbenchSkillAsync(skill)).ConfigureAwait(false); break;
                 case NewChatRequest: await NewChatAsync().ConfigureAwait(false); break;
