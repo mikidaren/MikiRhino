@@ -289,7 +289,8 @@ internal sealed partial class GrasshopperToolsAdapter(RhinoCadHost host, string 
                         foreach (var id in modifiedIds) previewGeometry.Add(id, PreviewKind.Modify, host.FindObject(id).Geometry);
                         foreach (var id in deletedIds) previewGeometry.Add(id, PreviewKind.Delete,
                             deletedGeometry.GetValueOrDefault(id) ?? throw Error("gh.readbackFailed"));
-                        var evaluated = Result(true, new { applied = false, preview = true, changes, graph = after, capturedGeometryCount = previewGeometry.Count });
+                        var evaluated = Result(true, new { applied = false, preview = true, changes, graph = after, capturedGeometryCount = previewGeometry.Count,
+                            gfaM2 = Metric(document, "gfam2", "gfa(m²)", "gfa(m2)"), wwrPct = Metric(document, "wwrpct", "wwr%", "wwr(%)") });
                         finalizationResult = evaluated;
                         return (evaluated, evaluated);
                     }

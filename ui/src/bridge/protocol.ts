@@ -48,6 +48,7 @@ export interface ParameterControlItem {
   step: number;
   value: number;
   unit?: string;
+  kind?: 'slider' | 'toggle';
 }
 
 export interface ParameterControls {
@@ -74,6 +75,28 @@ export interface ApplyParameters {
   values: Record<string, number>;
   commit: boolean;
 }
+
+export interface GhWorkbenchStage { id: string; title: string; colorHex: string }
+export interface GhWorkbenchNode {
+  guid: string; name: string; nickName: string; stageId: string; x: number; y: number;
+  health: 'ok' | 'warning' | 'error'; solveTimeMs?: number; treeBadges: string[];
+  diagnosticMessage?: string; upstreamGuids: string[];
+}
+export interface GhWorkbenchWire { fromGuid: string; toGuid: string; treeModifier?: string }
+export interface GhStageControlGroup { stageId: string; stageTitle: string; controls: ParameterControlItem[] }
+export interface GhWorkbenchMetrics {
+  gfaM2?: number; wwrPct?: number; solveTotalMs: number; errorCount: number; warningCount: number;
+}
+export interface GhWorkbenchState {
+  available: boolean; documentId?: string; ghDocumentId?: string; documentName?: string;
+  stages: GhWorkbenchStage[]; nodes: GhWorkbenchNode[]; wires: GhWorkbenchWire[];
+  groupedControls: GhStageControlGroup[]; metrics?: GhWorkbenchMetrics; bakeTargetGuids: string[];
+  /** A host-issued capability; display metadata alone never authorizes parameter updates. */
+  controlsCard?: ParameterControls;
+  /** The displayed solve is a conduit preview; the native definition still has committed values. */
+  previewOnly?: boolean;
+}
+export interface GhSkillSaved { ok: boolean; slug?: string; skillPath?: string; message: string }
 
 export interface SessionSummary { role: 'user' | 'assistant'; text: string }
 
@@ -127,6 +150,10 @@ export type UiToHostRequest =
   | { type: 'sendPrompt'; payload: { text: string; slashCommand?: string; architecturalMode: boolean; includeSelection?: boolean; documentId?: string; annotatedViewportImage?: string; markupNote?: string; cameraSummary?: string; markupCaptureId?: string; parametricMode?: boolean } }
   | { type: 'captureForMarkup'; payload: { width?: number; height?: number; documentId?: string } }
   | { type: 'applyParameters'; payload: ApplyParameters }
+  | { type: 'ghInspectWorkbench'; payload: { documentId?: string; ghDocumentId?: string } }
+  | { type: 'ghDiagnoseNode'; payload: { ghDocumentId: string; nodeGuid: string } }
+  | { type: 'ghBakeOutputs'; payload: { ghDocumentId: string; targetLayer?: string; nodeGuids?: string[] } }
+  | { type: 'ghSaveAsSkill'; payload: { ghDocumentId: string; slug: string; name: string; nameZh?: string; description: string } }
   | { type: 'stopRun'; payload: Record<string, never> }
   | { type: 'newChat'; payload: Record<string, never> }
   | { type: 'setExecutionMode'; payload: { yolo: boolean } }
@@ -145,6 +172,8 @@ export type HostToUiEvent =
   | { type: 'selectionChanged'; payload: { selection: SelectionSummary } }
   | { type: 'markupCaptured'; payload: MarkupCaptured }
   | { type: 'parameterControls'; payload: ParameterControls }
+  | { type: 'ghWorkbenchUpdated'; payload: { state: GhWorkbenchState } }
+  | { type: 'ghSkillSaved'; payload: GhSkillSaved }
   | { type: 'spatialInteractionsCleared'; payload: { documentId: string } }
   | { type: 'streamDelta'; payload: { messageId: string; textDelta: string } }
   | { type: 'messageCommitted'; payload: { message: ChatMessage } }

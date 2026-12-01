@@ -17,6 +17,16 @@ public sealed class RhinoPreviewConduit(uint expectedSerial, string locale = "en
     public IReadOnlyList<HudCallout> Callouts => _state.Callouts;
     public string? Banner => _state.Banner;
 
+    internal BoundingBox GetPreviewBounds()
+    {
+        RhinoCadHost.RequireDocument(expectedSerial, locale);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var bounds = BoundingBox.Unset;
+        foreach (var (_, geometry) in _geometry)
+            if (geometry.IsValid) bounds.Union(geometry.GetBoundingBox(true));
+        return bounds;
+    }
+
     public void SetPreview(IEnumerable<PreviewItem> items)
     {
         var doc = RhinoCadHost.RequireDocument(expectedSerial, locale);

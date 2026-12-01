@@ -238,5 +238,85 @@ dialog::backdrop { background: #0008; }
 .parameter-number { width: 8em; min-width: 0; padding: 4px 6px; font-variant-numeric: tabular-nums; }
 .parameter-control input[type="range"] { grid-column: 1 / -1; width: 100%; min-width: 0; margin: 0; padding: 0; accent-color: var(--accent); }
 .parameter-control input[aria-invalid="true"] { border-color: var(--red); outline-color: var(--red); }
+.workspace-tabs { display: flex; width: 100%; gap: 4px; padding: 4px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface-input); }
+.workspace-tabs button { display: inline-flex; flex: 1; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px; border-color: transparent; background: transparent; font-size: 12px; }
+.workspace-tabs [aria-selected="true"] { color: var(--accent); border-color: var(--border); background: var(--surface-raised); }
+.gh-health-badge { min-width: 20px; padding: 0 5px; border-radius: 10px; font-size: 10px; font-variant-numeric: tabular-nums; }
+.gh-health-badge[data-health="error"], .gh-metric[data-health="error"] { color: var(--red); background: color-mix(in srgb, var(--red) 12%, var(--surface)); }
+.gh-health-badge[data-health="warning"], .gh-metric[data-health="warning"] { color: var(--amber); background: color-mix(in srgb, var(--amber) 12%, var(--surface)); }
+.gh-workbench { min-width: 0; padding: 18px; }
+.gh-summary { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+.gh-summary h2 { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; text-transform: none; letter-spacing: 0; font-size: 15px; }
+.gh-metrics { display: flex; flex-basis: 100%; flex-wrap: wrap; gap: 6px; }
+.gh-metric { padding: 3px 8px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.gh-empty { display: grid; justify-items: start; gap: 14px; padding: 28px 16px; border: 1px dashed var(--border); border-radius: 12px; }
+.gh-empty p { max-width: 56ch; color: var(--muted); }
+.gh-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.gh-content { display: grid; gap: 10px; min-width: 0; }
+.gh-content > .help-text { margin-top: 0; }
+.gh-graph-scroll { max-height: 440px; min-height: 160px; min-width: 0; overflow: auto; overscroll-behavior: contain; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-input); }
+.gh-graph-scroll:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+.gh-graph-scroll svg { display: block; min-width: 100%; font-family: inherit; }
+.gh-stage-column { fill: var(--surface); fill-opacity: .5; stroke: var(--border); stroke-dasharray: 3 5; }
+.gh-stage-pill { fill: var(--surface-raised); stroke-opacity: .65; }
+.gh-stage text { font-size: 11px; font-weight: 650; }
+.gh-wire path { fill: none; stroke: var(--muted); stroke-width: 2; opacity: .65; }
+.gh-wire-modified path { stroke: var(--amber); opacity: .9; }
+.gh-wire-badge rect { fill: var(--surface-raised); stroke: var(--amber); }
+.gh-wire-badge text { fill: var(--amber); font-size: 10px; }
+.gh-node { cursor: pointer; outline: none; }
+.gh-node-body { fill: var(--surface-raised); stroke: var(--border); stroke-width: 1.5; }
+.gh-node:focus .gh-node-body, .gh-node.is-selected .gh-node-body { stroke: var(--focus); stroke-width: 3; }
+.gh-node:hover .gh-node-body { fill: var(--surface); }
+.gh-node-name { fill: var(--text); font-size: 12px; font-weight: 650; }
+.gh-node-health, .gh-more-trees { fill: var(--muted); font-size: 10px; }
+.gh-health-dot { fill: var(--green); }
+.health-warning .gh-health-dot { fill: var(--amber); }
+.health-error .gh-health-dot { fill: var(--red); }
+.gh-tree-badge rect { fill: var(--surface-input); stroke: var(--border); }
+.gh-tree-badge text { fill: var(--muted); font-size: 10px; }
+.gh-slow-pill rect { fill: var(--surface-input); stroke: var(--amber); }
+.gh-slow-pill text { fill: var(--amber); font-size: 10px; }
+.gh-diagnostic-drawer { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; padding: 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); overflow-wrap: anywhere; }
+.gh-diagnostic-drawer[data-health="error"] { border-color: var(--red); }
+.gh-diagnostic-drawer[data-health="warning"] { border-color: var(--amber); }
+.gh-diagnostic-drawer > :nth-child(n+3) { grid-column: 1 / -1; }
+.gh-diagnostic-drawer h3 { align-self: center; }
+.gh-diagnostic-drawer h3:focus { outline: 2px solid var(--focus); outline-offset: 3px; }
+.gh-diagnostic-drawer h4 { margin: 0; font-size: 11px; color: var(--muted); }
+.gh-diagnostic-drawer ul { margin: 0; padding-left: 18px; font-size: 11px; }
+.gh-diagnostic-health { font-size: 11px; color: var(--muted); }
+.gh-diagnostic-message { white-space: pre-wrap; }
+.gh-diagnostic-drawer > [data-action="gh-diagnose"] { justify-self: start; }
+.gh-control-deck { min-width: 0; margin-top: 12px; }
+.gh-control-deck .inline-slider-card { padding: 0; border: 0; background: transparent; }
+.gh-control-deck .inline-slider-card > h3 { font-size: 11px; color: var(--muted); }
+.gh-control-deck .inline-slider-card > .parameter-controls { max-height: 400px; overflow: auto; padding: 4px; margin: -4px; }
+.gh-control-group { border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.gh-control-group summary { padding: 10px 12px; cursor: pointer; font-weight: 650; font-size: 12px; overflow-wrap: anywhere; }
+.gh-control-group > .parameter-controls { padding: 8px 12px 14px; }
+.parameter-toggle input[type="checkbox"] { justify-self: end; }
+.gh-output-actions { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; padding-top: 14px; margin-top: 8px; border-top: 1px solid var(--border); }
+.gh-output-actions label { flex: 1 1 180px; min-width: 0; }
+.gh-output-actions label, .gh-save-popover label { display: grid; gap: 5px; font-size: 11px; }
+.gh-output-actions input, .gh-save-popover input, .gh-save-popover textarea { min-width: 0; width: 100%; }
+.gh-save-popover { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--accent); border-radius: 10px; background: var(--surface); }
+.gh-save-popover small { color: var(--muted); font-size: 11px; }
+.gh-save-popover [aria-invalid="true"] { border-color: var(--red); }
+.gh-feedback, .gh-save-feedback { overflow-wrap: anywhere; white-space: pre-wrap; font-size: 12px; }
+.gh-feedback { margin-bottom: 12px; }
+.gh-feedback[role="alert"], .gh-save-feedback[role="alert"] { color: var(--red); }
+.gh-preview-guard { color: var(--amber); font-size: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.gh-save-feedback code { display: block; margin-top: 8px; }
+@media (max-width: 680px) {
+  .gh-workbench { padding: 14px 12px; }
+  .workspace[data-tab="workbench"].has-approvals .inspector { order: -1; }
+  .gh-graph-scroll { max-height: 350px; }
+}
+@media (max-width: 380px) {
+  .gh-empty { padding: 18px 12px; }
+  .gh-output-actions > button { flex: 1 1 120px; }
+  .gh-save-popover { padding: 12px; }
+}
 @media (max-width: 380px) { .markup-dialog { padding: 10px; } .markup-tools button { padding-inline: 7px; } .parameter-number { width: 6.5em; } }
 @media (prefers-reduced-motion: no-preference) { .skills-drawer { animation: drawer-enter .16s ease-out; } @keyframes drawer-enter { from { transform: translateX(30px); opacity: .5; } } }
