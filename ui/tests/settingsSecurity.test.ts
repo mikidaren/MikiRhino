@@ -115,7 +115,7 @@ describe('settings secret isolation', () => {
     const { store, modal, input } = setup();
     store.dispatch({ type: 'hydrated', payload: {
       locale: 'en', settingsSummary: { ...store.getState().settings, apiKey: sentinel },
-      models: [], skills: [], yolo: false, documentName: 'A', units: 'mm',
+      models: [], skills: [], yolo: false, documentName: 'A', units: 'mm', documentId: 'doc-1', canUndoLastTurn: false,
     } } as unknown as HostToUiEvent);
     modal.update(store.getState());
     expect(JSON.stringify(store.getState())).not.toContain(sentinel);

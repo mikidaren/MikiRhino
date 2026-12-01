@@ -19,6 +19,8 @@ public sealed class RhinoCadHost : ICadHost, IDisposable
     private (int Units, double Absolute, double Relative, double Angular) _documentBasis;
     private readonly string _locale;
     public uint DocumentSerial { get; }
+    internal bool OwnsTransaction => _transaction is not null;
+    internal event Action<uint, bool>? BatchCommitted;
     public bool IsRecording => _transaction?.IsRecording == true;
 
     public RhinoCadHost(uint expectedSerial, string locale = "en")
@@ -236,15 +238,16 @@ public sealed class RhinoCadHost : ICadHost, IDisposable
         var doc = BoundDocument();
         if (_transaction is not null) throw HostMessages.Error("host.transactionActive", _locale);
         var mutation = _mutations.BeginHostMutation();
+        var before = _mutations.Revision;
         var scope = new RhinoTransactionScope(doc, DocumentSerial, _locale, onClosed: () =>
         {
             _transaction = null;
             mutation.Dispose();
-        });
+        }, onCommitted: record => BatchCommitted?.Invoke(record, _mutations.Revision != before));
         try
         {
-            scope.Begin(description);
             _transaction = scope;
+            scope.Begin(description);
             return scope;
         }
         catch { scope.Dispose(); throw; }

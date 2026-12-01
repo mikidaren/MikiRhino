@@ -141,6 +141,12 @@ export function createComposer(send: SendRequest, _dispatch: (action: StoreActio
 
   return {
     element,
+    insertSkill(skill: SkillMetadata) {
+      if (busy) return;
+      const remainder = input.value.replace(/^\/\S*\s*/, '').trimStart();
+      input.value = `${skill.slashCommand} ${remainder}`;
+      dismissed = true; renderPalette(); input.focus(); input.setSelectionRange(input.value.length, input.value.length);
+    },
     update(state: AppState) {
       skills = state.skills;
       locale = state.locale;

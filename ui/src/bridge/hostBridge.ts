@@ -2,6 +2,7 @@ import type {
   BridgeEnvelope, HostToUiEvent, Locale, SettingsSummary, SkillMetadata, UiToHostRequest,
 } from './protocol';
 import { t } from '../i18n';
+import { isViewportImage } from './viewportImage';
 
 type Receiver = (event: HostToUiEvent) => void;
 type MessageListener = (event: MessageEvent) => void;
@@ -42,6 +43,7 @@ function count(value: unknown): boolean {
 export function decodeHostEvent(input: unknown): HostToUiEvent | null {
   let value: unknown = input;
   if (typeof value === 'string') {
+    if (value.length > 12 * 1024 * 1024) return null;
     try { value = JSON.parse(value) as unknown; } catch { return null; }
   }
   if (!record(value) || !only(value, 'kind', 'id', 'type', 'payload') || value.kind !== 'event' ||
@@ -51,29 +53,31 @@ export function decodeHostEvent(input: unknown): HostToUiEvent | null {
   switch (value.type) {
     case 'hydrated': {
       const summary = payload.settingsSummary;
-      valid = only(payload, 'locale', 'settingsSummary', 'models', 'skills', 'yolo', 'documentName', 'units') &&
+      valid = only(payload, 'locale', 'settingsSummary', 'models', 'skills', 'yolo', 'documentName', 'units', 'documentId', 'canUndoLastTurn', 'sessionSummary') &&
         (payload.locale === 'en' || payload.locale === 'zh-CN') &&
-        typeof payload.yolo === 'boolean' && strings(payload, 'documentName', 'units') &&
+        typeof payload.yolo === 'boolean' && typeof payload.canUndoLastTurn === 'boolean' && strings(payload, 'documentName', 'units', 'documentId') &&
+        (payload.sessionSummary === undefined || (Array.isArray(payload.sessionSummary) && payload.sessionSummary.length <= 40 && rows(payload.sessionSummary, row => only(row, 'role', 'text') && (row.role === 'user' || row.role === 'assistant') && typeof row.text === 'string' && row.text.length <= 1200))) &&
         record(summary) && strings(summary, 'providerKind', 'baseUrl', 'modelId') &&
         typeof summary.hasApiKey === 'boolean' &&
         (summary.maskedKeyHint === undefined || typeof summary.maskedKeyHint === 'string') &&
         only(summary, 'providerKind', 'baseUrl', 'modelId', 'hasApiKey', 'maskedKeyHint') &&
         rows(payload.models, (row) => only(row, 'id', 'displayName', 'providerKind') && strings(row, 'id', 'displayName', 'providerKind')) &&
-        rows(payload.skills, (row) => only(row, 'id', 'slashCommand', 'name', 'nameZh', 'description', 'descriptionZh') && strings(row, 'id', 'slashCommand', 'name', 'nameZh', 'description', 'descriptionZh'));
+        rows(payload.skills, (row) => only(row, 'id', 'slashCommand', 'name', 'nameZh', 'description', 'descriptionZh', 'scope') && strings(row, 'id', 'slashCommand', 'name', 'nameZh', 'description', 'descriptionZh') && ['BuiltIn', 'UserGlobal', 'ProjectLocal'].includes(String(row.scope)));
       break;
     }
     case 'streamDelta': valid = only(payload, 'messageId', 'textDelta') && strings(payload, 'messageId', 'textDelta'); break;
     case 'messageCommitted': {
       const message = payload.message;
-      valid = only(payload, 'message') && record(message) && only(message, 'id', 'role', 'text', 'isError', 'plan') && strings(message, 'id', 'text') &&
+      valid = only(payload, 'message') && record(message) && only(message, 'id', 'role', 'text', 'isError', 'plan', 'viewportImage') && strings(message, 'id', 'text') &&
         ['user', 'assistant', 'system'].includes(String(message.role)) &&
+        (message.viewportImage === undefined || isViewportImage(message.viewportImage)) &&
         (message.isError === undefined || typeof message.isError === 'boolean') &&
         (message.plan === undefined || rows(message.plan, (step) => only(step, 'id', 'title', 'status') && strings(step, 'id', 'title') &&
           ['pending', 'running', 'done', 'error'].includes(String(step.status))));
       break;
     }
     case 'toolActivity':
-      valid = only(payload, 'toolCallId', 'name', 'summary', 'status') && strings(payload, 'toolCallId', 'name', 'summary') && ['running', 'done', 'error'].includes(String(payload.status)); break;
+      valid = only(payload, 'toolCallId', 'name', 'summary', 'status', 'viewportImage') && (payload.viewportImage === undefined || isViewportImage(payload.viewportImage)) && strings(payload, 'toolCallId', 'name', 'summary') && ['running', 'done', 'error'].includes(String(payload.status)); break;
     case 'approvalRequested':
       valid = only(payload, 'approvalId', 'kind', 'title', 'description', 'nonBypassable') && strings(payload, 'approvalId', 'title', 'description') && typeof payload.nonBypassable === 'boolean' &&
         ['ToolWrite', 'DesignBasis', 'DestructiveChange', 'EndpointSwitch'].includes(String(payload.kind)); break;
@@ -84,7 +88,7 @@ export function decodeHostEvent(input: unknown): HostToUiEvent | null {
         ['inputTokens', 'outputTokens', 'cachedInputTokens'].every((key) => payload[key] === null || count(payload[key])) &&
         ['callsWithUsage', 'callsWithoutUsage', 'wallTimeMs'].every((key) => count(payload[key])); break;
     case 'runStateChanged':
-      valid = only(payload, 'busy', 'outcome') && typeof payload.busy === 'boolean' && (payload.outcome === undefined || typeof payload.outcome === 'string'); break;
+      valid = only(payload, 'busy', 'outcome', 'canUndoLastTurn') && typeof payload.busy === 'boolean' && typeof payload.canUndoLastTurn === 'boolean' && (!payload.busy || !payload.canUndoLastTurn) && (payload.outcome === undefined || typeof payload.outcome === 'string'); break;
   }
   return valid ? { type: value.type, payload } as HostToUiEvent : null;
 }
@@ -136,10 +140,10 @@ export function createHostBridge(receive: Receiver, browser: Window = window): H
 }
 
 const mockSkills: SkillMetadata[] = [
-  { id: 'cad-sync', slashCommand: '/sync', name: 'Layer & block sync', nameZh: '图层与图块治理', description: 'Review layers, blocks, and building metrics.', descriptionZh: '检查图层、图块与建筑指标。' },
-  { id: 'drawing', slashCommand: '/drawing', name: 'Drawing preparation', nameZh: '图纸准备', description: 'Plan sections, layouts, and drawing exports.', descriptionZh: '规划剖面、布局与图纸导出。' },
-  { id: 'grasshopper', slashCommand: '/grasshopper', name: 'Grasshopper guidance', nameZh: 'Grasshopper 指导', description: 'Review a parametric workflow.', descriptionZh: '检查参数化工作流程。' },
-  { id: 'geometry-audit', slashCommand: '/audit', name: 'Geometry audit', nameZh: '几何审查', description: 'Inspect geometry validity and tolerance.', descriptionZh: '检查几何有效性与公差。' },
+  { id: 'cad-sync', slashCommand: '/sync', name: 'Layer & block sync', nameZh: '图层与图块治理', description: 'Review layers, blocks, and building metrics.', scope: 'BuiltIn', descriptionZh: '检查图层、图块与建筑指标。' },
+  { id: 'drawing', slashCommand: '/drawing', name: 'Drawing preparation', nameZh: '图纸准备', description: 'Plan sections, layouts, and drawing exports.', scope: 'BuiltIn', descriptionZh: '规划剖面、布局与图纸导出。' },
+  { id: 'grasshopper', slashCommand: '/grasshopper', name: 'Grasshopper guidance', nameZh: 'Grasshopper 指导', description: 'Review a parametric workflow.', scope: 'BuiltIn', descriptionZh: '检查参数化工作流程。' },
+  { id: 'geometry-audit', slashCommand: '/audit', name: 'Geometry audit', nameZh: '几何审查', description: 'Inspect geometry validity and tolerance.', scope: 'BuiltIn', descriptionZh: '检查几何有效性与公差。' },
 ];
 
 /** A deterministic demonstration host. Credentials are only reduced to a presence flag. */
@@ -161,7 +165,7 @@ export function createMockBridge(receive: Receiver): HostBridge {
     emit({ type: 'messageCommitted', payload: { message: { id: nextId(), role, text } } });
   const hydrate = (): void => emit({
     type: 'hydrated', payload: {
-      locale, settingsSummary: { ...settings }, yolo, documentName: t('mock.document'), units: 'mm',
+      locale, settingsSummary: { ...settings }, yolo, documentName: t('mock.document'), units: 'mm', documentId: 'mock-doc', canUndoLastTurn: false,
       models: [{ id: 'preview-model', displayName: t('mock.model'), providerKind: settings.providerKind }],
       skills: mockSkills.map((skill) => ({ ...skill })),
     },
@@ -175,7 +179,7 @@ export function createMockBridge(receive: Receiver): HostBridge {
     busy = false;
     emit({ type: 'metricsUpdated', payload: { inputTokens: null, outputTokens: null, cachedInputTokens: null,
       callsWithUsage: 0, callsWithoutUsage: calls, wallTimeMs: Math.max(0, Date.now() - started) } });
-    emit({ type: 'runStateChanged', payload: { busy: false, outcome } });
+    emit({ type: 'runStateChanged', payload: { busy: false, outcome, canUndoLastTurn: false } });
   };
   return {
     isMock: true,
@@ -189,7 +193,8 @@ export function createMockBridge(receive: Receiver): HostBridge {
           locale = request.payload.locale;
           hydrate();
           break;
-        case 'refreshModels': hydrate(); break;
+        case 'refreshModels': case 'reloadSkills': hydrate(); break;
+        case 'undoLastTurn': break; // The demo never changes native geometry.
         case 'setExecutionMode': yolo = request.payload.yolo; hydrate(); break;
         case 'newChat': cancelTimers(); busy = false; calls = 0; started = Date.now(); finish('idle'); hydrate(); break;
         case 'stopRun': cancelTimers(); message(t('mock.stopped'), 'system'); finish('cancelled'); break;
@@ -205,7 +210,7 @@ export function createMockBridge(receive: Receiver): HostBridge {
           started = Date.now();
           calls++;
           message(request.payload.text, 'user');
-          emit({ type: 'runStateChanged', payload: { busy: true } });
+          emit({ type: 'runStateChanged', payload: { busy: true, canUndoLastTurn: false } });
           const toolCallId = nextId();
           emit({ type: 'toolActivity', payload: { toolCallId, name: 'get_scene_summary', status: 'running', summary: '' } });
           const reply = t('mock.reply');

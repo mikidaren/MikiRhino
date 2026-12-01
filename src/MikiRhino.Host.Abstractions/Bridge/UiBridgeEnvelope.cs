@@ -23,20 +23,24 @@ public sealed record SaveSettingsRequest(string ProviderKind, string BaseUrl, st
     public override string ToString() => nameof(SaveSettingsRequest) + " { ApiKey = [REDACTED] }";
 }
 public sealed record RefreshModelsRequest : UiToHostRequest;
+public sealed record UndoLastTurnRequest : UiToHostRequest;
+public sealed record ReloadSkillsRequest : UiToHostRequest;
 
 public sealed record SettingsSummary(bool HasApiKey, string ProviderKind, string BaseUrl, string ModelId, string? MaskedKeyHint = null);
 public sealed record BridgeModelDescriptor(string Id, string DisplayName, string ProviderKind);
-public sealed record BridgeSkillMetadata(string Id, string SlashCommand, string Name, string NameZh, string Description, string DescriptionZh);
+public sealed record BridgeSkillMetadata(string Id, string SlashCommand, string Name, string NameZh, string Description, string DescriptionZh, string Scope = "BuiltIn");
 public sealed record BridgePlanStep(string Id, string Title, string Status);
-public sealed record BridgeChatMessage(string Id, string Role, string Text, bool? IsError = null, IReadOnlyList<BridgePlanStep>? Plan = null);
+public sealed record BridgeChatMessage(string Id, string Role, string Text, bool? IsError = null, IReadOnlyList<BridgePlanStep>? Plan = null, string? ViewportImage = null);
+public sealed record BridgeSessionSummary(string Role, string Text);
 public sealed record BridgeDiffItem(string ObjectId, string Label);
 
 public abstract record HostToUiEvent;
 public sealed record HydratedEvent(string Locale, SettingsSummary SettingsSummary, IReadOnlyList<BridgeModelDescriptor> Models,
-    IReadOnlyList<BridgeSkillMetadata> Skills, bool Yolo, string DocumentName, string Units) : HostToUiEvent;
+    IReadOnlyList<BridgeSkillMetadata> Skills, bool Yolo, string DocumentName, string Units, bool CanUndoLastTurn = false, string DocumentId = "",
+    IReadOnlyList<BridgeSessionSummary>? SessionSummary = null) : HostToUiEvent;
 public sealed record StreamDeltaEvent(string MessageId, string TextDelta) : HostToUiEvent;
 public sealed record MessageCommittedEvent(BridgeChatMessage Message) : HostToUiEvent;
-public sealed record ToolActivityEvent(string ToolCallId, string Name, string Status, string Summary) : HostToUiEvent;
+public sealed record ToolActivityEvent(string ToolCallId, string Name, string Status, string Summary, string? ViewportImage = null) : HostToUiEvent;
 public sealed record ApprovalRequestedEvent(string ApprovalId, string Kind, string Title, string Description, bool NonBypassable) : HostToUiEvent;
 public sealed record DiffUpdatedEvent(IReadOnlyList<BridgeDiffItem> Created, IReadOnlyList<BridgeDiffItem> Modified, IReadOnlyList<BridgeDiffItem> Deleted) : HostToUiEvent;
 public sealed record MetricsUpdatedEvent(
@@ -44,12 +48,12 @@ public sealed record MetricsUpdatedEvent(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] long? OutputTokens,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] long? CachedInputTokens,
     int CallsWithUsage, int CallsWithoutUsage, double WallTimeMs) : HostToUiEvent;
-public sealed record RunStateChangedEvent(bool Busy, string? Outcome = null) : HostToUiEvent;
+public sealed record RunStateChangedEvent(bool Busy, string? Outcome = null, bool CanUndoLastTurn = false) : HostToUiEvent;
 
 /// <summary>Closed protocol. No arbitrary object, extension-data or secret-bearing settings type can be serialized as an event.</summary>
 public static class UiBridgeCodec
 {
-    private const int MaximumMessageCharacters = 1_048_576;
+    private const int MaximumMessageCharacters = 12 * 1024 * 1024;
     private static readonly JsonSerializerOptions Options = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -60,7 +64,7 @@ public static class UiBridgeCodec
     private static readonly IReadOnlyDictionary<string, Type> Requests = new Dictionary<string, Type>(StringComparer.Ordinal)
     {
         ["ready"] = typeof(ReadyRequest), ["sendPrompt"] = typeof(SendPromptRequest), ["stopRun"] = typeof(StopRunRequest),
-        ["newChat"] = typeof(NewChatRequest), ["setExecutionMode"] = typeof(SetExecutionModeRequest),
+        ["newChat"] = typeof(NewChatRequest), ["undoLastTurn"] = typeof(UndoLastTurnRequest), ["reloadSkills"] = typeof(ReloadSkillsRequest), ["setExecutionMode"] = typeof(SetExecutionModeRequest),
         ["resolveApproval"] = typeof(ResolveApprovalRequest), ["focusObject"] = typeof(FocusObjectRequest),
         ["previewDiff"] = typeof(PreviewDiffRequest), ["saveSettings"] = typeof(SaveSettingsRequest), ["refreshModels"] = typeof(RefreshModelsRequest)
     };
@@ -126,7 +130,7 @@ public static class UiBridgeCodec
 
     private static bool ValidPayload(string type, JsonElement p) => type switch
     {
-        "ready" or "stopRun" or "newChat" or "refreshModels" => Object(p),
+        "ready" or "stopRun" or "newChat" or "refreshModels" or "undoLastTurn" or "reloadSkills" => Object(p),
         "sendPrompt" => Object(p, Required("text", NonEmptyText), Required("architecturalMode", Boolean), Optional("slashCommand", Text)),
         "setExecutionMode" => Object(p, Required("yolo", Boolean)),
         "resolveApproval" => Object(p, Required("approvalId", Id), Required("approved", Boolean), Optional("mode", x => Choice(x, "preview", "apply"))),
@@ -134,25 +138,36 @@ public static class UiBridgeCodec
         "previewDiff" => Object(p, Required("enabled", Boolean)),
         "saveSettings" => Object(p, Required("providerKind", NonEmptyText), Required("baseUrl", NonEmptyText), Required("modelId", Text), Required("locale", Locale), Optional("apiKey", Text)),
         "hydrated" => Object(p, Required("locale", Locale), Required("settingsSummary", Settings), Required("models", x => Array(x, Model)),
-            Required("skills", x => Array(x, Skill)), Required("yolo", Boolean), Required("documentName", Text), Required("units", Text)),
+            Required("skills", x => Array(x, Skill)), Required("yolo", Boolean), Required("documentName", Text), Required("units", Text),
+            Required("canUndoLastTurn", Boolean), Required("documentId", Text), Optional("sessionSummary", x => Array(x, SessionSummary) && x.GetArrayLength() <= 40)),
         "streamDelta" => Object(p, Required("messageId", Id), Required("textDelta", Text)),
         "messageCommitted" => Object(p, Required("message", Message)),
-        "toolActivity" => Object(p, Required("toolCallId", Id), Required("name", NonEmptyText), Required("status", x => Choice(x, "running", "done", "error")), Required("summary", Text)),
+        "toolActivity" => Object(p, Required("toolCallId", Id), Required("name", NonEmptyText), Required("status", x => Choice(x, "running", "done", "error")), Required("summary", Text), Optional("viewportImage", ViewportImage)),
         "approvalRequested" => Object(p, Required("approvalId", Id), Required("kind", x => Choice(x, "ToolWrite", "DesignBasis", "DestructiveChange", "EndpointSwitch")),
             Required("title", Text), Required("description", Text), Required("nonBypassable", Boolean)) &&
             (p.GetProperty("kind").GetString() == "ToolWrite" || p.GetProperty("nonBypassable").GetBoolean()),
         "diffUpdated" => Object(p, Required("created", x => Array(x, Diff)), Required("modified", x => Array(x, Diff)), Required("deleted", x => Array(x, Diff))),
         "metricsUpdated" => Object(p, Required("inputTokens", NullableCount), Required("outputTokens", NullableCount), Required("cachedInputTokens", NullableCount),
             Required("callsWithUsage", Count), Required("callsWithoutUsage", Count), Required("wallTimeMs", NonNegativeNumber)),
-        "runStateChanged" => Object(p, Required("busy", Boolean), Optional("outcome", Text)),
+        "runStateChanged" => Object(p, Required("busy", Boolean), Optional("outcome", Text), Required("canUndoLastTurn", Boolean)) && (!p.GetProperty("busy").GetBoolean() || !p.GetProperty("canUndoLastTurn").GetBoolean()),
         _ => false
     };
 
     private static bool Settings(JsonElement p) => Object(p, Required("hasApiKey", Boolean), Required("providerKind", Text), Required("baseUrl", Text), Required("modelId", Text), Optional("maskedKeyHint", Text));
     private static bool Model(JsonElement p) => Object(p, Required("id", Text), Required("displayName", Text), Required("providerKind", Text));
-    private static bool Skill(JsonElement p) => Object(p, Required("id", Id), Required("slashCommand", Text), Required("name", Text), Required("nameZh", Text), Required("description", Text), Required("descriptionZh", Text));
+    private static bool Skill(JsonElement p) => Object(p, Required("id", Id), Required("slashCommand", Text), Required("name", Text), Required("nameZh", Text), Required("description", Text), Required("descriptionZh", Text), Required("scope", x => Choice(x, "BuiltIn", "UserGlobal", "ProjectLocal")));
     private static bool Plan(JsonElement p) => Object(p, Required("id", Id), Required("title", Text), Required("status", x => Choice(x, "pending", "running", "done", "error")));
-    private static bool Message(JsonElement p) => Object(p, Required("id", Id), Required("role", x => Choice(x, "user", "assistant", "system")), Required("text", Text), Optional("isError", Boolean), Optional("plan", x => Array(x, Plan)));
+    private static bool Message(JsonElement p) => Object(p, Required("id", Id), Required("role", x => Choice(x, "user", "assistant", "system")), Required("text", Text), Optional("isError", Boolean), Optional("plan", x => Array(x, Plan)), Optional("viewportImage", ViewportImage));
+    private static bool SessionSummary(JsonElement p) => Object(p, Required("role", x => Choice(x, "user", "assistant")), Required("text", x => Text(x) && x.GetString()!.Length <= 1200));
+    private static bool ViewportImage(JsonElement p) => Text(p) && IsViewportImage(p.GetString()!);
+    public static bool IsViewportImage(string value)
+    {
+        const string prefix = "data:image/png;base64,";
+        if (!value.StartsWith(prefix + "iVBORw0KGgo", StringComparison.Ordinal) || value.Length > 11_184_834) return false;
+        var data = value.AsSpan(prefix.Length);
+        return data.Length % 4 == 0 && data.TrimEnd('=').IndexOfAnyExcept("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".AsSpan()) < 0 &&
+            data.Length - data.TrimEnd('=').Length <= 2;
+    }
     private static bool Diff(JsonElement p) => Object(p, Required("objectId", GuidText), Required("label", Text));
     private readonly record struct Field(string Name, Func<JsonElement, bool> Check, bool Optional);
     private static Field Required(string name, Func<JsonElement, bool> check) => new(name, check, false);

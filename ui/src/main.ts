@@ -9,6 +9,8 @@ import { createPlanAndApprovalCard } from './components/PlanAndApprovalCard';
 import { createDiffInspector } from './components/DiffInspector';
 import { createMeterFooter } from './components/MeterFooter';
 import { createComposer } from './components/Composer';
+import { createLightboxModal } from './components/LightboxModal';
+import { createSkillsDrawer } from './components/SkillsDrawer';
 import { createSettingsModal } from './components/SettingsModal';
 
 export function mountApp(root: HTMLElement): () => void {
@@ -25,11 +27,13 @@ export function mountApp(root: HTMLElement): () => void {
   };
   const settings = createSettingsModal(send, store.dispatch);
   const header = createHeaderBar(send, store.dispatch, () => settings.open());
-  const timeline = createChatTimeline();
+  const timeline = createChatTimeline(image => store.dispatch({ type: 'lightboxChanged', payload: { image } }));
+  const lightbox = createLightboxModal(store.dispatch);
   const plan = createPlanAndApprovalCard(send, store.dispatch);
   const diff = createDiffInspector(send);
   const meter = createMeterFooter();
   const composer = createComposer(send, store.dispatch);
+  const skills = createSkillsDrawer(send, store.dispatch, composer.insertSkill);
   const workspace = document.createElement('main');
   workspace.className = 'workspace';
   const conversation = document.createElement('section');
@@ -44,9 +48,9 @@ export function mountApp(root: HTMLElement): () => void {
   connection.dataset.mock = String(bridge.isMock);
   const app = document.createElement('div');
   app.className = 'app-shell';
-  app.append(header.element, connection, workspace, meter.element, settings.element);
+  app.append(header.element, connection, workspace, meter.element, settings.element, skills.element, lightbox.element);
   root.replaceChildren(app);
-  const views = [header, timeline, plan, diff, meter, composer, settings];
+  const views = [header, timeline, plan, diff, meter, composer, settings, skills, lightbox];
   const render = (): void => {
     const state = store.getState();
     setLocale(state.locale);

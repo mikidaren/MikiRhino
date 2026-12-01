@@ -46,7 +46,7 @@ describe('pure state reducer', () => {
     let state = reducer(createInitialState(), event);
     state = reducer(state, { type: 'messageCommitted', payload: { message: { id: 'plan', role: 'assistant', text: 'Plan', plan: [{ id: 'p', title: 'Inspect', status: 'pending' }] } } });
     state = reducer(state, { type: 'metricsUpdated', payload: { inputTokens: null, outputTokens: 13, cachedInputTokens: null, callsWithUsage: 1, callsWithoutUsage: 2, wallTimeMs: 120 } });
-    state = reducer(state, { type: 'runStateChanged', payload: { busy: true } });
+    state = reducer(state, { type: 'runStateChanged', payload: { busy: true, canUndoLastTurn: false } });
     expect(state.plan[0]?.title).toBe('Inspect');
     expect(state.metrics.inputTokens).toBeNull();
     expect(state.metrics.callsWithoutUsage).toBe(2);
@@ -54,13 +54,13 @@ describe('pure state reducer', () => {
     expect(state.diff).toEqual(event.payload);
     expect(state.diff).not.toBe(event.payload);
     expect(state.diff.created[0]).not.toBe(event.payload.created[0]);
-    state = reducer(state, { type: 'runStateChanged', payload: { busy: false, outcome: 'cancelled' } });
+    state = reducer(state, { type: 'runStateChanged', payload: { busy: false, outcome: 'cancelled', canUndoLastTurn: false } });
     expect(state.outcome).toBe('cancelled');
   });
 
   it('whitelists hydrated settings and metadata instead of retaining extra secret fields', () => {
     const unsafeSettings = { providerKind: 'Anthropic', baseUrl: 'https://api.anthropic.com', modelId: 'model', hasApiKey: true, maskedKeyHint: '••••1234', apiKey: 'key-sentinel' };
-    const event: HostToUiEvent = { type: 'hydrated', payload: { locale: 'zh-CN', settingsSummary: unsafeSettings as SettingsSummary, models: [], skills: [], yolo: false, documentName: 'Example', units: 'mm' } };
+    const event: HostToUiEvent = { type: 'hydrated', payload: { locale: 'zh-CN', settingsSummary: unsafeSettings as SettingsSummary, models: [], skills: [], yolo: false, documentName: 'Example', units: 'mm', documentId: 'doc-1', canUndoLastTurn: false } };
     const initial = createInitialState();
     const state = reducer(initial, event);
     expect(initial.locale).toBe('en');
@@ -83,7 +83,7 @@ describe('pure state reducer', () => {
   it('new chat clears run state while retaining connection settings and locale', () => {
     let state = reducer(createInitialState(), { type: 'localeChanged', payload: { locale: 'zh-CN' } });
     state = reducer(state, { type: 'streamDelta', payload: { messageId: 'a', textDelta: 'History' } });
-    state = reducer(state, { type: 'runStateChanged', payload: { busy: true } });
+    state = reducer(state, { type: 'runStateChanged', payload: { busy: true, canUndoLastTurn: false } });
     const cleared = reducer(state, { type: 'chatCleared', payload: {} });
     expect(cleared.messages).toEqual([]);
     expect(cleared.busy).toBe(false);
@@ -106,14 +106,14 @@ describe('pure state reducer', () => {
 });
 
 const hostEvents: HostToUiEvent[] = [
-  { type: 'hydrated', payload: { locale: 'en', settingsSummary: { hasApiKey: false, providerKind: 'OpenAiCompatible', baseUrl: 'https://api.openai.com/v1', modelId: 'example' }, models: [{ id: 'example', displayName: 'Example', providerKind: 'OpenAiCompatible' }], skills: [{ id: 'audit', slashCommand: '/audit', name: 'Audit', nameZh: '审查', description: 'Inspect geometry', descriptionZh: '检查几何' }], yolo: false, documentName: 'Example.3dm', units: 'mm' } },
+  { type: 'hydrated', payload: { locale: 'en', settingsSummary: { hasApiKey: false, providerKind: 'OpenAiCompatible', baseUrl: 'https://api.openai.com/v1', modelId: 'example' }, models: [{ id: 'example', displayName: 'Example', providerKind: 'OpenAiCompatible' }], skills: [{ id: 'audit', slashCommand: '/audit', name: 'Audit', nameZh: '审查', description: 'Inspect geometry', descriptionZh: '检查几何', scope: 'BuiltIn' }], yolo: false, documentName: 'Example.3dm', units: 'mm', documentId: 'doc-1', canUndoLastTurn: false } },
   { type: 'streamDelta', payload: { messageId: 'a', textDelta: 'Hello' } },
   { type: 'messageCommitted', payload: { message: { id: 'a', role: 'assistant', text: 'Hello', plan: [{ id: 'p', title: 'Inspect', status: 'done' }] } } },
   { type: 'toolActivity', payload: { toolCallId: 't', name: 'get_scene_summary', status: 'done', summary: 'Readback ready' } },
   { type: 'approvalRequested', payload: { approvalId: 'approval', kind: 'DesignBasis', title: 'Confirm basis', description: 'Review dimensions', nonBypassable: true } },
   { type: 'diffUpdated', payload: { created: [{ objectId: 'wall', label: 'Wall' }], modified: [], deleted: [] } },
   { type: 'metricsUpdated', payload: { inputTokens: null, outputTokens: 10, cachedInputTokens: null, callsWithUsage: 1, callsWithoutUsage: 2, wallTimeMs: 250 } },
-  { type: 'runStateChanged', payload: { busy: false, outcome: 'completed' } },
+  { type: 'runStateChanged', payload: { busy: false, outcome: 'completed', canUndoLastTurn: false } },
 ];
 
 const uiRequests: UiToHostRequest[] = [

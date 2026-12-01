@@ -8,6 +8,8 @@ using MikiRhino.Agent.Session;
 using MikiRhino.Agent.Workflow;
 using MikiRhino.Core.Configuration;
 using MikiRhino.Core.Security;
+using MikiRhino.Core.Sessions;
+using Rhino.Commands;
 using MikiRhino.Host.Abstractions;
 using MikiRhino.Host.Abstractions.Bridge;
 using MikiRhino.Plugin.Host;
@@ -25,6 +27,17 @@ public sealed class MikiRhinoPanel : Panel
     private readonly WebView _view = new() { BrowserContextMenuEnabled = false };
     private readonly ISecretStore _secrets;
     private readonly SettingsStore _settingsStore;
+    private readonly SessionHistoryStore _historyStore;
+    private readonly SemaphoreSlim _historyLock = new(1, 1);
+    private readonly Dictionary<uint, List<SessionSummaryEntry>> _summaries = [];
+    private readonly Dictionary<uint, string> _summaryPaths = [];
+    private readonly Dictionary<uint, (SessionSaveTarget Target, SessionSummaryEntry[] Rows)> _pendingSummarySaves = [];
+    private readonly HashSet<string> _summaryProfiles = new(StringComparer.Ordinal);
+    private readonly LastTurnUndoGuard _undo = new();
+    private uint? _lastHydratedDocument;
+    private bool _performingUndo;
+    private uint _observedUndo;
+
     private readonly ModelProviderRouter _router;
     private readonly NativeWebViewChannel _channel;
     private readonly Task _initialization;
@@ -52,6 +65,7 @@ public sealed class MikiRhinoPanel : Panel
         var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MikiRhino");
         _secrets = new WindowsDpapiSecretStore(Path.Combine(directory, "secrets"));
         _settingsStore = new SettingsStore(Path.Combine(directory, "settings.json"));
+        _historyStore = new SessionHistoryStore(Path.Combine(directory, "sessions"));
         _router = new ModelProviderRouter(_secrets);
         Content = _view;
         _channel = new NativeWebViewChannel(_view, Receive, TransportUnavailable);
@@ -59,6 +73,10 @@ public sealed class MikiRhinoPanel : Panel
         _view.DocumentLoading += (_, args) => args.Cancel = args.Uri.AbsoluteUri != "about:blank";
         _initialization = InitializeAsync();
         RhinoDoc.ActiveDocumentChanged += ActiveDocumentChanged;
+        RhinoDoc.EndSaveDocument += DocumentSaved;
+        RhinoDoc.CloseDocument += DocumentClosing;
+        RhinoApp.Idle += ReconcileSavedDocuments;
+        Rhino.Commands.Command.UndoRedo += UndoHistoryChanged;
         _view.LoadHtml(EmbeddedHtml());
     }
 
@@ -84,6 +102,8 @@ public sealed class MikiRhinoPanel : Panel
                 case StopRunRequest: await UiThread.Run(CancelRun).ConfigureAwait(false); break;
                 case ResolveApprovalRequest approval: await ResolveApprovalAsync(approval).ConfigureAwait(false); break;
                 case SendPromptRequest prompt: await StartRunAsync(prompt).ConfigureAwait(false); break;
+                case UndoLastTurnRequest: await UndoLastTurnAsync().ConfigureAwait(false); break;
+                case ReloadSkillsRequest: await ReloadSkillsAsync().ConfigureAwait(false); break;
                 case NewChatRequest: await NewChatAsync().ConfigureAwait(false); break;
                 case SetExecutionModeRequest mode: await SetModeAsync(mode.Yolo).ConfigureAwait(false); break;
                 case SaveSettingsRequest settings: await SaveSettingsAsync(settings).ConfigureAwait(false); break;
@@ -125,6 +145,7 @@ public sealed class MikiRhinoPanel : Panel
             if (!Enum.TryParse<ProviderKind>(request.ProviderKind, false, out var kind) || !Enum.IsDefined(kind))
                 throw PluginI18n.Error("panel.requestFailed");
             var next = BoundEndpoint(kind, request.BaseUrl, request.ModelId);
+            await PersistSummaryAsync(await UiThread.Run(() => RhinoDoc.ActiveDoc?.RuntimeSerialNumber ?? 0).ConfigureAwait(false)).ConfigureAwait(false);
             string? key = request.ApiKey;
             request = request with { ApiKey = null };
             try { if (!string.IsNullOrEmpty(key)) await _secrets.SetSecretAsync(next.ProfileId, key).ConfigureAwait(false); }
@@ -166,6 +187,7 @@ public sealed class MikiRhinoPanel : Panel
 
     private async Task HydrateAsync()
     {
+        var serial = await EnsureHistoryAsync().ConfigureAwait(false);
         var settings = await UiThread.Run(() => _settings).ConfigureAwait(false);
         var key = await _secrets.GetSecretAsync(settings.Endpoint.ProfileId).ConfigureAwait(false);
         var hasKey = !string.IsNullOrEmpty(key);
@@ -173,13 +195,18 @@ public sealed class MikiRhinoPanel : Panel
         await UiThread.Run(() =>
         {
             var document = RhinoDoc.ActiveDoc;
-            ReloadSkills(document);
+            if ((document?.RuntimeSerialNumber ?? 0) != serial) return;
+            if (_host is null || _host.DocumentSerial != serial) ReloadSkills(document);
             var skills = _skills.ToSlashCommands().Select(skill => new BridgeSkillMetadata(skill.Id, skill.SlashCommand,
-                skill.NameEn, skill.NameZh, skill.DescriptionEn, skill.DescriptionZh)).ToArray();
+                skill.NameEn, skill.NameZh, skill.DescriptionEn, skill.DescriptionZh, _skills.GetBySlashCommand(skill.SlashCommand)!.Scope.ToString())).ToArray();
+            var summary = _lastHydratedDocument != serial && _summaries.TryGetValue(serial, out var rows)
+                ? rows.Select(row => new BridgeSessionSummary(row.Role, row.Text)).ToArray() : null;
+            _lastHydratedDocument = serial;
             Emit(new HydratedEvent(settings.Locale, new SettingsSummary(hasKey, settings.Endpoint.Kind.ToString(),
                 settings.Endpoint.BaseUrl, settings.Endpoint.ModelId), _models, skills, settings.Yolo,
                 document?.Name ?? PluginI18n.Text("panel.documentUnavailable", settings.Locale),
-                document?.ModelUnitSystem.ToString() ?? PluginI18n.Text("panel.unitsUnavailable", settings.Locale)));
+                document?.ModelUnitSystem.ToString() ?? PluginI18n.Text("panel.unitsUnavailable", settings.Locale),
+                CanUndoLastTurn(), serial.ToString(System.Globalization.CultureInfo.InvariantCulture), summary));
         }).ConfigureAwait(false);
     }
 
@@ -203,6 +230,8 @@ public sealed class MikiRhinoPanel : Panel
         {
             ReloadSkills(document);
             _host = new RhinoCadHost(document.RuntimeSerialNumber, _settings.Locale);
+            var serial = document.RuntimeSerialNumber;
+            _host.BatchCommitted += (record, changed) => _undo.RecordCommitted(serial, record, changed);
             _preview = new RhinoPreviewConduit(document.RuntimeSerialNumber, _settings.Locale);
             _safety = new SafetyGate(_settings.Yolo ? ExecutionMode.YoloAutoApprove : ExecutionMode.InteractiveApproval, RequestApprovalAsync);
             var tools = new SkillToolRegistry(new InProcessCadTools(_host, _preview, _settings.Locale), _skills, _settings.Locale);
@@ -213,6 +242,7 @@ public sealed class MikiRhinoPanel : Panel
 
     private async Task StartRunAsync(SendPromptRequest request)
     {
+        await EnsureHistoryAsync().ConfigureAwait(false);
         await _configurationLock.WaitAsync().ConfigureAwait(false);
         Task run;
         try
@@ -220,7 +250,10 @@ public sealed class MikiRhinoPanel : Panel
             run = await UiThread.Run(() =>
             {
                 RequireIdle();
-                RequireHost().MonitorPreview(PreviewInvalidated);
+                var host = RequireHost();
+                host.MonitorPreview(PreviewInvalidated);
+                _undo.Begin(host.DocumentSerial);
+                _summaryProfiles.Add(_settings.Endpoint.ProfileId);
                 _diff.Clear();
                 _preview!.ResetDiff();
                 Emit(new DiffUpdatedEvent([], [], []));
@@ -252,6 +285,7 @@ public sealed class MikiRhinoPanel : Panel
     {
         var pendingText = new ConcurrentQueue<HostToUiEvent>();
         var outcome = "failed";
+        var documentSerial = await UiThread.Run(() => _host!.DocumentSerial).ConfigureAwait(false);
         try
         {
             var setup = await UiThread.Run(() =>
@@ -274,7 +308,9 @@ public sealed class MikiRhinoPanel : Panel
                 ToolStarted = (id, name) => QueueEvent(new ToolActivityEvent(id, name, "running", ""), setup.RunId),
                 ToolCompleted = (id, name, result) =>
                 {
-                    QueueEvent(new ToolActivityEvent(id, name, result.Success ? "done" : "error", PluginI18n.Text(result.Success ? "panel.toolDone" : "panel.toolError", setup.Settings.Locale)), setup.RunId);
+                    var image = result.ViewportImageBase64 is null ? null : "data:image/png;base64," + result.ViewportImageBase64;
+                    if (image is not null && !UiBridgeCodec.IsViewportImage(image)) image = null;
+                    QueueEvent(new ToolActivityEvent(id, name, result.Success ? "done" : "error", PluginI18n.Text(result.Success ? "panel.toolDone" : "panel.toolError", setup.Settings.Locale), image), setup.RunId);
                     _ = UpdateDiffAsync(result, setup.Token);
                 },
                 MetricsUpdated = metrics => QueueEvent(Metrics(metrics), setup.RunId)
@@ -329,9 +365,11 @@ public sealed class MikiRhinoPanel : Panel
                     _runCancellation?.Dispose();
                     _runCancellation = null;
                     _busy = false;
-                    Emit(new RunStateChangedEvent(false, outcome));
+                    _undo.Complete(outcome == "completed" && !_invalidated, RhinoDoc.ActiveDoc?.NextUndoRecordSerialNumber ?? 0);
+                    Emit(new RunStateChangedEvent(false, outcome, CanUndoLastTurn()));
                 }
             }).ConfigureAwait(false);
+            await PersistSummaryAsync(documentSerial).ConfigureAwait(false);
         }
     }
 
@@ -395,6 +433,206 @@ public sealed class MikiRhinoPanel : Panel
 
     private IReadOnlyList<PreviewItem> PreviewItems() => _diff.Items;
 
+    private bool CanUndoLastTurn()
+    {
+        var doc = RhinoDoc.ActiveDoc;
+        return !_busy && !_invalidated && doc is not null && _host?.DocumentSerial == doc.RuntimeSerialNumber &&
+            !doc.UndoActive && !doc.RedoActive && _undo.CanUndo(doc.RuntimeSerialNumber, doc.CurrentUndoRecordSerialNumber,
+                doc.NextUndoRecordSerialNumber, doc.UndoRecordingEnabled);
+    }
+
+    private void UndoHistoryChanged(object? sender, UndoRedoEventArgs args)
+    {
+        if (_disposed) return;
+        if (_performingUndo)
+        {
+            if (args.IsEndUndo) _observedUndo = args.UndoSerialNumber;
+            if (args.IsBeforeBeginRecording || args.IsBeginRecording || args.IsBeforeEndRecording || args.IsEndRecording ||
+                args.IsBeginRedo || args.IsEndRedo || args.IsPurgeRecord) _undo.Invalidate();
+            return;
+        }
+        // Rhino 8 events lack a document ID. Unowned events from ANY document invalidate conservatively.
+        if (_host?.OwnsTransaction == true && !args.IsBeginUndo && !args.IsEndUndo && !args.IsBeginRedo && !args.IsEndRedo && !args.IsPurgeRecord)
+        {
+            if (args.IsEndRecording) _undo.ObserveRecordEnded(args.UndoSerialNumber);
+            return;
+        }
+        _undo.Invalidate();
+        Application.Instance.AsyncInvoke(() => { if (!_disposed) Emit(new RunStateChangedEvent(_busy)); });
+    }
+
+    private async Task UndoLastTurnAsync()
+    {
+        await _configurationLock.WaitAsync().ConfigureAwait(false);
+        uint serial = 0;
+        try
+        {
+            await UiThread.Run(() =>
+            {
+                RequireIdle();
+                if (!CanUndoLastTurn())
+                {
+                    _undo.Invalidate(); Emit(new RunStateChangedEvent(false));
+                    throw PluginI18n.Error("panel.undoUnavailable", _settings.Locale);
+                }
+                var doc = RhinoCadHost.RequireDocument(_host!.DocumentSerial, _settings.Locale);
+                _host.RequirePreviewUnchanged(); serial = doc.RuntimeSerialNumber;
+                // Remove the old model context and mutation observer before intentional native undo events.
+                ResetModelingContext();
+                _performingUndo = true;
+                try
+                {
+                    var result = _undo.Undo(serial, doc.CurrentUndoRecordSerialNumber, doc.NextUndoRecordSerialNumber, doc.UndoRecordingEnabled, expected =>
+                    {
+                        if (RhinoDoc.ActiveDoc != doc || doc.CurrentUndoRecordSerialNumber != 0 || doc.UndoActive || doc.RedoActive) return false;
+#if RHINO9
+                        if (doc.GetUndoRecords().FirstOrDefault()?.SerialNumber != expected) return false;
+#endif
+                        _observedUndo = 0;
+                        return doc.Undo() && _observedUndo == expected;
+                    });
+                    var text = PluginI18n.Text(result > 0 ? "panel.undoCompleted" : "panel.undoIncomplete", _settings.Locale);
+                    Message(text, isError: result <= 0);
+                    if (_summaries.TryGetValue(serial, out var rows)) rows.Add(new("assistant", text));
+                }
+                catch (Exception)
+                {
+                    var text = PluginI18n.Text("panel.undoIncomplete", _settings.Locale);
+                    Message(text, isError: true);
+                    if (_summaries.TryGetValue(serial, out var rows)) rows.Add(new("assistant", text));
+                }
+                finally
+                {
+                    _performingUndo = false; _undo.Invalidate();
+                    _diff.Clear(); Emit(new DiffUpdatedEvent([], [], []));
+                    Emit(new RunStateChangedEvent(false, "idle")); doc.Views.Redraw();
+                }
+            }).ConfigureAwait(false);
+            await PersistSummaryAsync(serial).ConfigureAwait(false);
+        }
+        finally { _configurationLock.Release(); }
+    }
+
+    private void ResetModelingContext()
+    {
+        _session?.Clear(); _session = null; _safety = null;
+        _preview?.Dispose(); _preview = null; _host?.Dispose(); _host = null;
+        _invalidated = false; _runId = Guid.NewGuid();
+    }
+
+    private async Task ReloadSkillsAsync()
+    {
+        await _configurationLock.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            await UiThread.Run(() =>
+            {
+                RequireIdle(); _undo.Invalidate(); ResetModelingContext();
+                _diff.Clear(); Emit(new DiffUpdatedEvent([], [], []));
+                Message(PluginI18n.Text("panel.skillsReloaded", _settings.Locale));
+            }).ConfigureAwait(false);
+            await HydrateAsync().ConfigureAwait(false);
+        }
+        finally { _configurationLock.Release(); }
+    }
+
+    private async Task<string[]> HistorySecretsAsync()
+    {
+        var profiles = await UiThread.Run(() => _summaryProfiles.Append(_settings.Endpoint.ProfileId).Distinct(StringComparer.Ordinal).ToArray()).ConfigureAwait(false);
+        var secrets = new List<string>();
+        foreach (var profile in profiles)
+        {
+            var secret = await _secrets.GetSecretAsync(profile).ConfigureAwait(false);
+            if (!string.IsNullOrEmpty(secret)) secrets.Add(secret);
+        }
+        return secrets.ToArray();
+    }
+
+    private async Task<uint> EnsureHistoryAsync()
+    {
+        await _historyLock.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            var target = await UiThread.Run(() =>
+            {
+                var doc = RhinoDoc.ActiveDoc;
+                var serial = doc?.RuntimeSerialNumber ?? 0;
+                return (Serial: serial, Path: doc?.Path ?? "", Existing: _summaries.GetValueOrDefault(serial)?.ToArray());
+            }).ConfigureAwait(false);
+            var secrets = await HistorySecretsAsync().ConfigureAwait(false);
+            var rows = target.Existing is not null ? SessionHistoryStore.Sanitize(target.Existing, secrets) :
+                string.IsNullOrWhiteSpace(target.Path) ? [] : await _historyStore.LoadAsync(target.Path, secrets).ConfigureAwait(false);
+            await UiThread.Run(() =>
+            {
+                _summaries[target.Serial] = _summaries.TryGetValue(target.Serial, out var current)
+                    ? SessionHistoryStore.Sanitize(current, secrets).ToList() : rows.ToList(); _summaryPaths[target.Serial] = target.Path;
+                // Open documents are bounded by Rhino; release summary memory for closed documents.
+                foreach (var serial in _summaries.Keys.Where(serial => serial != target.Serial && RhinoDoc.FromRuntimeSerialNumber(serial) is null).ToArray())
+                { _summaries.Remove(serial); _summaryPaths.Remove(serial); }
+            }).ConfigureAwait(false);
+            Array.Clear(secrets);
+            return target.Serial;
+        }
+        finally { _historyLock.Release(); }
+    }
+
+    private async Task PersistSummaryAsync(uint serial, string? savedPath = null, SessionSummaryEntry[]? savedRows = null)
+    {
+        await _historyLock.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            var target = savedRows is not null ? (Path: savedPath, Rows: savedRows) :
+                await UiThread.Run(() => (Path: _summaryPaths.GetValueOrDefault(serial), Rows: _summaries.GetValueOrDefault(serial)?.ToArray())).ConfigureAwait(false);
+            if (target.Rows is null) return;
+            var secrets = await HistorySecretsAsync().ConfigureAwait(false);
+            try
+            {
+                var sanitized = SessionHistoryStore.Sanitize(target.Rows, secrets);
+                await UiThread.Run(() =>
+                {
+                    // Redact memory before IO, even if saving fails or a credential is replaced afterwards.
+                    if (_summaries.TryGetValue(serial, out var rows) && rows.SequenceEqual(target.Rows)) _summaries[serial] = sanitized.ToList();
+                }).ConfigureAwait(false);
+                if (!string.IsNullOrWhiteSpace(target.Path)) await _historyStore.SaveAsync(target.Path, sanitized, secrets).ConfigureAwait(false);
+            }
+            finally { Array.Clear(secrets); }
+        }
+        catch (Exception) { await ShowErrorAsync("panel.historySaveFailed").ConfigureAwait(false); }
+        finally { _historyLock.Release(); }
+    }
+
+    private void DocumentSaved(object? sender, DocumentSaveEventArgs args)
+    {
+        if (_disposed) return;
+        var target = SessionSaveTarget.Capture(args.DocumentSerialNumber, args.FileName, args.Document?.Path, args.ExportSelected);
+        if (target is null || !_summaries.TryGetValue(target.DocumentSerial, out var rows)) return;
+        // EndSaveDocument can precede the final rename/path update. Retain this document's target and summary for reconciliation.
+        _pendingSummarySaves[target.DocumentSerial] = (target, rows.ToArray());
+    }
+
+    private void ReconcileSavedDocuments(object? sender, EventArgs args)
+    {
+        if (_disposed || _pendingSummarySaves.Count == 0 || Rhino.Commands.Command.InCommand()) return;
+        foreach (var serial in _pendingSummarySaves.Keys.ToArray()) ReconcileSavedDocument(serial, RhinoDoc.FromRuntimeSerialNumber(serial));
+    }
+
+    private void DocumentClosing(object? sender, DocumentEventArgs args)
+    {
+        // Save As followed immediately by Close can precede Idle. Use the closing document, never the newly active one.
+        if (!_disposed) ReconcileSavedDocument(args.DocumentSerialNumber, args.Document);
+    }
+
+    private void ReconcileSavedDocument(uint serial, RhinoDoc? document)
+    {
+        if (!_pendingSummarySaves.Remove(serial, out var pending)) return;
+        var path = pending.Target.Confirm(document?.RuntimeSerialNumber ?? 0, document?.Path);
+        if (path is null || !File.Exists(path)) return; // Copies, exports and autosaves do not change the bound document path.
+        _summaryPaths[serial] = path;
+        var rows = _summaries.TryGetValue(serial, out var current) ? current.ToArray() : pending.Rows;
+        // Capture before Close/ActiveDocumentChanged can evict runtime state or select another document.
+        _ = PersistSummaryAsync(serial, path, rows);
+    }
+
     private void PublishPlan()
     {
         var steps = _session!.Workflow.Steps.Select(step => new BridgePlanStep(step.Id, step.Title, step.Status.ToString().ToLowerInvariant())).ToArray();
@@ -409,6 +647,10 @@ public sealed class MikiRhinoPanel : Panel
             await UiThread.Run(() =>
             {
                 RequireIdle();
+                _undo.Invalidate();
+                var serial = RhinoDoc.ActiveDoc?.RuntimeSerialNumber ?? 0;
+                _summaries[serial] = [];
+                _lastHydratedDocument = null;
                 _session?.Clear();
                 _session = null;
                 _runId = Guid.NewGuid();
@@ -422,6 +664,7 @@ public sealed class MikiRhinoPanel : Panel
                 Emit(new DiffUpdatedEvent([], [], []));
                 Emit(new RunStateChangedEvent(false, "idle"));
             }).ConfigureAwait(false);
+            await PersistSummaryAsync(await UiThread.Run(() => RhinoDoc.ActiveDoc?.RuntimeSerialNumber ?? 0).ConfigureAwait(false)).ConfigureAwait(false);
             await HydrateAsync().ConfigureAwait(false);
         }
         finally { _configurationLock.Release(); }
@@ -437,6 +680,7 @@ public sealed class MikiRhinoPanel : Panel
     {
         if (_disposed || _invalidated) return;
         _invalidated = true;
+        _undo.Invalidate();
         CancelRun();
         foreach (var approval in _approvals.Values) approval.TrySetCanceled();
         _approvals.Clear();
@@ -450,12 +694,14 @@ public sealed class MikiRhinoPanel : Panel
             _diff.Clear();
             invalidatedPreview?.Dispose();
             Emit(new DiffUpdatedEvent([], [], []));
+            Emit(new RunStateChangedEvent(_busy));
             Message(PluginI18n.Text("panel.previewStale", _settings.Locale), isError: true);
         });
     }
 
     private void ActiveDocumentChanged(object? sender, DocumentEventArgs args)
     {
+        _undo.Invalidate();
         if (_host is not null && RhinoDoc.ActiveDoc?.RuntimeSerialNumber != _host.DocumentSerial) PreviewInvalidated();
         _ = HydrateAfterDocumentChangeAsync();
     }
@@ -467,7 +713,7 @@ public sealed class MikiRhinoPanel : Panel
 
     private void QueueEvent(HostToUiEvent message, Guid runId) => Application.Instance.AsyncInvoke(() =>
     {
-        if (_disposed || runId != _runId) return;
+        if (_disposed || runId != _runId || _host?.DocumentSerial != RhinoDoc.ActiveDoc?.RuntimeSerialNumber) return;
         try { Emit(message); } catch (Exception) { TransportUnavailable(); }
     });
     private static MetricsUpdatedEvent Metrics(ModelingRunMetrics value) => new(value.InputTokens, value.OutputTokens,
@@ -475,6 +721,13 @@ public sealed class MikiRhinoPanel : Panel
     private string NextId() => "host-" + Interlocked.Increment(ref _sequence).ToString(System.Globalization.CultureInfo.InvariantCulture);
     private void Emit(HostToUiEvent message)
     {
+        if (message is MessageCommittedEvent { Message: { Role: "user" or "assistant" } chat } && !string.IsNullOrWhiteSpace(chat.Text) &&
+            _summaries.TryGetValue(RhinoDoc.ActiveDoc?.RuntimeSerialNumber ?? 0, out var rows))
+        {
+            // This projection deliberately cannot receive tools, plans, images, settings or approval payloads.
+            rows.Add(new(chat.Role, chat.Text));
+            if (rows.Count > SessionHistoryStore.MaximumEntries) rows.RemoveRange(0, rows.Count - SessionHistoryStore.MaximumEntries);
+        }
         if (!_disposed && _channel.IsReady) _channel.Send(UiBridgeCodec.SerializeEvent(NextId(), message));
     }
     private void Message(string text, bool isError = false) => Emit(new MessageCommittedEvent(new BridgeChatMessage(NextId(), "system", text, isError)));
@@ -508,6 +761,11 @@ public sealed class MikiRhinoPanel : Panel
             _disposed = true;
             CancelRun();
             RhinoDoc.ActiveDocumentChanged -= ActiveDocumentChanged;
+            RhinoDoc.EndSaveDocument -= DocumentSaved;
+            RhinoDoc.CloseDocument -= DocumentClosing;
+            RhinoApp.Idle -= ReconcileSavedDocuments;
+            _pendingSummarySaves.Clear();
+            Rhino.Commands.Command.UndoRedo -= UndoHistoryChanged;
             _channel.Dispose();
             if (_runTask is null || _runTask.IsCompleted) DisposeServices();
             else _ = _runTask.ContinueWith(_ => Application.Instance.AsyncInvoke(DisposeServices), TaskScheduler.Default);

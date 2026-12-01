@@ -9,6 +9,8 @@ public static class I18nCatalog
             ["endpoint.httpsRequired"] = ("Remote endpoints require HTTPS.", "远程端点必须使用 HTTPS。"),
             ["endpoint.credentialsNotAllowed"] = ("Endpoint URLs cannot contain credentials, queries, or fragments.", "端点网址不能包含凭据、查询参数或片段。"),
             ["endpoint.invalidHeaders"] = ("Only supported, non-secret metadata headers are allowed.", "仅允许受支持且不含密钥的元数据请求头。"),
+            ["session.invalidPath"] = ("Save the Rhino document before saving a conversation summary.", "请先保存 Rhino 文档，再保存对话摘要。"),
+            ["session.writeFailed"] = ("The conversation summary could not be saved.", "无法保存对话摘要。"),
             ["settings.invalid"] = ("Settings are invalid.", "设置无效。"),
             ["settings.writeFailed"] = ("Settings could not be saved.", "无法保存设置。"),
             ["secret.invalidProfile"] = ("Enter a valid secret profile identifier.", "请输入有效的密钥配置标识。"),
