@@ -30,6 +30,7 @@ public sealed class McpServerHost : IAsyncDisposable
     private TcpListener? _listener;
     private Task? _acceptLoop;
     private Task? _disposeTask;
+    private string? _discoveryPath;
 
     public McpServerHost(IToolRegistry tools, ISafetyGate safetyGate, uint documentSerial,
         McpServerOptions? options = null, string locale = "en")
@@ -42,6 +43,23 @@ public sealed class McpServerHost : IAsyncDisposable
     }
 
     public Uri? Endpoint { get; private set; }
+
+    /// <summary>Publish directly to the native credential file; the bearer never leaves this boundary.</summary>
+    public void PublishDiscovery(string version, string rhinoVersion, string documentName,
+        IReadOnlyList<string> capabilities, string? path = null)
+    {
+        lock (_sync)
+        {
+            if (Endpoint is null || _disposeTask is not null) throw McpI18n.Error("mcp.state", _locale);
+            var target = path ?? McpBridgeDiscovery.DefaultPath;
+            McpBridgeDiscovery.Write(new McpBridgeDescriptor
+            {
+                Version = version, RhinoVersion = rhinoVersion, EndpointUrl = Endpoint.AbsoluteUri, Token = _token,
+                ActiveDocumentName = documentName, ActiveDocumentSerial = _documentSerial, Capabilities = capabilities
+            }, target);
+            _discoveryPath = target;
+        }
+    }
 
     public void Start()
     {
@@ -329,6 +347,7 @@ public sealed class McpServerHost : IAsyncDisposable
     {
         var cancelled = _stop.CancelAsync();
         _listener?.Stop();
+        if (_discoveryPath is not null) McpBridgeDiscovery.ClearMatching(Environment.ProcessId, _token, _discoveryPath);
         try
         {
             if (_acceptLoop is not null) await _acceptLoop.ConfigureAwait(false);

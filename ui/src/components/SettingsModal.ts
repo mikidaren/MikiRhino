@@ -1,8 +1,9 @@
 import presets from '../../../src/MikiRhino.Core/Configuration/ProviderPresets.json';
-import type { Locale, SendRequest } from '../bridge/protocol';
+import type { Locale, SendRequest, ThemePreference } from '../bridge/protocol';
 import { t } from '../i18n';
 import type { TranslationKey } from '../i18n/types';
 import type { AppState, StoreAction } from '../state/store';
+import { createMagpieBridgeSettings } from './MagpieBridgeSettings';
 
 const providers: [string, TranslationKey][] = [
   ['OpenAiCompatible', 'provider.openAi'], ['Anthropic', 'provider.anthropic'],
@@ -46,6 +47,7 @@ export function createSettingsModal(send: SendRequest, dispatch: (action: StoreA
   model.name = 'modelId';
   model.autocomplete = 'off';
   const modelOptions = document.createElement('datalist');
+  const magpie = createMagpieBridgeSettings(send, () => ({ providerKind: provider.value, baseUrl: baseUrl.value.trim() }));
   modelOptions.id = `${heading.id}-models`;
   model.setAttribute('list', modelOptions.id);
   const password = document.createElement('input');
@@ -62,6 +64,9 @@ export function createSettingsModal(send: SendRequest, dispatch: (action: StoreA
   locale.name = 'locale';
   locale.add(new Option('', 'en'));
   locale.add(new Option('', 'zh-CN'));
+  const theme = document.createElement('select');
+  theme.name = 'theme';
+  for (const value of ['system', 'light', 'dark']) theme.add(new Option('', value));
   const refresh = document.createElement('button');
   refresh.type = 'button';
   refresh.dataset.action = 'refresh-models';
@@ -78,9 +83,12 @@ export function createSettingsModal(send: SendRequest, dispatch: (action: StoreA
     clearTest();
     const item = presets.find(p => p.id === preset.value);
     if (item) { provider.value = item.providerKind; baseUrl.value = item.defaultBaseUrl; model.value = item.suggestedModelId; }
+    magpie.endpointChanged();
+    if (item?.providerKind === 'MagpieGateway') magpie.probe();
   };
   for (const control of [provider, baseUrl, model, password]) control.oninput = () => {
     clearTest(); if (control !== password) preset.value = 'custom';
+    if (control === provider || control === baseUrl) magpie.endpointChanged();
   };
   test.onclick = () => {
     clearTest();
@@ -107,7 +115,7 @@ export function createSettingsModal(send: SendRequest, dispatch: (action: StoreA
   error.hidden = true;
   form.append(heading, field('settings.preset', preset), field('settings.provider', provider), field('settings.baseUrl', baseUrl),
     field('settings.model', model), modelOptions, refresh, field('settings.apiKey', password),
-    keyHelp, keyStatus, test, testStatus, field('settings.locale', locale), error, actions);
+    keyHelp, keyStatus, test, testStatus, magpie.element, field('settings.locale', locale), field('theme.label', theme), error, actions);
   element.append(form);
   let latestState: AppState | undefined;
   let previousFocus: HTMLElement | null = null;
@@ -119,9 +127,11 @@ export function createSettingsModal(send: SendRequest, dispatch: (action: StoreA
     baseUrl.value = state.settings.baseUrl;
     model.value = state.settings.modelId;
     locale.value = state.locale;
+    theme.value = state.theme;
   }
   function close() {
     clearTest();
+    magpie.endpointChanged();
     password.value = '';
     element.hidden = true;
     previousFocus?.focus();
@@ -132,12 +142,16 @@ export function createSettingsModal(send: SendRequest, dispatch: (action: StoreA
     error.hidden = true;
     try {
       const selectedLocale: Locale = locale.value === 'zh-CN' ? 'zh-CN' : 'en';
-      send({ type: 'saveSettings', payload: {
+      const selectedTheme: ThemePreference = theme.value === 'light' || theme.value === 'dark' ? theme.value : 'system';
+      const themeChanged = selectedTheme !== latestState?.theme;
+      if (send({ type: 'saveSettings', payload: {
         providerKind: provider.value, baseUrl: baseUrl.value.trim(), modelId: model.value.trim(),
         ...(password.value ? { apiKey: password.value } : {}), locale: selectedLocale,
-      } });
+        ...(themeChanged ? { theme: selectedTheme } : {}),
+      } }) === false) throw new Error();
       password.value = '';
       dispatch({ type: 'localeChanged', payload: { locale: selectedLocale } });
+      if (themeChanged) dispatch({ type: 'themeChanged', payload: { theme: selectedTheme } });
       close();
     } catch {
       error.textContent = t('settings.saveFailed');
@@ -146,6 +160,7 @@ export function createSettingsModal(send: SendRequest, dispatch: (action: StoreA
   });
   cancel.addEventListener('click', close);
   refresh.addEventListener('click', () => {
+    magpie.endpointChanged();
     try { send({ type: 'refreshModels', payload: {} }); }
     catch { error.textContent = t('settings.saveFailed'); error.hidden = false; }
   });
@@ -174,6 +189,7 @@ export function createSettingsModal(send: SendRequest, dispatch: (action: StoreA
     update(state: AppState) {
       if (element.hidden) loadNonSecretFields(state);
       else if (locale.value === latestState?.locale) locale.value = state.locale;
+      if (!element.hidden && theme.value === latestState?.theme) theme.value = state.theme;
       if (latestState && latestState.documentId !== state.documentId && !element.hidden) close();
       if (latestState && (latestState.settings.providerKind !== state.settings.providerKind || latestState.settings.baseUrl !== state.settings.baseUrl)) clearTest();
       if (pending && state.connectionTest?.requestId === pending) {
@@ -181,6 +197,7 @@ export function createSettingsModal(send: SendRequest, dispatch: (action: StoreA
         testStatus.textContent = result.ok ? result.message + ' · ' + result.latencyMs + ' ms · ' + result.modelCount + ' ' + t('settings.models') : result.message;
       }
       latestState = state;
+      magpie.update(state);
       preset.options[0].textContent = t('settings.custom');
       for (const [i, item] of presets.entries()) preset.options[i + 1].textContent = state.locale === 'zh-CN' ? item.labelZh : item.label;
       test.textContent = t('settings.test');
@@ -189,14 +206,17 @@ export function createSettingsModal(send: SendRequest, dispatch: (action: StoreA
       for (const [index, [, key]] of providers.entries()) provider.options[index]!.textContent = t(key);
       locale.options[0]!.textContent = t('settings.english');
       locale.options[1]!.textContent = t('settings.chinese');
+      for (const option of theme.options) option.textContent = t(`theme.${option.value as ThemePreference}`);
       keyHelp.textContent = t('settings.apiKeyHelp');
       keyStatus.textContent = t(state.settings.hasApiKey ? 'settings.keySaved' : 'settings.keyMissing');
       refresh.textContent = t('settings.refreshModels');
       save.textContent = t('settings.save');
       cancel.textContent = t('settings.cancel');
       if (!error.hidden) error.textContent = t('settings.saveFailed');
-      modelOptions.replaceChildren(...state.models.map((item) => new Option(item.displayName, item.id)));
+      const discovered = magpie.models();
+      modelOptions.replaceChildren(...(discovered.length ? discovered.map(item => new Option([item.id, item.group, item.strategy].filter(Boolean).join(' · '), item.id))
+        : state.models.map((item) => new Option([item.displayName, item.group, item.strategy].filter(Boolean).join(' · '), item.id))));
     },
-    dispose() { clearTest(); password.value = ''; element.remove(); },
+    dispose() { clearTest(); magpie.dispose(); password.value = ''; element.remove(); },
   };
 }

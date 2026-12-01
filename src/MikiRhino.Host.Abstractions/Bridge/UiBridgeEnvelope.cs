@@ -21,12 +21,13 @@ public sealed record SendPromptRequest(string Text, bool ArchitecturalMode, stri
 public sealed record StopRunRequest : UiToHostRequest;
 public sealed record NewChatRequest : UiToHostRequest;
 public sealed record SetExecutionModeRequest(bool Yolo) : UiToHostRequest;
+public sealed record SetThemePreferenceRequest(string Theme) : UiToHostRequest;
 public sealed record ResolveApprovalRequest(string ApprovalId, bool Approved, string? Mode = null) : UiToHostRequest;
 public sealed record FocusObjectRequest(string ObjectId) : UiToHostRequest;
 public sealed record FocusSelectionRequest(string DocumentId) : UiToHostRequest;
 public sealed record ClearSelectionRequest(string DocumentId) : UiToHostRequest;
 public sealed record PreviewDiffRequest(bool Enabled) : UiToHostRequest;
-public sealed record SaveSettingsRequest(string ProviderKind, string BaseUrl, string ModelId, string Locale, string? ApiKey = null) : UiToHostRequest
+public sealed record SaveSettingsRequest(string ProviderKind, string BaseUrl, string ModelId, string Locale, string? ApiKey = null, bool? AutoStartMcpBridge = null, string? Theme = null) : UiToHostRequest
 {
     public override string ToString() => nameof(SaveSettingsRequest) + " { ApiKey = [REDACTED] }";
 }
@@ -41,8 +42,8 @@ public sealed record MarkupCapturedEvent(string ViewportName, string CameraSumma
     public override string ToString() => nameof(MarkupCapturedEvent) + " { Image = [REDACTED] }";
 }
 
-public sealed record SettingsSummary(bool HasApiKey, string ProviderKind, string BaseUrl, string ModelId, string? MaskedKeyHint = null);
-public sealed record BridgeModelDescriptor(string Id, string DisplayName, string ProviderKind);
+public sealed record SettingsSummary(bool HasApiKey, string ProviderKind, string BaseUrl, string ModelId, string? MaskedKeyHint = null, bool AutoStartMcpBridge = false);
+public sealed record BridgeModelDescriptor(string Id, string DisplayName, string ProviderKind, string? Group = null, string? Strategy = null);
 public sealed record BridgeSkillMetadata(string Id, string SlashCommand, string Name, string NameZh, string Description, string DescriptionZh,
     string Scope = "BuiltIn", string Category = "general", bool Enabled = true, bool AlwaysOn = false);
 public sealed record BridgePlanStep(string Id, string Title, string Status);
@@ -55,7 +56,8 @@ public sealed record HydratedEvent(string Locale, SettingsSummary SettingsSummar
     IReadOnlyList<BridgeSkillMetadata> Skills, bool Yolo, string DocumentName, string Units, bool CanUndoLastTurn = false, string DocumentId = "",
     IReadOnlyList<BridgeSessionSummary>? SessionSummary = null, SelectionSummary? Selection = null,
     IReadOnlyList<DesignConstraint>? Constraints = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool ConstraintsUnavailable = false) : HostToUiEvent;
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool ConstraintsUnavailable = false, McpBridgeStatus? McpBridge = null,
+    string? Theme = null) : HostToUiEvent;
 public sealed record SelectionChangedEvent(SelectionSummary Selection) : HostToUiEvent;
 public sealed record StreamDeltaEvent(string MessageId, string TextDelta) : HostToUiEvent;
 public sealed record MessageCommittedEvent(BridgeChatMessage Message) : HostToUiEvent;
@@ -91,9 +93,13 @@ public static partial class UiBridgeCodec
         ["ghBakeOutputs"] = typeof(GhBakeOutputsRequest), ["ghSaveAsSkill"] = typeof(GhSaveAsSkillRequest),
         ["captureForMarkup"] = typeof(CaptureForMarkupRequest), ["applyParameters"] = typeof(ApplyParametersRequest),
         ["ready"] = typeof(ReadyRequest), ["sendPrompt"] = typeof(SendPromptRequest), ["stopRun"] = typeof(StopRunRequest),
+        ["setThemePreference"] = typeof(SetThemePreferenceRequest),
         ["newChat"] = typeof(NewChatRequest), ["undoLastTurn"] = typeof(UndoLastTurnRequest), ["reloadSkills"] = typeof(ReloadSkillsRequest), ["setExecutionMode"] = typeof(SetExecutionModeRequest),
         ["resolveApproval"] = typeof(ResolveApprovalRequest), ["focusObject"] = typeof(FocusObjectRequest),
         ["focusSelection"] = typeof(FocusSelectionRequest), ["clearSelection"] = typeof(ClearSelectionRequest),
+        ["setMcpBridgeAutoStart"] = typeof(SetMcpBridgeAutoStartRequest), ["setMcpBridge"] = typeof(SetMcpBridgeRequest),
+        ["startMcpBridge"] = typeof(StartMcpBridgeRequest), ["stopMcpBridge"] = typeof(StopMcpBridgeRequest),
+        ["probeMagpieGateway"] = typeof(ProbeMagpieGatewayRequest),
         ["previewDiff"] = typeof(PreviewDiffRequest), ["saveSettings"] = typeof(SaveSettingsRequest), ["refreshModels"] = typeof(RefreshModelsRequest)
     };
     private static readonly IReadOnlyDictionary<string, Type> Events = new Dictionary<string, Type>(StringComparer.Ordinal)
@@ -107,6 +113,8 @@ public static partial class UiBridgeCodec
         ["hydrated"] = typeof(HydratedEvent), ["streamDelta"] = typeof(StreamDeltaEvent), ["messageCommitted"] = typeof(MessageCommittedEvent),
         ["selectionChanged"] = typeof(SelectionChangedEvent),
         ["toolActivity"] = typeof(ToolActivityEvent), ["approvalRequested"] = typeof(ApprovalRequestedEvent),
+        ["mcpBridgeStatusUpdated"] = typeof(McpBridgeStatusUpdatedEvent), ["mcpBridgeStatus"] = typeof(McpBridgeStatusEvent),
+        ["magpieGatewayProbed"] = typeof(MagpieGatewayProbedEvent),
         ["diffUpdated"] = typeof(DiffUpdatedEvent), ["metricsUpdated"] = typeof(MetricsUpdatedEvent), ["runStateChanged"] = typeof(RunStateChangedEvent)
     };
 
@@ -167,6 +175,8 @@ public static partial class UiBridgeCodec
     private static bool ValidPayload(string type, JsonElement p) => type switch
     {
         "setSkillEnabled" or "skillsUpdated" => SkillTogglePayload(type, p),
+        "setMcpBridgeAutoStart" or "setMcpBridge" or "startMcpBridge" or "stopMcpBridge" or "probeMagpieGateway" or
+            "mcpBridgeStatusUpdated" or "mcpBridgeStatus" or "magpieGatewayProbed" => MagpieBridgePayload(type, p),
         "testConnection" or "connectionTested" or "updateConstraints" or "constraintsUpdated" => OnboardingPayload(type, p),
         "ghInspectWorkbench" or "ghDiagnoseNode" or "ghBakeOutputs" or "ghSaveAsSkill" or "ghWorkbenchUpdated" or "ghSkillSaved" => GhWorkbenchPayload(type, p),
         "ready" or "stopRun" or "newChat" or "refreshModels" or "undoLastTurn" or "reloadSkills" => Object(p),
@@ -186,13 +196,14 @@ public static partial class UiBridgeCodec
         "applyParameters" => Object(p, Required("cardId", Id), Required("targetKind", x => Choice(x, "Grasshopper", "PythonSkill")),
             Required("targetId", Id), Required("values", ParameterValues), Required("commit", Boolean)),
         "setExecutionMode" => Object(p, Required("yolo", Boolean)),
+        "setThemePreference" => Object(p, Required("theme", Theme)),
         "resolveApproval" => Object(p, Required("approvalId", Id), Required("approved", Boolean), Optional("mode", x => Choice(x, "preview", "apply"))),
         "focusObject" => Object(p, Required("objectId", GuidText)),
         "previewDiff" => Object(p, Required("enabled", Boolean)),
-        "saveSettings" => Object(p, Required("providerKind", NonEmptyText), Required("baseUrl", NonEmptyText), Required("modelId", Text), Required("locale", Locale), Optional("apiKey", Text)),
+        "saveSettings" => Object(p, Required("providerKind", NonEmptyText), Required("baseUrl", NonEmptyText), Required("modelId", Text), Required("locale", Locale), Optional("apiKey", Text), Optional("autoStartMcpBridge", Boolean), Optional("theme", Theme)),
         "hydrated" => Object(p, Required("locale", Locale), Required("settingsSummary", Settings), Required("models", x => Array(x, Model)),
             Required("skills", x => Array(x, Skill)), Required("yolo", Boolean), Required("documentName", Text), Required("units", Text),
-            Required("canUndoLastTurn", Boolean), Required("documentId", Text), Optional("sessionSummary", x => Array(x, SessionSummary) && x.GetArrayLength() <= 40), Optional("selection", Selection), Optional("constraints", ConstraintList), Optional("constraintsUnavailable", Boolean)),
+            Required("canUndoLastTurn", Boolean), Required("documentId", Text), Optional("sessionSummary", x => Array(x, SessionSummary) && x.GetArrayLength() <= 40), Optional("selection", Selection), Optional("constraints", ConstraintList), Optional("constraintsUnavailable", Boolean), Optional("mcpBridge", McpStatus), Optional("theme", Theme)),
         "selectionChanged" => Object(p, Required("selection", Selection)),
         "streamDelta" => Object(p, Required("messageId", Id), Required("textDelta", Text)),
         "messageCommitted" => Object(p, Required("message", Message)),
@@ -207,6 +218,7 @@ public static partial class UiBridgeCodec
         _ => false
     };
 
+    private static bool Theme(JsonElement value) => Choice(value, "system", "light", "dark");
     private static bool BoundedText(JsonElement value, int maximum) => Text(value) && value.GetString()!.Length <= maximum;
     private static bool IntegerBetween(JsonElement value, int minimum, int maximum) => value.ValueKind == JsonValueKind.Number &&
         value.TryGetInt32(out var number) && number >= minimum && number <= maximum;
@@ -228,8 +240,8 @@ public static partial class UiBridgeCodec
         Required("min", FiniteNumber), Required("max", FiniteNumber), Required("step", FiniteNumber), Required("value", FiniteNumber), Optional("unit", x => BoundedText(x, 32)),
         Optional("kind", x => Choice(x, "slider", "toggle")));
 
-    private static bool Settings(JsonElement p) => Object(p, Required("hasApiKey", Boolean), Required("providerKind", Text), Required("baseUrl", Text), Required("modelId", Text), Optional("maskedKeyHint", Text));
-    private static bool Model(JsonElement p) => Object(p, Required("id", Text), Required("displayName", Text), Required("providerKind", Text));
+    private static bool Settings(JsonElement p) => Object(p, Required("hasApiKey", Boolean), Required("providerKind", Text), Required("baseUrl", Text), Required("modelId", Text), Optional("maskedKeyHint", Text), Optional("autoStartMcpBridge", Boolean));
+    private static bool Model(JsonElement p) => Object(p, Required("id", Text), Required("displayName", Text), Required("providerKind", Text), Optional("group", x => BoundedText(x, 256)), Optional("strategy", x => BoundedText(x, 256)));
     private static bool Skill(JsonElement p) => Object(p, Required("id", Id), Required("slashCommand", Text), Required("name", Text), Required("nameZh", Text), Required("description", Text), Required("descriptionZh", Text), Required("scope", x => Choice(x, "BuiltIn", "UserGlobal", "ProjectLocal")),
         Optional("category", x => NonEmptyText(x) && BoundedText(x, 64)), Optional("enabled", Boolean), Optional("alwaysOn", Boolean));
     private static bool Plan(JsonElement p) => Object(p, Required("id", Id), Required("title", Text), Required("status", x => Choice(x, "pending", "running", "done", "error")));

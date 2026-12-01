@@ -1,10 +1,11 @@
 import type {
-  BridgeEnvelope, DesignConstraint, GhWorkbenchState, HostToUiEvent, Locale, ParameterControls, SettingsSummary, SkillMetadata, UiToHostRequest,
+  BridgeEnvelope, DesignConstraint, GhWorkbenchState, HostToUiEvent, Locale, ParameterControls, SettingsSummary, SkillMetadata, ThemePreference, UiToHostRequest,
 } from './protocol';
 import { t } from '../i18n';
 import { isViewportImage } from './viewportImage';
 import { isMarkupImage } from './markupImage';
 import { isDesignOptions } from './designOptions';
+import { isMagpieGatewayProbe, isMcpBridgeStatus } from './magpieBridge';
 
 type Receiver = (event: HostToUiEvent) => void;
 type MessageListener = (event: MessageEvent) => void;
@@ -194,6 +195,8 @@ export function decodeHostEvent(input: unknown): HostToUiEvent | null {
   let valid = false;
   switch (value.type) {
     case 'skillsUpdated': valid = only(payload, 'skills') && rows(payload.skills, skillMetadata); break;
+    case 'mcpBridgeStatusUpdated': case 'mcpBridgeStatus': valid = isMcpBridgeStatus(payload); break;
+    case 'magpieGatewayProbed': valid = isMagpieGatewayProbe(payload); break;
     case 'constraintsUpdated':
       valid = only(payload, 'documentId', 'constraints', 'constraintsUnavailable') && (payload.constraintsUnavailable === undefined || typeof payload.constraintsUnavailable === 'boolean') && boundedText(payload.documentId, 128) && constraints(payload.constraints); break;
     case 'connectionTested':
@@ -202,7 +205,9 @@ export function decodeHostEvent(input: unknown): HostToUiEvent | null {
         count(payload.modelCount) && boundedText(payload.message, 256); break;
     case 'hydrated': {
       const summary = payload.settingsSummary;
-      valid = only(payload, 'locale', 'settingsSummary', 'models', 'skills', 'yolo', 'documentName', 'units', 'documentId', 'canUndoLastTurn', 'sessionSummary', 'selection', 'constraints', 'constraintsUnavailable') &&
+      valid = only(payload, 'locale', 'settingsSummary', 'models', 'skills', 'yolo', 'documentName', 'units', 'documentId', 'canUndoLastTurn', 'sessionSummary', 'selection', 'constraints', 'constraintsUnavailable', 'mcpBridge', 'theme') &&
+        (payload.mcpBridge === undefined || isMcpBridgeStatus(payload.mcpBridge)) &&
+        (payload.theme === undefined || payload.theme === 'system' || payload.theme === 'light' || payload.theme === 'dark') &&
         (payload.constraintsUnavailable === undefined || typeof payload.constraintsUnavailable === 'boolean') &&
         (payload.constraints === undefined || constraints(payload.constraints)) &&
         (payload.selection === undefined || selection(payload.selection)) &&
@@ -212,8 +217,10 @@ export function decodeHostEvent(input: unknown): HostToUiEvent | null {
         record(summary) && strings(summary, 'providerKind', 'baseUrl', 'modelId') &&
         typeof summary.hasApiKey === 'boolean' &&
         (summary.maskedKeyHint === undefined || typeof summary.maskedKeyHint === 'string') &&
-        only(summary, 'providerKind', 'baseUrl', 'modelId', 'hasApiKey', 'maskedKeyHint') &&
-        rows(payload.models, (row) => only(row, 'id', 'displayName', 'providerKind') && strings(row, 'id', 'displayName', 'providerKind')) &&
+        (summary.autoStartMcpBridge === undefined || typeof summary.autoStartMcpBridge === 'boolean') &&
+        only(summary, 'providerKind', 'baseUrl', 'modelId', 'hasApiKey', 'maskedKeyHint', 'autoStartMcpBridge') &&
+        rows(payload.models, (row) => only(row, 'id', 'displayName', 'providerKind', 'group', 'strategy') && strings(row, 'id', 'displayName', 'providerKind') &&
+          (row.group === undefined || boundedText(row.group, 256, true)) && (row.strategy === undefined || boundedText(row.strategy, 256, true))) &&
         rows(payload.skills, skillMetadata);
       break;
     }
@@ -267,7 +274,7 @@ export function decodeHostEvent(input: unknown): HostToUiEvent | null {
     case 'runStateChanged':
       valid = only(payload, 'busy', 'outcome', 'canUndoLastTurn') && typeof payload.busy === 'boolean' && typeof payload.canUndoLastTurn === 'boolean' && (!payload.busy || !payload.canUndoLastTurn) && (payload.outcome === undefined || typeof payload.outcome === 'string'); break;
   }
-  return valid ? { type: value.type, payload, ...(value.type === 'connectionTested' ? { requestId: value.id } : {}) } as HostToUiEvent : null;
+  return valid ? { type: value.type, payload, ...(value.type === 'connectionTested' || value.type === 'magpieGatewayProbed' ? { requestId: value.id } : {}) } as HostToUiEvent : null;
 }
 
 export function createHostBridge(receive: Receiver, browser: Window = window): HostBridge {
@@ -296,7 +303,7 @@ export function createHostBridge(receive: Receiver, browser: Window = window): H
     send(request) {
       if (disposed) throw new Error(t('bridge.sendFailed'));
       const envelope: BridgeEnvelope = {
-        kind: 'request', id: request.type === 'testConnection' && request.requestId ? request.requestId : `ui-${Date.now().toString(36)}-${++sequence}`, type: request.type, payload: request.payload,
+        kind: 'request', id: (request.type === 'testConnection' || request.type === 'probeMagpieGateway') && request.requestId ? request.requestId : `ui-${Date.now().toString(36)}-${++sequence}`, type: request.type, payload: request.payload,
       };
       try {
         if (webview) webview.postMessage(envelope);
@@ -326,6 +333,7 @@ const mockSkills: SkillMetadata[] = [
 /** A deterministic demonstration host. Credentials are only reduced to a presence flag. */
 export function createMockBridge(receive: Receiver): HostBridge {
   let locale: Locale = 'en';
+  let theme: ThemePreference = 'system';
   let mockConstraints: DesignConstraint[] = [];
   const disabledSkills = new Set<string>();
   let yolo = false;
@@ -344,7 +352,7 @@ export function createMockBridge(receive: Receiver): HostBridge {
     emit({ type: 'messageCommitted', payload: { message: { id: nextId(), role, text } } });
   const hydrate = (): void => emit({
     type: 'hydrated', payload: {
-      locale, settingsSummary: { ...settings }, constraints: mockConstraints, yolo, documentName: t('mock.document'), units: 'mm', documentId: 'mock-doc', canUndoLastTurn: false,
+      locale, theme, settingsSummary: { ...settings }, constraints: mockConstraints, yolo, documentName: t('mock.document'), units: 'mm', documentId: 'mock-doc', canUndoLastTurn: false,
       models: [{ id: 'preview-model', displayName: t('mock.model'), providerKind: settings.providerKind }],
       skills: mockSkills.map((skill) => ({ ...skill, enabled: !disabledSkills.has(skill.id) })),
     },
@@ -365,6 +373,12 @@ export function createMockBridge(receive: Receiver): HostBridge {
     send(request) {
       if (disposed) return;
       switch (request.type) {
+        case 'startMcpBridge': case 'stopMcpBridge': case 'setMcpBridge': case 'setMcpBridgeAutoStart':
+          message(t('magpie.nativeRequired'), 'system');
+          emit({ type: 'mcpBridgeStatusUpdated', payload: { running: false, autoStart: false } }); break;
+        case 'probeMagpieGateway':
+          emit({ type: 'magpieGatewayProbed', requestId: request.requestId,
+            payload: { reachable: false, normalizedBaseUrl: '', models: [], errorKey: 'magpie.unreachable' } }); break;
         case 'ready': hydrate(); message(t('mock.welcome'), 'system'); break;
         case 'testConnection':
           emit({ type: 'connectionTested', requestId: request.requestId, payload: { ok: false, latencyMs: 0, modelCount: 0, message: t('settings.mockTest') } }); break;
@@ -379,6 +393,7 @@ export function createMockBridge(receive: Receiver): HostBridge {
           settings = { providerKind: request.payload.providerKind, baseUrl: request.payload.baseUrl,
             modelId: request.payload.modelId, hasApiKey: Boolean(request.payload.apiKey) || settings.hasApiKey };
           locale = request.payload.locale;
+          theme = request.payload.theme ?? theme;
           hydrate();
           break;
         case 'refreshModels': case 'reloadSkills': hydrate(); break;
@@ -397,6 +412,7 @@ export function createMockBridge(receive: Receiver): HostBridge {
         } } }); break;
         case 'ghTidyCanvas': case 'ghDiagnoseNode': case 'ghBakeOutputs': case 'ghSaveAsSkill': throw new Error(t('bridge.sendFailed'));
         case 'setExecutionMode': yolo = request.payload.yolo; hydrate(); break;
+        case 'setThemePreference': theme = request.payload.theme; hydrate(); break;
         case 'newChat': cancelTimers(); busy = false; calls = 0; started = Date.now(); finish('idle'); hydrate(); break;
         case 'stopRun': cancelTimers(); message(t('mock.stopped'), 'system'); finish('cancelled'); break;
         case 'focusObject': case 'focusSelection': message(t('mock.focused'), 'system'); break;

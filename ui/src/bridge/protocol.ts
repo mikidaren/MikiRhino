@@ -1,4 +1,5 @@
 export type Locale = 'en' | 'zh-CN';
+export type ThemePreference = 'system' | 'light' | 'dark';
 
 export interface SettingsSummary {
   hasApiKey: boolean;
@@ -6,12 +7,22 @@ export interface SettingsSummary {
   providerKind: string;
   baseUrl: string;
   modelId: string;
+  autoStartMcpBridge?: boolean;
 }
 
 export interface ModelDescriptor {
   id: string;
   displayName: string;
   providerKind: string;
+  group?: string;
+  strategy?: string;
+}
+
+export interface McpBridgeStatus { running: boolean; autoStart: boolean; endpointUrl?: string; activeDocumentName?: string; pid?: number }
+export interface MagpieGatewayModel { id: string; group?: string; strategy?: string }
+export interface MagpieGatewayProbe {
+  reachable: boolean; normalizedBaseUrl: string; models: MagpieGatewayModel[];
+  errorKey?: 'magpie.unsafeEndpoint' | 'magpie.unreachable' | 'magpie.timeout' | 'magpie.responseTooLarge' | 'magpie.invalidResponse';
 }
 
 export interface SkillMetadata {
@@ -169,6 +180,9 @@ export interface DesignConstraint { id: string; label: string; ruleText: string;
 export interface ConnectionTested { ok: boolean; latencyMs: number; modelCount: number; message: string }
 
 export type UiToHostRequest =
+  | { type: 'setMcpBridgeAutoStart' | 'setMcpBridge'; payload: { autoStart: boolean } }
+  | { type: 'startMcpBridge' | 'stopMcpBridge'; payload: Record<string, never> }
+  | { type: 'probeMagpieGateway'; requestId?: string; payload: { baseUrl?: string } }
   | { type: 'testConnection'; requestId?: string; payload: { providerKind: string; baseUrl: string; modelId: string; apiKey?: string } }
   | { type: 'updateConstraints'; payload: { documentId: string; constraints: DesignConstraint[]; replaceUnreadable?: boolean } }
   | { type: 'ready'; payload: Record<string, never> }
@@ -185,12 +199,13 @@ export type UiToHostRequest =
   | { type: 'stopRun'; payload: Record<string, never> }
   | { type: 'newChat'; payload: Record<string, never> }
   | { type: 'setExecutionMode'; payload: { yolo: boolean } }
+  | { type: 'setThemePreference'; payload: { theme: ThemePreference } }
   | { type: 'resolveApproval'; payload: { approvalId: string; approved: boolean; mode?: 'preview' | 'apply' } }
   | { type: 'focusObject'; payload: { objectId: string } }
   | { type: 'focusSelection'; payload: { documentId: string } }
   | { type: 'clearSelection'; payload: { documentId: string } }
   | { type: 'previewDiff'; payload: { enabled: boolean } }
-  | { type: 'saveSettings'; payload: { providerKind: string; baseUrl: string; modelId: string; apiKey?: string; locale: Locale } }
+  | { type: 'saveSettings'; payload: { providerKind: string; baseUrl: string; modelId: string; apiKey?: string; locale: Locale; autoStartMcpBridge?: boolean; theme?: ThemePreference } }
   | { type: 'undoLastTurn'; payload: Record<string, never> }
   | { type: 'reloadSkills'; payload: Record<string, never> }
   | { type: 'setSkillEnabled'; payload: { skillId: string; enabled: boolean } }
@@ -198,9 +213,11 @@ export type UiToHostRequest =
 
 export type HostToUiEvent =
   | { type: 'skillsUpdated'; payload: { skills: SkillMetadata[] } }
+  | { type: 'mcpBridgeStatusUpdated' | 'mcpBridgeStatus'; payload: McpBridgeStatus }
+  | { type: 'magpieGatewayProbed'; requestId?: string; payload: MagpieGatewayProbe }
   | { type: 'connectionTested'; requestId?: string; payload: ConnectionTested }
   | { type: 'constraintsUpdated'; payload: { documentId: string; constraints: DesignConstraint[]; constraintsUnavailable?: boolean } }
-  | { type: 'hydrated'; payload: { locale: Locale; settingsSummary: SettingsSummary; models: ModelDescriptor[]; skills: SkillMetadata[]; yolo: boolean; documentName: string; units: string; canUndoLastTurn: boolean; documentId: string; sessionSummary?: SessionSummary[]; selection?: SelectionSummary; constraints?: DesignConstraint[]; constraintsUnavailable?: boolean } }
+  | { type: 'hydrated'; payload: { locale: Locale; settingsSummary: SettingsSummary; models: ModelDescriptor[]; skills: SkillMetadata[]; yolo: boolean; documentName: string; units: string; canUndoLastTurn: boolean; documentId: string; sessionSummary?: SessionSummary[]; selection?: SelectionSummary; constraints?: DesignConstraint[]; constraintsUnavailable?: boolean; mcpBridge?: McpBridgeStatus; theme?: ThemePreference } }
   | { type: 'selectionChanged'; payload: { selection: SelectionSummary } }
   | { type: 'markupCaptured'; payload: MarkupCaptured }
   | { type: 'parameterControls'; payload: ParameterControls }

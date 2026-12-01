@@ -74,6 +74,7 @@ public sealed partial class MikiRhinoPanel : Panel
         _view.OpenNewWindow += (_, args) => args.Cancel = true;
         _view.DocumentLoading += (_, args) => args.Cancel = args.Uri.AbsoluteUri != "about:blank";
         _initialization = InitializeAsync();
+        MikiRhino.Plugin.Commands.NativeMcpServer.StatusChanged += McpBridgeChanged;
         RhinoDoc.ActiveDocumentChanged += ActiveDocumentChanged;
         RhinoDoc.EndSaveDocument += DocumentSaved;
         RhinoDoc.CloseDocument += DocumentClosing;
@@ -101,6 +102,11 @@ public sealed partial class MikiRhinoPanel : Panel
             if (_disposed) return;
             switch (request)
             {
+                case SetMcpBridgeAutoStartRequest bridge: await SetMcpAutoStartAsync(bridge.AutoStart).ConfigureAwait(false); break;
+                case SetMcpBridgeRequest bridge: await SetMcpAutoStartAsync(bridge.AutoStart).ConfigureAwait(false); break;
+                case StartMcpBridgeRequest: await StartMcpBridgeAsync().ConfigureAwait(false); break;
+                case StopMcpBridgeRequest: await UiThread.Run(MikiRhino.Plugin.Commands.NativeMcpServer.Stop).ConfigureAwait(false); break;
+                case ProbeMagpieGatewayRequest gateway: await ProbeMagpieGatewayAsync(requestId, gateway.BaseUrl).ConfigureAwait(false); break;
                 case TestConnectionRequest probe: await TestConnectionAsync(requestId, probe).ConfigureAwait(false); break;
                 case UpdateConstraintsRequest constraints: await UpdateConstraintsAsync(constraints, documentGeneration).ConfigureAwait(false); break;
                 case ReadyRequest: await HydrateAsync().ConfigureAwait(false); break;
@@ -122,6 +128,7 @@ public sealed partial class MikiRhinoPanel : Panel
                 case GhSaveAsSkillRequest skill: await TrackWorkbench(SaveWorkbenchSkillAsync(skill)).ConfigureAwait(false); break;
                 case NewChatRequest: await NewChatAsync().ConfigureAwait(false); break;
                 case SetExecutionModeRequest mode: await SetModeAsync(mode.Yolo).ConfigureAwait(false); break;
+                case SetThemePreferenceRequest theme: await SetThemePreferenceAsync(theme.Theme).ConfigureAwait(false); break;
                 case SaveSettingsRequest settings: await SaveSettingsAsync(settings).ConfigureAwait(false); break;
                 case RefreshModelsRequest: await RefreshModelsAsync().ConfigureAwait(false); break;
                 case FocusSelectionRequest focus:
@@ -172,9 +179,29 @@ public sealed partial class MikiRhinoPanel : Panel
             request = request with { ApiKey = null };
             try { if (!string.IsNullOrEmpty(key)) await _secrets.SetSecretAsync(next.ProfileId, key).ConfigureAwait(false); }
             finally { key = null; }
-            var settings = await UiThread.Run(() => _settings with { Endpoint = next, Locale = request.Locale }).ConfigureAwait(false);
+            var previousAutoStart = await UiThread.Run(() => _settings.AutoStartMcpBridge).ConfigureAwait(false);
+            var settings = await UiThread.Run(() => _settings with { Endpoint = next, Locale = request.Locale,
+                AutoStartMcpBridge = request.AutoStartMcpBridge ?? _settings.AutoStartMcpBridge,
+                Theme = request.Theme ?? _settings.Theme }).ConfigureAwait(false);
             await _settingsStore.SaveAsync(settings).ConfigureAwait(false);
             await UiThread.Run(() => { _connectionProbe?.Cancel(); _summaryProfiles.Add(_settings.Endpoint.ProfileId); _settings = settings; _models = []; }).ConfigureAwait(false);
+            if (request.AutoStartMcpBridge is { } autoStart && autoStart != previousAutoStart)
+                await UiThread.Run(() => MikiRhino.Plugin.Commands.NativeMcpServer.SetAutoStart(autoStart)).ConfigureAwait(false);
+            if (kind == ProviderKind.MagpieGateway) await ProbeMagpieGatewayAsync(null, settings.Endpoint.BaseUrl, true).ConfigureAwait(false);
+            await HydrateAsync().ConfigureAwait(false);
+        }
+        finally { _configurationLock.Release(); }
+    }
+
+    private async Task SetThemePreferenceAsync(string theme)
+    {
+        await _configurationLock.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            // Appearance can change during a run; it never changes the active endpoint or safety mode.
+            var settings = await UiThread.Run(() => _settings with { Theme = theme }).ConfigureAwait(false);
+            await _settingsStore.SaveAsync(settings).ConfigureAwait(false);
+            await UiThread.Run(() => _settings = settings).ConfigureAwait(false);
             await HydrateAsync().ConfigureAwait(false);
         }
         finally { _configurationLock.Release(); }
@@ -199,6 +226,12 @@ public sealed partial class MikiRhinoPanel : Panel
         try
         {
             var endpoint = await UiThread.Run(() => { RequireIdle(); return _settings.Endpoint; }).ConfigureAwait(false);
+            if (endpoint.Kind == ProviderKind.MagpieGateway)
+            {
+                await ProbeMagpieGatewayAsync(null, endpoint.BaseUrl, true).ConfigureAwait(false);
+                await HydrateAsync().ConfigureAwait(false);
+                return;
+            }
             // Only this endpoint's credential profile is read; no history is sent by discovery.
             var models = await _router.ListModelsAsync(endpoint).ConfigureAwait(false);
             await UiThread.Run(() => _models = models.Select(model => new BridgeModelDescriptor(model.Id, model.DisplayName, model.ProviderKind.ToString())).ToArray()).ConfigureAwait(false);
@@ -225,11 +258,12 @@ public sealed partial class MikiRhinoPanel : Panel
                 ? rows.Select(row => new BridgeSessionSummary(row.Role, row.Text)).ToArray() : null;
             _lastHydratedDocument = serial;
             Emit(new HydratedEvent(settings.Locale, new SettingsSummary(hasKey, settings.Endpoint.Kind.ToString(),
-                settings.Endpoint.BaseUrl, settings.Endpoint.ModelId), _models, skills, settings.Yolo,
+                settings.Endpoint.BaseUrl, settings.Endpoint.ModelId, AutoStartMcpBridge: settings.AutoStartMcpBridge), _models, skills, settings.Yolo,
                 document?.Name ?? PluginI18n.Text("panel.documentUnavailable", settings.Locale),
                 document?.ModelUnitSystem.ToString() ?? PluginI18n.Text("panel.unitsUnavailable", settings.Locale),
                 CanUndoLastTurn(), serial.ToString(System.Globalization.CultureInfo.InvariantCulture), summary,
-                _selectionHost?.GetSelectionSummary() ?? SelectionSummary.Empty, _constraints[serial].Rows, _constraints[serial].NeedsReplacement));
+                _selectionHost?.GetSelectionSummary() ?? SelectionSummary.Empty, _constraints[serial].Rows, _constraints[serial].NeedsReplacement,
+                MikiRhino.Plugin.Commands.NativeMcpServer.Status, Theme: settings.Theme));
         }).ConfigureAwait(false);
     }
 
@@ -857,6 +891,8 @@ public sealed partial class MikiRhinoPanel : Panel
         if (disposing && !_disposed)
         {
             _disposed = true;
+            MikiRhino.Plugin.Commands.NativeMcpServer.StatusChanged -= McpBridgeChanged;
+            _magpieProbe?.Cancel();
             _connectionProbe?.Cancel();
             ClearSpatialInteractions();
             CancelRun();

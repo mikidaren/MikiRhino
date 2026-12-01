@@ -1,0 +1,10 @@
+.magpie-bridge-settings { display: grid; gap: 10px; border-top: 1px solid var(--border); padding-top: 14px; }
+.magpie-bridge-settings h3, .magpie-bridge-settings p { margin: 0; }
+.magpie-bridge-settings h3 { font-size: 14px; }
+.magpie-bridge-settings p { font-size: 12px; overflow-wrap: anywhere; }
+.settings-modal .magpie-bridge-settings .mcp-autostart-field { display: flex; align-items: flex-start; gap: 8px; }
+.settings-modal .magpie-bridge-settings input[type="checkbox"] { width: 16px; height: 16px; flex: 0 0 16px; margin: 0; }
+.magpie-bridge-settings [data-role="mcp-details"] { color: var(--muted); }
+.magpie-bridge-settings [data-role="magpie-gateway"] { display: grid; gap: 8px; }
+.magpie-bridge-settings [data-role="magpie-models"] { max-height: 160px; overflow: auto; overflow-wrap: anywhere; margin: 0; padding-left: 18px; font-size: 12px; }
+.magpie-bridge-settings [data-role="magpie-models"]:empty { display: none; }
