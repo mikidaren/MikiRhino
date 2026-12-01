@@ -21,6 +21,7 @@
     <ProjectReference Include="../MikiRhino.Host.Abstractions/MikiRhino.Host.Abstractions.csproj" />
     <ProjectReference Include="../MikiRhino.Agent/MikiRhino.Agent.csproj" />
     <ProjectReference Include="../MikiRhino.Skills/MikiRhino.Skills.csproj" />
+    <ProjectReference Include="../MikiRhino.Tools.Project/MikiRhino.Tools.Project.csproj" />
     <ProjectReference Include="../MikiRhino.Tools.Drawing/MikiRhino.Tools.Drawing.csproj" />
     <ProjectReference Include="../MikiRhino.OpenBim/MikiRhino.OpenBim.csproj" />
     <ProjectReference Include="../MikiRhino.Tools.Sync/MikiRhino.Tools.Sync.csproj" />
