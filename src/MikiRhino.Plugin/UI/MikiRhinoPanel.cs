@@ -175,9 +175,7 @@ public sealed class MikiRhinoPanel : Panel
             var document = RhinoDoc.ActiveDoc;
             ReloadSkills(document);
             var skills = _skills.ToSlashCommands().Select(skill => new BridgeSkillMetadata(skill.Id, skill.SlashCommand,
-                skill.NameEn, skill.NameZh, skill.DescriptionEn, skill.DescriptionZh)).Append(new BridgeSkillMetadata(
-                "grasshopper-guidance", "/grasshopper", PluginI18n.Text("panel.grasshopperName"), PluginI18n.Text("panel.grasshopperName", "zh-CN"),
-                PluginI18n.Text("panel.grasshopperDescription"), PluginI18n.Text("panel.grasshopperDescription", "zh-CN"))).ToArray();
+                skill.NameEn, skill.NameZh, skill.DescriptionEn, skill.DescriptionZh)).ToArray();
             Emit(new HydratedEvent(settings.Locale, new SettingsSummary(hasKey, settings.Endpoint.Kind.ToString(),
                 settings.Endpoint.BaseUrl, settings.Endpoint.ModelId), _models, skills, settings.Yolo,
                 document?.Name ?? PluginI18n.Text("panel.documentUnavailable", settings.Locale),
@@ -340,8 +338,7 @@ public sealed class MikiRhinoPanel : Panel
     private string ExpandPrompt(SendPromptRequest request)
     {
         var skill = _skills.ResolveSlashInvocation(request.Text)?.Skill ?? _skills.GetBySlashCommand(request.SlashCommand);
-        var guidance = request.SlashCommand == "/grasshopper" || request.Text.TrimStart().StartsWith("/grasshopper", StringComparison.Ordinal)
-            ? PluginI18n.Text("panel.grasshopperGuidance", _settings.Locale) : skill?.BodyMarkdown;
+        var guidance = skill?.BodyMarkdown;
         return guidance is null ? request.Text : PluginI18n.Text("panel.skillGuidance", _settings.Locale) + "\n" + guidance + "\n\n" +
             PluginI18n.Text("panel.userRequest", _settings.Locale) + "\n" + request.Text;
     }
