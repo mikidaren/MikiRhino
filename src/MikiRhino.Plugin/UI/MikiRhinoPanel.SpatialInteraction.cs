@@ -191,6 +191,7 @@ public sealed partial class MikiRhinoPanel
 
     private void ClearSpatialInteractions()
     {
+        _tidySnapshotIssued = false;
         Interlocked.Increment(ref _optionGeneration);
         _markupCapture = null; _parameters?.Clear(); _options?.Invalidate();
         _parameterRequests.CancelPending();

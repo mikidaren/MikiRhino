@@ -8,7 +8,15 @@ public sealed record ToolDescriptor(
     string Description,
     JsonElement Parameters,
     bool ReadOnly = false,
-    bool Destructive = false);
+    bool Destructive = false,
+    string? WriteFlag = null)
+{
+    // Only an absent flag or the literal false selects inspection. Malformed values fail closed.
+    public ToolDescriptor ForArguments(JsonElement arguments) => WriteFlag is not null &&
+        arguments.ValueKind == JsonValueKind.Object &&
+        arguments.EnumerateObject().Where(p => p.NameEquals(WriteFlag)).All(p => p.Value.ValueKind == JsonValueKind.False)
+        ? this with { ReadOnly = true, Destructive = false } : this;
+}
 
 public interface IToolRegistry
 {

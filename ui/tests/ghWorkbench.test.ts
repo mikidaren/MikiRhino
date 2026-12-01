@@ -324,3 +324,64 @@ describe('mounted workbench integration', () => {
     expect(f.root.querySelector<HTMLButtonElement>('[data-action="gh-bake"]')!.disabled).toBe(true);
   });
 });
+
+it('binds tidy to the displayed graph and displays the bounded explanation verbatim', () => {
+  const { view, send, store } = fixture();
+  click(view.element, 'gh-tidy');
+  expect(send).toHaveBeenCalledWith({ type: 'ghTidyCanvas', payload: { ghDocumentId: '42', applyLayout: true, renameGenericSliders: true } });
+  const payload = { ghDocumentId: '42', applied: true, movedCount: 3, renamedCount: 1, groupCount: 5,
+    markdownSummary: '<script>alert(1)</script>' };
+  const event: HostToUiEvent = { type: 'ghCanvasExplained', payload };
+  expect(decodeHostEvent(envelope(event))).toEqual(event);
+  store.dispatch(event);
+  expect(view.element.querySelector('.gh-explanation')?.textContent).toBe(payload.markdownSummary);
+  expect(view.element.querySelector('.gh-explanation script')).toBeNull();
+  store.dispatch({ type: 'spatialInteractionsCleared', payload: { documentId: '7' } });
+  click(view.element, 'gh-tidy'); expect(send).toHaveBeenCalledTimes(1);
+  store.dispatch(event); expect(store.getState().ghExplanation).toBeNull();
+  store.dispatch(updated({ ...snapshot(), ghDocumentId: '88', controlsCard: undefined, groupedControls: [] }));
+  store.dispatch(event); expect(store.getState().ghExplanation).toBeNull();
+  expect(decodeHostEvent(envelope({ ...event, payload: { ...payload, markdownSummary: '界'.repeat(6000) } }))).toBeNull();
+});
+
+it('settles a rejected setup, preserves an unrelated busy run, and retries after same-graph refresh', () => {
+  const { view, store, send } = fixture();
+  click(view.element, 'gh-tidy');
+  expect(store.getState().ghTidyState).toBe('pending');
+  store.dispatch({ type: 'runStateChanged', payload: { busy: true, canUndoLastTurn: false } });
+  store.dispatch({ type: 'ghTidyRejected', payload: { ghDocumentId: '99' } });
+  expect(store.getState().ghTidyState).toBe('pending');
+  const rejected: HostToUiEvent = { type: 'ghTidyRejected', payload: { ghDocumentId: '42' } };
+  expect(decodeHostEvent(envelope(rejected))).toEqual(rejected);
+  store.dispatch(rejected);
+  expect(store.getState().ghTidyState).toBe('stale'); expect(store.getState().busy).toBe(true);
+  store.dispatch({ type: 'runStateChanged', payload: { busy: false, canUndoLastTurn: false } });
+  click(view.element, 'gh-tidy'); expect(send).toHaveBeenCalledTimes(1);
+  click(view.element, 'gh-refresh'); expect(send).toHaveBeenLastCalledWith({ type: 'ghInspectWorkbench', payload: { documentId: '7' } });
+  store.dispatch(updated(snapshot('new-capability')));
+  click(view.element, 'gh-tidy');
+  expect(store.getState().ghTidyState).toBe('pending');
+  expect(send.mock.calls.filter(([message]) => message.type === 'ghTidyCanvas')).toHaveLength(2);
+});
+
+it.each([
+  'Grasshopper has edits available to redo. Applying this layout would clear that history. You can still inspect the tidy plan.',
+  'Grasshopper 有可重做的编辑。应用布局会清除重做历史。您仍可查看整理计划。',
+])('displays one graph-bound redo refusal in the active Workbench', message => {
+  const f = appFixture(); f.receive(updated());
+  f.root.querySelector<HTMLButtonElement>('[data-tab="workbench"]')!.click();
+  click(f.root, 'gh-tidy');
+  f.receive({ type: 'runStateChanged', payload: { busy: true, canUndoLastTurn: false } });
+  const rejection = (ghDocumentId: string): HostToUiEvent => ({ type: 'ghTidyRejected', payload: { ghDocumentId, message } });
+  f.receive(rejection('99'));
+  expect(f.root.textContent).not.toContain(message);
+  f.receive(rejection('42'));
+  f.receive({ type: 'runStateChanged', payload: { busy: false, canUndoLastTurn: false } });
+  const status = f.root.querySelector<HTMLElement>('.gh-explanation')!;
+  expect(status.hidden).toBe(false); expect(status.textContent).toBe(message);
+  expect(f.root.textContent?.split(message)).toHaveLength(2);
+  expect(f.root.querySelector<HTMLButtonElement>('[data-action="gh-tidy"]')!.disabled).toBe(true);
+  f.receive(updated(snapshot('fresh')));
+  expect(status.hidden).toBe(true);
+  expect(f.root.querySelector<HTMLButtonElement>('[data-action="gh-tidy"]')!.disabled).toBe(false);
+});

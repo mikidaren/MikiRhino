@@ -72,7 +72,7 @@ internal sealed partial class GhxArchiveWriter(GhLiveBuildPlan plan, GhLayoutPla
                 {
                     var port = portDefs[i];
                     var id = GhGraphCompiler.PortId(live.InstanceGuid, input, i);
-                    var data = Identity(id, port.PortName, port.NickName ?? port.PortName);
+                    var data = Identity(id, port.PortName, port.LegacyArchiveNickName ?? port.NickName ?? port.PortName);
                     data.Add(Item("Optional", port.Optional));
                     if (port.Access != GhPortAccess.Item) data.Add(Item("Access", (int)port.Access));
                     if (input) AddSources(data, node.Id, i);

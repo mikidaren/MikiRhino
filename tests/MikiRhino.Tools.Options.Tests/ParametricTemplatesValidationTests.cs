@@ -85,7 +85,7 @@ public sealed class ParametricTemplatesValidationTests
     {
         var (_, recipe, archive) = Read(slug);
         var catalog = GhComponentCatalog.Standard;
-        Assert.Equal(32, catalog.Components.Count);
+        Assert.All(recipe.Nodes, node => Assert.Contains(node.Component, catalog.Components.Keys));
         var validation = new GhRecipeValidator(catalog).Validate(recipe);
         Assert.True(validation.IsValid, string.Join("; ", validation.Errors.Select(error => error.Code)));
         Assert.Empty(validation.Errors);

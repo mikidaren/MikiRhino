@@ -262,6 +262,7 @@ public sealed class McpServerHost : IAsyncDisposable
             await _toolLock.WaitAsync(cancellation.Token).ConfigureAwait(false);
             try
             {
+                descriptor = descriptor.ForArguments(arguments);
                 if (!descriptor.ReadOnly || descriptor.Destructive)
                 {
                     // Explicit external approval cannot inherit the panel's YOLO mode. Opting out

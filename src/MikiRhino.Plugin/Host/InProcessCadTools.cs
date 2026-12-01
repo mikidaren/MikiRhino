@@ -44,6 +44,13 @@ public sealed class InProcessCadTools(RhinoCadHost host, RhinoPreviewConduit pre
     public Task<ToolCallResult> InvokeAsync(string name, JsonElement arguments, ToolExecutionContext context)
     {
         var ownedArguments = arguments.Clone();
+        if (name == "gh_tidy_and_explain")
+            return ExecuteOnUiThread(() =>
+            {
+                var descriptor = _tools.Single(tool => tool.Name == name);
+                if (!ToolArgumentValidator.IsValid(ownedArguments, descriptor.Parameters)) throw HostMessages.Error("host.invalidArguments", locale);
+                return new GrasshopperToolsAdapter(host, locale).Invoke(name, ownedArguments, context.CancellationToken);
+            }, context, preserveCompletedResult: true);
         if (name == "openbim_export_ifc")
             return _ifc.ExportAsync(ownedArguments, operation => ExecuteOnUiThread(operation, context, preserveCompletedResult: true), context.CancellationToken);
         if (name == "site_fetch_osm") return _site.ImportAsync(ownedArguments, context);

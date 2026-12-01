@@ -35,6 +35,8 @@ export interface AppState {
   activeTab: 'chat' | 'workbench';
   ghWorkbench: GhWorkbenchState | null;
   ghSkillSaved: GhSkillSaved | null;
+  ghExplanation: string | null;
+  ghTidyState: 'stale' | 'ready' | 'pending';
   markupCapturePendingDocumentId: string | null;
   markupCapture: BoundMarkupCapture | null;
   markupDraft: MarkupDraft | null;
@@ -54,6 +56,7 @@ export type StoreAction = HostToUiEvent
   | { type: 'selectionInclusionChanged'; payload: { includeSelection: boolean } }
   | { type: 'parametricModeChanged'; payload: { enabled: boolean } }
   | { type: 'activeTabChanged'; payload: { tab: AppState['activeTab'] } }
+  | { type: 'ghTidyRequested'; payload: { ghDocumentId: string } }
   | { type: 'markupCaptureRequested'; payload: { documentId: string } }
   | { type: 'markupCaptureCancelled'; payload: Record<string, never> }
   | { type: 'markupAttached'; payload: Omit<MarkupDraft, 'viewportName'> }
@@ -77,7 +80,7 @@ export function createInitialState(): AppState {
     metrics: { inputTokens: null, outputTokens: null, cachedInputTokens: null, callsWithUsage: 0, callsWithoutUsage: 0, wallTimeMs: 0 },
     busy: false, documentId: '', canUndoLastTurn: false, sessionRestored: false, skillsDrawerOpen: false, lightboxImage: null,
     selection: emptySelection(), includeSelection: true, parametricMode: false,
-    activeTab: 'chat', ghWorkbench: null, ghSkillSaved: null,
+    activeTab: 'chat', ghWorkbench: null, ghSkillSaved: null, ghExplanation: null, ghTidyState: 'stale',
     markupCapturePendingDocumentId: null, markupCapture: null, markupDraft: null, activeParameterCardIds: [], designOptionSets: {},
   };
 }
@@ -255,11 +258,11 @@ export function reducer(state: AppState, action: StoreAction): AppState {
     case 'markupRemoved':
       return { ...state, markupDraft: null };
     case 'promptSubmitted':
-      return { ...state, ...staleOptions(state), activeParameterCardIds: [], ghWorkbench: withoutWorkbenchControls(state.ghWorkbench), markupCapture: null, markupCapturePendingDocumentId: null,
+      return { ...state, ...staleOptions(state), activeParameterCardIds: [], ghExplanation: null, ghTidyState: 'stale', ghWorkbench: withoutWorkbenchControls(state.ghWorkbench), markupCapture: null, markupCapturePendingDocumentId: null,
         markupDraft: action.payload.markupCaptureId === state.markupDraft?.markupCaptureId ? null : state.markupDraft };
     case 'spatialInteractionsCleared':
       return action.payload.documentId === state.documentId
-        ? { ...state, ...staleOptions(state), markupCapturePendingDocumentId: null, markupCapture: null, markupDraft: null, activeParameterCardIds: [], ghWorkbench: withoutWorkbenchControls(state.ghWorkbench) } : state;
+        ? { ...state, ...staleOptions(state), markupCapturePendingDocumentId: null, markupCapture: null, markupDraft: null, activeParameterCardIds: [], ghExplanation: null, ghTidyState: 'stale', ghWorkbench: withoutWorkbenchControls(state.ghWorkbench) } : state;
     case 'designOptionsUpdated':
       return withOptions(state, action.payload);
     case 'parameterControls':
@@ -272,11 +275,21 @@ export function reducer(state: AppState, action: StoreAction): AppState {
       const validCard = snapshot.available && card && currentCard(state, card) && card.targetKind === 'Grasshopper' && card.targetId === snapshot.ghDocumentId;
       const previousCard = state.ghWorkbench?.controlsCard;
       const active = state.activeParameterCardIds.filter(id => id !== previousCard?.cardId && id !== card?.cardId);
-      return { ...state, ghWorkbench: validCard ? snapshot : withoutWorkbenchControls(snapshot),
+      return { ...state, ghExplanation: null, ghTidyState: !snapshot.available || snapshot.previewOnly || snapshot.documentId !== state.documentId || card && !validCard ? 'stale' :
+          state.ghTidyState === 'pending' && state.ghWorkbench?.ghDocumentId === snapshot.ghDocumentId ? 'pending' : 'ready', ghWorkbench: validCard ? snapshot : withoutWorkbenchControls(snapshot),
         activeParameterCardIds: validCard ? [...active, card.cardId].slice(-16) : active,
         ghSkillSaved: state.ghWorkbench?.ghDocumentId === snapshot.ghDocumentId ? state.ghSkillSaved : null,
       };
     }
+    case 'ghTidyRequested':
+      return state.ghTidyState === 'ready' && !state.busy && state.ghWorkbench?.available && state.ghWorkbench.documentId === state.documentId &&
+        state.ghWorkbench.ghDocumentId === action.payload.ghDocumentId ? { ...state, ghTidyState: 'pending', ghExplanation: null } : state;
+    case 'ghTidyRejected':
+      return state.ghTidyState === 'pending' && state.ghWorkbench?.ghDocumentId === action.payload.ghDocumentId
+        ? { ...state, ghTidyState: 'stale', ghExplanation: action.payload.message ?? null } : state;
+    case 'ghCanvasExplained':
+      return state.ghTidyState === 'pending' && state.ghWorkbench?.available && state.ghWorkbench.documentId === state.documentId &&
+        state.ghWorkbench.ghDocumentId === action.payload.ghDocumentId ? { ...state, ghTidyState: 'ready', ghExplanation: action.payload.markdownSummary } : state;
     case 'ghSkillSaved': {
       const { ok, slug, skillPath, message } = action.payload;
       return { ...state, ghSkillSaved: { ok, message, ...(slug !== undefined ? { slug } : {}), ...(skillPath !== undefined ? { skillPath } : {}) } };
@@ -324,6 +337,7 @@ export function reducer(state: AppState, action: StoreAction): AppState {
     }
     case 'runStateChanged': {
       const { outcome: _previousOutcome, ...next } = state;
+      if (!action.payload.busy && next.ghTidyState === 'pending') next.ghTidyState = 'ready';
       return action.payload.outcome === undefined
         ? { ...next, busy: action.payload.busy, canUndoLastTurn: !action.payload.busy && action.payload.canUndoLastTurn }
         : { ...next, busy: action.payload.busy, outcome: action.payload.outcome, canUndoLastTurn: !action.payload.busy && action.payload.canUndoLastTurn };
@@ -333,7 +347,7 @@ export function reducer(state: AppState, action: StoreAction): AppState {
     case 'lightboxChanged':
       return { ...state, lightboxImage: isViewportImage(action.payload.image) ? action.payload.image : null, skillsDrawerOpen: false };
     case 'undoRequested':
-      return { ...state, ...staleOptions(state), canUndoLastTurn: false, activeParameterCardIds: [], ghWorkbench: withoutWorkbenchControls(state.ghWorkbench), markupCapture: null, markupDraft: null, markupCapturePendingDocumentId: null };
+      return { ...state, ...staleOptions(state), canUndoLastTurn: false, activeParameterCardIds: [], ghExplanation: null, ghTidyState: 'stale', ghWorkbench: withoutWorkbenchControls(state.ghWorkbench), markupCapture: null, markupDraft: null, markupCapturePendingDocumentId: null };
     case 'localeChanged':
       return { ...state, locale: action.payload.locale };
     case 'executionModeChanged':

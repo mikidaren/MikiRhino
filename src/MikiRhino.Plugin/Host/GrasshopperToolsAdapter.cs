@@ -35,10 +35,11 @@ internal sealed partial class GrasshopperToolsAdapter(RhinoCadHost host, string 
             case "gh_build_graph": return BuildGraph(arguments, cancellationToken);
             case "gh_patch_graph": return PatchGraph(arguments, cancellationToken);
             case "gh_bake_outputs": return BakeOutputs(arguments, cancellationToken);
+            case "gh_tidy_and_explain": return TidyCanvas(arguments, cancellationToken);
             case "gh_inspect_graph":
-                RequireFields(arguments, [], ["ghxPath"]);
-                return Result(true, arguments.TryGetProperty("ghxPath", out _)
-                    ? new GhxGraphParser().ParseFile(Text(arguments, "ghxPath", 4096), locale) : ReadGraph(ActiveDocument()));
+                RequireFields(arguments, [], ["ghxPath", "ghPath"]);
+                return Result(true, ArchivePath(arguments) is { } path
+                    ? new GhxGraphParser().ParseFile(path, locale) : ReadGraph(ActiveDocument()));
             case "gh_set_parameters":
                 RequireFields(arguments, ["ghDocumentId", "patches"], ["clamp"]);
                 var document = ActiveDocument();
@@ -97,7 +98,7 @@ internal sealed partial class GrasshopperToolsAdapter(RhinoCadHost host, string 
         return GrasshopperParameterRevision.Create(ReadGraph(document), scripts, locale, PersistentRevisions(objects));
     }
 
-    private IEnumerable<GrasshopperPersistentRevision> PersistentRevisions(IEnumerable<object> objects, bool ignoreControlValues = false)
+    private IEnumerable<GrasshopperPersistentRevision> PersistentRevisions(IEnumerable<object> objects, bool ignoreControlValues = false, HashSet<Guid>? canvasRenameIds = null)
     {
         var chunkType = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(assembly => assembly.GetName().Name == "GH_IO")?
             .GetType("GH_IO.Serialization.GH_LooseChunk", throwOnError: false) ?? throw Error("gh.unsupportedApi");
@@ -121,7 +122,8 @@ internal sealed partial class GrasshopperToolsAdapter(RhinoCadHost host, string 
                     if (IsType(obj, "Grasshopper.Kernel.Special.GH_BooleanToggle")) Call(chunk, "RemoveItem", "ToggleValue");
                 }
                 if (Call(chunk, "Serialize_Xml") is not string xml) throw Error("gh.unsupportedApi");
-                var data = Encoding.UTF8.GetBytes(GrasshopperGraphRevisionInput.PersistentXml(xml));
+                var data = Encoding.UTF8.GetBytes(GrasshopperGraphRevisionInput.PersistentXml(xml, canvasRenameIds is not null && !IsType(obj, "Grasshopper.Kernel.Special.GH_Group"),
+                    canvasRenameIds?.Contains(Get<Guid>(obj, "InstanceGuid")) == true));
                 if ((bytes += data.Length) > 8 * 1024 * 1024) throw Error("gh.graphTooLarge");
                 yield return new(Get<Guid>(obj, "InstanceGuid"), Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant());
             }
@@ -501,8 +503,9 @@ internal sealed partial class GrasshopperToolsAdapter(RhinoCadHost host, string 
         var budget = new GhOutputBudget(locale);
         var objects = Objects(document);
         plan ??= ManagedGraphs.TryGetValue(document, out var managed) ? managed.Plan : null;
-        var stages = ReadGroups(objects, plan);
+        var stages = ReadGroups(objects, plan, Get<Guid>(document, "DocumentID"));
         var components = new List<GhComponent>();
+        var groups = new List<GhCanvasGroup>();
         var controls = new List<GhParameterControl>();
         var ports = new List<(object Port, Guid Owner)>();
         var diagnostics = new List<GhDiagnostic>();
@@ -511,7 +514,13 @@ internal sealed partial class GrasshopperToolsAdapter(RhinoCadHost host, string 
             var id = Get<Guid>(obj, "InstanceGuid");
             var name = budget.Text(Get<string>(obj, "NickName"), 256);
             var locked = GetOptional(obj, "Locked") is true;
-            if (IsType(obj, "Grasshopper.Kernel.Special.GH_Group")) continue;
+            if (IsType(obj, "Grasshopper.Kernel.Special.GH_Group"))
+            {
+                var bounds = GetOptional(obj, "Attributes") is { } attr ? GetOptional(attr, "Bounds") as System.Drawing.RectangleF? : null;
+                groups.Add(new(id, name, Enumerate(Get<object>(obj, "ObjectIDs")).Cast<Guid>().ToArray(),
+                    bounds is { } box ? new(box.X, box.Y, box.Width, box.Height) : null, Get<System.Drawing.Color>(obj, "Colour").ToArgb()));
+                continue;
+            }
             components.Add(InspectComponent(obj, id, name, locked, budget, stages));
             ports.Add((obj, id));
             var parameters = GetOptional(obj, "Params");
@@ -548,7 +557,7 @@ internal sealed partial class GrasshopperToolsAdapter(RhinoCadHost host, string 
                 "Flatten" => GhTreeModifier.Flatten, "Graft" => GhTreeModifier.Graft,
                 _ => GetOptional(item.Port, "Simplify") is true ? GhTreeModifier.Simplify : GhTreeModifier.None
             };
-            return new GhWire(sourceId, Get<Guid>(item.Port, "InstanceGuid"), owners.TryGetValue(sourceId, out var owner) ? owner : null, item.Owner, modifier);
+            return new GhWire(sourceId, Get<Guid>(item.Port, "InstanceGuid"), owners.TryGetValue(sourceId, out var owner) ? owner : null, item.Owner, modifier, budget.Text(Get<string>(item.Port, "Name"), 1024));
         })).Distinct().OrderBy(item => item.TargetParameterGuid).ThenBy(item => item.SourceParameterGuid).ToArray();
         var upstream = wires.Where(w => w.SourceComponentGuid.HasValue).ToLookup(w => w.TargetComponentGuid, w => w.SourceComponentGuid!.Value);
         var nodeNames = plan?.Nodes.ToDictionary(n => n.InstanceGuid, n => n.Node.Id);
@@ -556,7 +565,8 @@ internal sealed partial class GrasshopperToolsAdapter(RhinoCadHost host, string 
             .Select(item => item with { UpstreamNodeIds = upstream[item.InstanceGuid].Distinct().Order()
                 .Select(id => nodeNames?.GetValueOrDefault(id) ?? id.ToString("D")).ToArray() }).ToArray(), wires,
             controls.OrderBy(item => item.InstanceGuid).ToArray(), diagnostics.ToArray(), Get<Guid>(document, "DocumentID"),
-            RuntimeId(document), GetOptional(document, "FilePath") is string path ? budget.Text(path, 4096) : null, RuntimeDiagnosticsAvailable: true);
+            RuntimeId(document), GetOptional(document, "FilePath") is string path ? budget.Text(path, 4096) : null, RuntimeDiagnosticsAvailable: true,
+            Groups: groups.OrderBy(g => g.InstanceGuid).ToArray());
     }
 
     private object[] Objects(object document)

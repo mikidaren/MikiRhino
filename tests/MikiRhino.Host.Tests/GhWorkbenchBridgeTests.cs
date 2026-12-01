@@ -10,6 +10,7 @@ public sealed class GhWorkbenchBridgeTests
     {
         yield return [new GhInspectWorkbenchRequest("17", "1234")];
         yield return [new GhInspectWorkbenchRequest()];
+        yield return [new GhTidyCanvasRequest("1234", true, false)];
         yield return [new GhDiagnoseNodeRequest("1234", Node)];
         yield return [new GhBakeOutputsRequest("1234", "Architecture::Tower", [Node])];
         yield return [new GhSaveAsSkillRequest("1234", "tower-one", "Tower", "高层", "A parametric tower")];
@@ -26,6 +27,8 @@ public sealed class GhWorkbenchBridgeTests
     public void EventsRoundTripWithStageControlsAndTelemetry()
     {
         HostToUiEvent[] events = [new GhWorkbenchUpdatedEvent(State()), new GhWorkbenchUpdatedEvent(GhWorkbenchState.Unavailable("0")),
+            new GhTidyRejectedEvent("1234"), new GhTidyRejectedEvent("1234", "Grasshopper 有可重做的编辑。"),
+            new GhCanvasExplainedEvent("1234", false, "<script>", 3, 1, 5),
             new GhSkillSavedEvent(true, "tower-one", "/project/.miki-rhino/skills/tower-one/SKILL.md", "Saved"),
             new GhSkillSavedEvent(false, null, null, "Choose another slug")];
         foreach (var message in events)
@@ -63,6 +66,16 @@ public sealed class GhWorkbenchBridgeTests
             """));
         Assert.Throws<InvalidOperationException>(() => UiBridgeCodec.SerializeRequest("id", new GhBakeOutputsRequest("1", NodeGuids: [Node, Node])));
     }
+    [Fact]
+    public void TidyRequiresExactFieldsAndBoundedUtf8Summary()
+    {
+        Assert.Throws<InvalidOperationException>(() => UiBridgeCodec.ParseRequest("""
+            {"kind":"request","id":"id","type":"ghTidyCanvas","payload":{"ghDocumentId":"17","applyLayout":"true","renameGenericSliders":true}}
+            """));
+        Assert.Throws<InvalidOperationException>(() => UiBridgeCodec.SerializeEvent("id", new GhCanvasExplainedEvent("17", true, new string('界', 6000), 1, 1, 5)));
+        Assert.Throws<InvalidOperationException>(() => UiBridgeCodec.SerializeEvent("id", new GhCanvasExplainedEvent("17", true, "summary", 1, 2, 5)));
+    }
+
     [Fact]
     public void ControlsMustBeIssuedForTheSameDocumentAndEntireGroupedSchema()
     {

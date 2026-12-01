@@ -146,6 +146,7 @@ export const en = {
   'workbench.tab': 'GH Workbench',
   'workbench.issueCount': '{count} errors and warnings',
   'workbench.noDocument': 'Grasshopper Workbench',
+  'workbench.tidy': 'Auto-Tidy & Explain',
   'workbench.refresh': 'Refresh',
   'workbench.metrics': 'Grasshopper metrics',
   'workbench.solveMetric': 'Solve {value} ms',

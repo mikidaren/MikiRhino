@@ -81,6 +81,7 @@ public static partial class UiBridgeCodec
         ["previewDesignOption"] = typeof(PreviewDesignOptionRequest), ["commitDesignOption"] = typeof(CommitDesignOptionRequest),
         ["discardDesignOptions"] = typeof(DiscardDesignOptionsRequest),
         ["ghInspectWorkbench"] = typeof(GhInspectWorkbenchRequest), ["ghDiagnoseNode"] = typeof(GhDiagnoseNodeRequest),
+        ["ghTidyCanvas"] = typeof(GhTidyCanvasRequest),
         ["ghBakeOutputs"] = typeof(GhBakeOutputsRequest), ["ghSaveAsSkill"] = typeof(GhSaveAsSkillRequest),
         ["captureForMarkup"] = typeof(CaptureForMarkupRequest), ["applyParameters"] = typeof(ApplyParametersRequest),
         ["ready"] = typeof(ReadyRequest), ["sendPrompt"] = typeof(SendPromptRequest), ["stopRun"] = typeof(StopRunRequest),
@@ -92,6 +93,7 @@ public static partial class UiBridgeCodec
     private static readonly IReadOnlyDictionary<string, Type> Events = new Dictionary<string, Type>(StringComparer.Ordinal)
     {
         ["designOptionsUpdated"] = typeof(DesignOptionSetPayload),
+        ["ghCanvasExplained"] = typeof(GhCanvasExplainedEvent), ["ghTidyRejected"] = typeof(GhTidyRejectedEvent),
         ["ghWorkbenchUpdated"] = typeof(GhWorkbenchUpdatedEvent), ["ghSkillSaved"] = typeof(GhSkillSavedEvent),
         ["spatialInteractionsCleared"] = typeof(SpatialInteractionsClearedEvent), ["markupCaptured"] = typeof(MarkupCapturedEvent), ["parameterControls"] = typeof(ParameterControlsEvent),
         ["hydrated"] = typeof(HydratedEvent), ["streamDelta"] = typeof(StreamDeltaEvent), ["messageCommitted"] = typeof(MessageCommittedEvent),
@@ -169,6 +171,7 @@ public static partial class UiBridgeCodec
         "designOptionsUpdated" => DesignOptionContract.SetJson(p),
         "previewDesignOption" or "commitDesignOption" => Object(p, Required("setId", OptionId), Required("optionId", OptionId)),
         "discardDesignOptions" => Object(p, Required("setId", OptionId)),
+        "ghTidyCanvas" or "ghCanvasExplained" or "ghTidyRejected" => GhTidyPayload(type, p),
         "parameterControls" => ParameterCard(p),
         "applyParameters" => Object(p, Required("cardId", Id), Required("targetKind", x => Choice(x, "Grasshopper", "PythonSkill")),
             Required("targetId", Id), Required("values", ParameterValues), Required("commit", Boolean)),

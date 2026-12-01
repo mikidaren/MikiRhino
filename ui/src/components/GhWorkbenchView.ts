@@ -49,7 +49,9 @@ export function createGhWorkbenchView(send: SendRequest, dispatch: (action: Stor
   const actions = document.createElement('div'); actions.className = 'gh-output-actions';
   const outputGuard = document.createElement('p'); outputGuard.className = 'gh-preview-guard'; outputGuard.setAttribute('role', 'status'); outputGuard.hidden = true;
   const layer = field('gh-target-layer', 256); const bake = button('gh-bake'); const save = button('gh-open-save', 'primary-button');
-  actions.append(layer.label, bake, save);
+  const tidy = button('gh-tidy'); const explanation = document.createElement('p');
+  explanation.className = 'gh-explanation'; explanation.setAttribute('role', 'status'); explanation.hidden = true;
+  actions.append(tidy, layer.label, bake, save);
   const saveForm = document.createElement('form'); saveForm.noValidate = true; saveForm.hidden = true; saveForm.className = 'gh-save-popover';
   saveForm.id = `gh-save-${nextViewId}`; save.setAttribute('aria-controls', saveForm.id); save.setAttribute('aria-expanded', 'false');
   const saveHeading = document.createElement('h3'); saveHeading.id = `${saveForm.id}-heading`; saveForm.setAttribute('aria-labelledby', saveHeading.id);
@@ -62,7 +64,7 @@ export function createGhWorkbenchView(send: SendRequest, dispatch: (action: Stor
   saveForm.append(saveHeading, slug.label, slugHint, name.label, nameZh.label, description.label, saveActions);
   content.append(graphHeading, graphHint, graph.element, drawer, deck, outputGuard, actions, saveForm);
   // A published-file receipt stays visible while the host refreshes its modeling context.
-  element.append(summary, feedback, saveFeedback, empty, content);
+  element.append(summary, feedback, saveFeedback, explanation, empty, content);
 
   let current: AppState | null = null; let documentKey = ''; let rhinoDocumentId = ''; let selectedGuid: string | null = null;
   let card: ReturnType<typeof createInlineSliderCard> | null = null; let cardKey = '';
@@ -105,6 +107,7 @@ export function createGhWorkbenchView(send: SendRequest, dispatch: (action: Stor
     start.disabled = disposed || !!current?.busy;
     stop.hidden = !current?.busy; stop.disabled = disposed;
     bake.disabled = locked || draftBlocked || !snapshot?.bakeTargetGuids.length;
+    tidy.disabled = locked || draftBlocked || current?.ghTidyState !== 'ready' || !snapshot?.nodes.length || snapshot.documentId !== current?.documentId;
     save.disabled = locked || draftBlocked; submit.disabled = locked || draftBlocked || !!pendingSave;
     outputGuard.textContent = t('workbench.previewGuard'); outputGuard.hidden = !draftBlocked;
     const node = snapshot?.nodes.find(node => node.guid === selectedGuid);
@@ -158,6 +161,14 @@ export function createGhWorkbenchView(send: SendRequest, dispatch: (action: Stor
     if (!request({ type: 'ghDiagnoseNode', payload: { ghDocumentId: snapshot.ghDocumentId, nodeGuid: node.guid } })) pendingAction = false;
     availability();
   });
+  tidy.addEventListener('click', () => {
+    const snapshot = liveSnapshot();
+    if (!snapshot?.ghDocumentId || tidy.disabled || !snapshot.documentId || snapshot.documentId !== current?.documentId) return;
+    pendingAction = true;
+    if (!request({ type: 'ghTidyCanvas', payload: { ghDocumentId: snapshot.ghDocumentId, applyLayout: true, renameGenericSliders: true } })) pendingAction = false;
+    else dispatch({ type: 'ghTidyRequested', payload: { ghDocumentId: snapshot.ghDocumentId } });
+    availability();
+  });
   bake.addEventListener('click', () => {
     const snapshot = liveSnapshot(); if (!snapshot?.ghDocumentId || !snapshot.bakeTargetGuids.length || current?.busy || pendingAction || controlsDirty || snapshot.previewOnly) return;
     const targetLayer = layer.input.value.trim(); pendingAction = true;
@@ -196,6 +207,7 @@ export function createGhWorkbenchView(send: SendRequest, dispatch: (action: Stor
     refresh: inspect,
     update(state: AppState) {
       if (disposed) return;
+      if (current?.ghTidyState === 'pending' && state.ghTidyState === 'stale') pendingAction = false;
       current = state; element.hidden = state.activeTab !== 'workbench';
       const snapshot = state.ghWorkbench; const nextDocument = `${state.documentId}/${snapshot?.ghDocumentId ?? ''}`;
       if (documentKey !== nextDocument) {
@@ -217,6 +229,8 @@ export function createGhWorkbenchView(send: SendRequest, dispatch: (action: Stor
           pendingSave = null; savedResult = lastSave; saveErrorKey = null;
         }
       }
+      tidy.textContent = t('workbench.tidy');
+      explanation.textContent = state.ghExplanation ?? ''; explanation.hidden = !snapshot?.available || !state.ghExplanation;
       title.textContent = snapshot?.documentName || t('workbench.noDocument');
       refresh.textContent = emptyRefresh.textContent = t('workbench.refresh'); stop.textContent = t('composer.stop');
       metrics.setAttribute('aria-label', t('workbench.metrics')); metrics.replaceChildren();
