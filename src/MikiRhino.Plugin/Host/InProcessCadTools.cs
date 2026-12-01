@@ -12,6 +12,8 @@ using MikiRhino.Tools.Grasshopper.Localization;
 using MikiRhino.Tools.Project;
 using MikiRhino.Tools.Project.Localization;
 using MikiRhino.Tools.Sync;
+using MikiRhino.Tools.Site;
+using MikiRhino.Tools.Site.Localization;
 using Rhino;
 
 namespace MikiRhino.Plugin.Host;
@@ -26,9 +28,11 @@ public sealed class InProcessCadTools(RhinoCadHost host, RhinoPreviewConduit pre
         .Concat(DrawingToolDefinitions.ForLocale(locale))
         .Concat(SyncToolDefinitions.ForLocale(locale))
         .Concat(GrasshopperToolDefinitions.ForLocale(locale))
+        .Concat(SiteToolDefinitions.ForLocale(locale))
         .ToArray();
     private readonly SyncToolsAdapter _sync = new(host, preview, locale);
     private readonly IfcToolsAdapter _ifc = new(host, locale);
+    private readonly SiteToolsAdapter _site = new(host, preview, locale);
 
     public IReadOnlyList<ToolDescriptor> ListTools() => _ifc.Available
         ? _tools.Concat(IfcToolDefinitions.ForLocale(locale)).ToArray() : _tools;
@@ -38,6 +42,7 @@ public sealed class InProcessCadTools(RhinoCadHost host, RhinoPreviewConduit pre
         var ownedArguments = arguments.Clone();
         if (name == "openbim_export_ifc")
             return _ifc.ExportAsync(ownedArguments, operation => ExecuteOnUiThread(operation, context, preserveCompletedResult: true), context.CancellationToken);
+        if (name == "site_fetch_osm") return _site.ImportAsync(ownedArguments, context);
         return ExecuteOnUiThread(() =>
         {
             var descriptor = _tools.SingleOrDefault(tool => tool.Name == name)
@@ -91,6 +96,8 @@ public sealed class InProcessCadTools(RhinoCadHost host, RhinoPreviewConduit pre
                         : key.StartsWith("openbim.", StringComparison.Ordinal) ? OpenBimI18n.Text(key, locale)
                         : key.StartsWith("ifc.", StringComparison.Ordinal) ? IfcI18n.Text(key, locale)
                         : key.StartsWith("project.", StringComparison.Ordinal) ? ProjectRenderI18n.Text(key, locale)
+                        : key.StartsWith("site.host.", StringComparison.Ordinal) ? SiteHostMessages.Text(key[10..], locale)
+                        : key.StartsWith("site.", StringComparison.Ordinal) ? SiteI18n.Text(key, locale)
                         : HostMessages.Text(key, locale),
                     elementId = exception.Data["elementId"],
                     i18nKey = key,
@@ -109,6 +116,7 @@ public sealed class InProcessCadTools(RhinoCadHost host, RhinoPreviewConduit pre
         object payload;
         switch (name)
         {
+            case "site_analyze_context": return _site.Analyze(arguments, cancellationToken);
             case "openbim_catalog":
             case "openbim_apply":
             case "openbim_inspect":
