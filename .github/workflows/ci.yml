@@ -35,24 +35,9 @@ jobs:
         with:
           dotnet-version: "8.0.x"
 
-      - name: Typecheck, test and build the embedded UI
-        working-directory: ui
-        shell: bash
-        run: |
-          npm ci
-          npm run typecheck
-          npm test
-          npm run build
-          node --input-type=module -e 'import {readFileSync,readdirSync} from "node:fs"; import {gzipSync} from "node:zlib"; const files=readdirSync("dist"); if(files.length!==1 || files[0]!=="index.html") throw new Error("Expected a single HTML bundle."); const bytes=gzipSync(readFileSync("dist/index.html")).length; if(bytes>=150000) throw new Error("UI gzip budget exceeded."); console.log(`Single HTML bundle: ${bytes} gzip bytes.`);'
-
-      - name: Restore the default Rhino 8 target
-        run: dotnet restore MikiRhino.sln
-
-      - name: Build the default Rhino 8 target
-        run: dotnet build MikiRhino.sln -c Release --no-restore
-
-      - name: Test all portable contracts and engines
-        run: dotnet test MikiRhino.sln -c Release --no-build --verbosity normal
+      - name: Verify release and run six offline benchmarks
+        shell: pwsh
+        run: ./scripts/verify-release.ps1
 
       - name: Verify real Windows DPAPI encryption and persistence
         if: runner.os == 'Windows'
@@ -61,9 +46,6 @@ jobs:
           if (-not $IsWindows) { throw "DPAPI verification requires Windows." }
           dotnet test tests/MikiRhino.Core.Tests/MikiRhino.Core.Tests.csproj -c Release --no-build --filter "FullyQualifiedName~SecretStoreTests.DpapiProtectsAtRestAndDeletesOnWindowsOrExplicitlyRejectsOtherPlatforms" --verbosity normal
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Build against the Rhino 9 SDK
-        run: dotnet build MikiRhino.sln -c Release -p:RhinoTarget=rh9
 
       - name: Verify package staging and local installation
         shell: pwsh
