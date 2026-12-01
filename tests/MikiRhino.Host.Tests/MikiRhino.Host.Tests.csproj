@@ -5,6 +5,9 @@
     <PackageReference Include="xunit" Version="2.9.2" />
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" PrivateAssets="all" />
     <ProjectReference Include="../../src/MikiRhino.Host.Abstractions/MikiRhino.Host.Abstractions.csproj" />
+    <ProjectReference Include="../../src/MikiRhino.Tools.Sync/MikiRhino.Tools.Sync.csproj" />
+    <ProjectReference Include="../../src/MikiRhino.OpenBim/MikiRhino.OpenBim.csproj" />
+    <Compile Include="../../src/MikiRhino.Plugin/Host/DiagnosticHudProjection.cs" Link="Host/DiagnosticHudProjection.cs" />
     <Using Include="Xunit" />
   </ItemGroup>
 </Project>

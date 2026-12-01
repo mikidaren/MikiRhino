@@ -39,6 +39,24 @@ function count(value: unknown): boolean {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0;
 }
 
+function selection(value: unknown): boolean {
+  const integer = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= 2147483647;
+  const label = (s: unknown): s is string => typeof s === 'string' && s.length > 0 && s.length <= 120 && s.trim() === s && !/[\p{Cc}\p{Cf}]/u.test(s);
+  if (!record(value) || !only(value, 'count', 'objectIds', 'truncated', 'geometryCountsByType', 'layerNames', 'boundingBoxMinMaxM') ||
+      !integer(value.count) || typeof value.truncated !== 'boolean' || !Array.isArray(value.objectIds) || value.objectIds.length > 64 ||
+      value.objectIds.length > value.count || value.objectIds.length < value.count && !value.truncated ||
+      !value.objectIds.every(id => typeof id === 'string' && /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/iu.test(id) && id !== '00000000-0000-0000-0000-000000000000') ||
+      new Set(value.objectIds.map(id => String(id).toLowerCase())).size !== value.objectIds.length ||
+      !record(value.geometryCountsByType) || Object.keys(value.geometryCountsByType).length > 64 ||
+      !Object.entries(value.geometryCountsByType).every(([key, n]) => label(key) && integer(n) && n > 0) ||
+      Object.values(value.geometryCountsByType).reduce<number>((sum, n) => sum + Number(n), 0) !== value.count ||
+      !Array.isArray(value.layerNames) || value.layerNames.length > 64 || !value.layerNames.every(label)) return false;
+  const bounds = value.boundingBoxMinMaxM;
+  if (value.count === 0 && (value.layerNames.length > 0 || bounds !== undefined)) return false;
+  return bounds === undefined || Array.isArray(bounds) && bounds.length === 6 && bounds.every(n => typeof n === 'number' && Number.isFinite(n)) &&
+    bounds[0] <= bounds[3] && bounds[1] <= bounds[4] && bounds[2] <= bounds[5];
+}
+
 /** Invalid bridge traffic is discarded without logging its potentially sensitive payload. */
 export function decodeHostEvent(input: unknown): HostToUiEvent | null {
   let value: unknown = input;
@@ -53,7 +71,8 @@ export function decodeHostEvent(input: unknown): HostToUiEvent | null {
   switch (value.type) {
     case 'hydrated': {
       const summary = payload.settingsSummary;
-      valid = only(payload, 'locale', 'settingsSummary', 'models', 'skills', 'yolo', 'documentName', 'units', 'documentId', 'canUndoLastTurn', 'sessionSummary') &&
+      valid = only(payload, 'locale', 'settingsSummary', 'models', 'skills', 'yolo', 'documentName', 'units', 'documentId', 'canUndoLastTurn', 'sessionSummary', 'selection') &&
+        (payload.selection === undefined || selection(payload.selection)) &&
         (payload.locale === 'en' || payload.locale === 'zh-CN') &&
         typeof payload.yolo === 'boolean' && typeof payload.canUndoLastTurn === 'boolean' && strings(payload, 'documentName', 'units', 'documentId') &&
         (payload.sessionSummary === undefined || (Array.isArray(payload.sessionSummary) && payload.sessionSummary.length <= 40 && rows(payload.sessionSummary, row => only(row, 'role', 'text') && (row.role === 'user' || row.role === 'assistant') && typeof row.text === 'string' && row.text.length <= 1200))) &&
@@ -65,6 +84,7 @@ export function decodeHostEvent(input: unknown): HostToUiEvent | null {
         rows(payload.skills, (row) => only(row, 'id', 'slashCommand', 'name', 'nameZh', 'description', 'descriptionZh', 'scope') && strings(row, 'id', 'slashCommand', 'name', 'nameZh', 'description', 'descriptionZh') && ['BuiltIn', 'UserGlobal', 'ProjectLocal'].includes(String(row.scope)));
       break;
     }
+    case 'selectionChanged': valid = only(payload, 'selection') && selection(payload.selection); break;
     case 'streamDelta': valid = only(payload, 'messageId', 'textDelta') && strings(payload, 'messageId', 'textDelta'); break;
     case 'messageCommitted': {
       const message = payload.message;
@@ -198,7 +218,8 @@ export function createMockBridge(receive: Receiver): HostBridge {
         case 'setExecutionMode': yolo = request.payload.yolo; hydrate(); break;
         case 'newChat': cancelTimers(); busy = false; calls = 0; started = Date.now(); finish('idle'); hydrate(); break;
         case 'stopRun': cancelTimers(); message(t('mock.stopped'), 'system'); finish('cancelled'); break;
-        case 'focusObject': message(t('mock.focused'), 'system'); break;
+        case 'focusObject': case 'focusSelection': message(t('mock.focused'), 'system'); break;
+        case 'clearSelection': emit({ type: 'selectionChanged', payload: { selection: { count: 0, objectIds: [], truncated: false, geometryCountsByType: {}, layerNames: [] } } }); break;
         case 'previewDiff': if (request.payload.enabled) message(t('mock.previewSummary'), 'system'); break;
         case 'resolveApproval':
           if (request.payload.mode === 'preview' && request.payload.approved) message(t('mock.previewSummary'), 'system');

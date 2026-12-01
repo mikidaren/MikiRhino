@@ -77,8 +77,12 @@ internal sealed class OpenBimToolsAdapter(RhinoCadHost host, IPreviewConduit pre
                 var report = SpatialReviewEngine.Review(state.Project, locale);
                 if (args.TryGetProperty("highlight", out var h) && h.GetBoolean())
                 {
+                    host.MonitorPreview(preview.Clear);
                     preview.SetPreview(report.FailingElementIds.Where(state.Objects.ContainsKey).Take(256)
                         .Select(id => new PreviewItem(state.Objects[id].Id, PreviewKind.Delete)));
+                    preview.SetCallouts(DiagnosticHudProjection.Spatial(report, state.Project,
+                        id => state.Objects.TryGetValue(id, out var tracked) && host.ObjectAnchorM(tracked.Id) is { } anchor ? (tracked.Id, anchor) : null, locale));
+                    preview.SetBanner(DiagnosticHudProjection.Text("spatialBanner", locale, report.FailingElementIds.Length));
                 }
                 payload = new
                 {
