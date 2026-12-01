@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using MikiRhino.Host.Abstractions;
 using Rhino;
 using Rhino.DocObjects;
+using Rhino.DocObjects.Tables;
 using Rhino.Runtime;
 using Rhino.Geometry;
 
@@ -16,11 +17,21 @@ public sealed partial class RhinoPythonRunner(RhinoCadHost host, string locale =
     private const int MaximumOutputCharacters = 65536;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
-    public ToolCallResult Execute(string code, CancellationToken cancellationToken = default)
+    public ToolCallResult Execute(string code, CancellationToken cancellationToken = default) =>
+        ExecuteCore(code, "{}", readOnly: false, cancellationToken);
+
+    public ToolCallResult ExecuteSkill(PythonSkillDispatch skill, JsonElement arguments, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var argumentJson = PythonSkillDispatch.SerializeArguments(arguments, locale);
+        return ExecuteCore(skill.ReadScript(locale), argumentJson, skill.ReadOnly, cancellationToken);
+    }
+
+    private ToolCallResult ExecuteCore(string code, string argumentJson, bool readOnly, CancellationToken cancellationToken)
     {
         var document = host.BoundDocument();
         cancellationToken.ThrowIfCancellationRequested();
-        if (string.IsNullOrWhiteSpace(code) || code.Length > 262144)
+        if (string.IsNullOrWhiteSpace(code) || code.Length > PythonSkillDispatch.MaximumScriptCharacters)
             throw HostMessages.Error("host.invalidArguments", locale);
         if (ImplicitDocumentOrUndoApi().IsMatch(code) || RebindDocument().IsMatch(code))
             throw HostMessages.Error("host.explicitDocumentRequired", locale);
@@ -32,21 +43,50 @@ public sealed partial class RhinoPythonRunner(RhinoCadHost host, string locale =
         var deletedGeometry = new Dictionary<Guid, GeometryBase>();
         var output = new StringBuilder();
         var outputTruncated = false;
+        var mutationObserved = false;
+        void Observe(RhinoDoc? changedDocument)
+        {
+            if (changedDocument?.RuntimeSerialNumber == host.DocumentSerial) mutationObserved = true;
+        }
+        void OnObject(object? sender, RhinoObjectEventArgs args) => Observe(args.TheObject.Document);
+        void OnDocument(object? sender, DocumentEventArgs args) => Observe(args.Document);
+        void OnTable(object? sender, EventArgs args) => Observe(args switch
+        {
+            LayerTableEventArgs table => table.Document, LinetypeTableEventArgs table => table.Document,
+            HatchPatternTableEventArgs table => table.Document, DimStyleTableEventArgs table => table.Document,
+            InstanceDefinitionTableEventArgs table => table.Document, LightTableEventArgs table => table.Document,
+            MaterialTableEventArgs table => table.Document, GroupTableEventArgs table => table.Document,
+            _ => null
+        });
         void OnReplace(object? sender, RhinoReplaceObjectEventArgs args)
         {
+            Observe(args.Document);
             if (args.Document.RuntimeSerialNumber == host.DocumentSerial) modified.Add(args.ObjectId);
         }
         void OnAttributes(object? sender, RhinoModifyObjectAttributesEventArgs args)
         {
+            Observe(args.Document);
             if (args.Document.RuntimeSerialNumber == host.DocumentSerial) modified.Add(args.RhinoObject.Id);
         }
         void OnDelete(object? sender, RhinoObjectEventArgs args)
         {
+            Observe(args.TheObject.Document);
             if (args.TheObject.Document?.RuntimeSerialNumber != host.DocumentSerial) return;
             var copy = args.TheObject.Geometry.Duplicate();
             if (deletedGeometry.Remove(args.ObjectId, out var previous)) previous.Dispose();
             deletedGeometry[args.ObjectId] = copy;
         }
+        RhinoDoc.AddRhinoObject += OnObject;
+        RhinoDoc.UndeleteRhinoObject += OnObject;
+        RhinoDoc.DocumentPropertiesChanged += OnDocument;
+        RhinoDoc.LayerTableEvent += OnTable;
+        RhinoDoc.LinetypeTableEvent += OnTable;
+        RhinoDoc.HatchPatternTableEvent += OnTable;
+        RhinoDoc.DimensionStyleTableEvent += OnTable;
+        RhinoDoc.InstanceDefinitionTableEvent += OnTable;
+        RhinoDoc.LightTableEvent += OnTable;
+        RhinoDoc.MaterialTableEvent += OnTable;
+        RhinoDoc.GroupTableEvent += OnTable;
         RhinoDoc.DeleteRhinoObject += OnDelete;
         RhinoDoc.ReplaceRhinoObject += OnReplace;
         RhinoDoc.ModifyObjectAttributes += OnAttributes;
@@ -57,19 +97,17 @@ public sealed partial class RhinoPythonRunner(RhinoCadHost host, string locale =
             python.SetVariable("__rhino_doc__", document);
             // Bind even incidental interpreter internals explicitly; user scripts cannot use implicit document APIs.
             python.ScriptContextDoc = document;
-            var lastPump = Stopwatch.GetTimestamp();
+            python.SetVariable("__miki_args_json__", argumentJson);
+            var started = Stopwatch.GetTimestamp();
             python.SetVariable("__miki_check__", (Action)(() =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 host.BoundDocument();
-                if (Stopwatch.GetElapsedTime(lastPump).TotalMilliseconds >= 50)
-                {
-                    lastPump = Stopwatch.GetTimestamp();
-                    // The owned modal panel isolates document editing while Stop/approval messages are pumped.
-                    RhinoApp.Wait();
-                    cancellationToken.ThrowIfCancellationRequested();
-                    host.BoundDocument();
-                }
+                PythonSkillDispatch.RequireReadOnlyUnchanged(readOnly, mutationObserved, locale);
+                // Never pump UI messages inside an undo batch: manual edits must not join this transaction.
+                // The trace bounds Python loops; native Rhino calls remain cancellable when they return.
+                if (Stopwatch.GetElapsedTime(started).TotalSeconds > 30)
+                    throw HostMessages.Error("host.pythonSkill.timeLimit", locale);
             }));
             python.Output = text =>
             {
@@ -77,7 +115,7 @@ public sealed partial class RhinoPythonRunner(RhinoCadHost host, string locale =
                 if (text.Length > available) outputTruncated = true;
                 if (available > 0) output.Append(text.AsSpan(0, Math.Min(text.Length, available)));
             };
-            var script = "import sys as __miki_sys\n" +
+            var script = PythonSkillDispatch.ArgumentsInitialization + "import sys as __miki_sys\n" +
                 "def __miki_trace(frame, event, arg):\n    __miki_check__()\n    return __miki_trace\n" +
                 "__miki_previous_trace = __miki_sys.gettrace()\n" +
                 "def __miki_run():\n" +
@@ -86,6 +124,9 @@ public sealed partial class RhinoPythonRunner(RhinoCadHost host, string locale =
                 "\n__miki_sys.settrace(__miki_trace)\ntry:\n    __miki_run()\nfinally:\n    __miki_sys.settrace(__miki_previous_trace)\n";
             var executed = python.ExecuteScript(script);
             cancellationToken.ThrowIfCancellationRequested();
+            PythonSkillDispatch.RequireReadOnlyUnchanged(readOnly, mutationObserved, locale);
+            if (Stopwatch.GetElapsedTime(started).TotalSeconds > 30)
+                throw HostMessages.Error("host.pythonSkill.timeLimit", locale);
             if (!executed) throw HostMessages.Error("host.pythonFailed", locale);
             host.BoundDocument();
             var after = RhinoCadHost.Objects(document).ToDictionary(obj => obj.Id, obj => obj.RuntimeSerialNumber);
@@ -93,6 +134,8 @@ public sealed partial class RhinoPythonRunner(RhinoCadHost host, string locale =
             var deletedIds = before.Keys.Except(after.Keys).Order().ToArray();
             var modifiedIds = after.Keys.Intersect(before.Keys)
                 .Where(id => modified.Contains(id) || before[id] != after[id]).Order().ToArray();
+            PythonSkillDispatch.RequireReadOnlyUnchanged(readOnly,
+                mutationObserved || createdIds.Length != 0 || deletedIds.Length != 0 || modifiedIds.Length != 0, locale);
             foreach (var id in deletedIds)
                 if (deletedGeometry.TryGetValue(id, out var geometry)) preview?.RememberDeleted(id, geometry);
             result = new(true, JsonSerializer.Serialize(new
@@ -117,13 +160,26 @@ public sealed partial class RhinoPythonRunner(RhinoCadHost host, string locale =
                 try { action(); }
                 catch (Exception) { cleanupFailed = true; }
             }
+            Cleanup(() => RhinoDoc.AddRhinoObject -= OnObject);
+            Cleanup(() => RhinoDoc.UndeleteRhinoObject -= OnObject);
+            Cleanup(() => RhinoDoc.DocumentPropertiesChanged -= OnDocument);
+            Cleanup(() => RhinoDoc.LayerTableEvent -= OnTable);
+            Cleanup(() => RhinoDoc.LinetypeTableEvent -= OnTable);
+            Cleanup(() => RhinoDoc.HatchPatternTableEvent -= OnTable);
+            Cleanup(() => RhinoDoc.DimensionStyleTableEvent -= OnTable);
+            Cleanup(() => RhinoDoc.InstanceDefinitionTableEvent -= OnTable);
+            Cleanup(() => RhinoDoc.LightTableEvent -= OnTable);
+            Cleanup(() => RhinoDoc.MaterialTableEvent -= OnTable);
+            Cleanup(() => RhinoDoc.GroupTableEvent -= OnTable);
             Cleanup(() => RhinoDoc.DeleteRhinoObject -= OnDelete);
             Cleanup(() => RhinoDoc.ReplaceRhinoObject -= OnReplace);
             Cleanup(() => RhinoDoc.ModifyObjectAttributes -= OnAttributes);
             foreach (var geometry in deletedGeometry.Values) Cleanup(geometry.Dispose);
             Cleanup(() => python.Output = static _ => { });
             Cleanup(() => python.RemoveVariable("__rhino_doc__"));
-            Cleanup(() => python.RemoveVariable("__miki_check__"));
+            foreach (var name in new[] { "__miki_check__", "__miki_args_json__", "__miki_args__", "__miki_json",
+                "__miki_sys", "__miki_trace", "__miki_previous_trace", "__miki_run" })
+                Cleanup(() => python.RemoveVariable(name));
             Cleanup(() => python.ScriptContextDoc = previousScriptContext);
             if (cleanupFailed)
             {
@@ -141,7 +197,7 @@ public sealed partial class RhinoPythonRunner(RhinoCadHost host, string locale =
         return result;
     }
 
-    [GeneratedRegex(@"\b(?:scriptcontext|rhinoscriptsyntax|RhinoDoc|ActiveDoc|RunScript|BeginUndoRecord|EndUndoRecord|UndoRecordingEnabled|Undo|Redo)\b|__miki_", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\b(?:scriptcontext|rhinoscriptsyntax|RhinoDoc|ActiveDoc|RunScript|BeginUndoRecord|EndUndoRecord|UndoRecordingEnabled|Undo|Redo)\b|__miki_(?!args__\b)", RegexOptions.CultureInvariant)]
     private static partial Regex ImplicitDocumentOrUndoApi();
 
     [GeneratedRegex(@"(?m)(?:^|[;\s])(?:del\s+__rhino_doc__\b|__rhino_doc__\s*(?:[+*/%-]?=(?!=)|:=))", RegexOptions.CultureInvariant)]

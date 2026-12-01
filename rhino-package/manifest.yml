@@ -3,9 +3,10 @@ version: 0.2.0
 authors:
   - mikidaren
 description: >-
-  An open-source architectural modeling workspace for Rhino 8 and Rhino 9
-  on Windows with .NET 8 enabled. Includes in-process CAD tools, reversible
-  modeling turns, visual previews, bilingual skills, and bring-your-own-key
+  An open-source architectural modeling workspace for Rhino 8.20+ (.NET 8
+  default) and Rhino 9 on Windows. The default SDK targets Rhino 8.21+.
+  Includes in-process CAD tools, atomic commit batches, docked visual
+  previews, bilingual skills, and bring-your-own-key
   model providers.
 url: https://github.com/mikidaren/MikiRhino
 keywords:
@@ -14,4 +15,5 @@ keywords:
   - ai
   - skills
 # Package with Yak's --platform win option; the SDK reference determines
-# the Rhino distribution tag. Build defaults to the Rhino 8.11 API surface.
+# the Rhino distribution tag. Build defaults to the Rhino 8.21 API surface
+# (RhinoCommon 8.21.25188.17001); rh9 uses RhinoCommon 9.0.26300.9401.

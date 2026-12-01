@@ -21,10 +21,10 @@
     <ProjectReference Include="../MikiRhino.Host.Abstractions/MikiRhino.Host.Abstractions.csproj" />
     <ProjectReference Include="../MikiRhino.Agent/MikiRhino.Agent.csproj" />
     <ProjectReference Include="../MikiRhino.Skills/MikiRhino.Skills.csproj" />
-    <!-- This pinned McNeel SDK publishes net48 reference assets; Rhino supplies the runtime.
-         McNeel guidance: https://discourse.mcneel.com/t/does-rhino-common-nuget-support-net-core/190255/2 -->
-    <PackageReference Include="RhinoCommon" Version="8.11.24254.15001" ExcludeAssets="runtime" NoWarn="NU1701" Condition="'$(RhinoTarget)' == 'rh8'" />
-    <PackageReference Include="RhinoCommon" Version="9.0.26132.12305-wip" ExcludeAssets="runtime" Condition="'$(RhinoTarget)' == 'rh9'" />
+    <!-- Rhino supplies these SDK assemblies at runtime. Keep the reference-only boundary
+         and the scoped compatibility setting prescribed by S2-01. -->
+    <PackageReference Include="RhinoCommon" Version="8.21.25188.17001" ExcludeAssets="runtime" NoWarn="NU1701" Condition="'$(RhinoTarget)' == 'rh8'" />
+    <PackageReference Include="RhinoCommon" Version="9.0.26300.9401" ExcludeAssets="runtime" Condition="'$(RhinoTarget)' == 'rh9'" />
     <FrameworkReference Include="Microsoft.WindowsDesktop.App.WindowsForms" />
     <EmbeddedResource Include="../../ui/dist/index.html" LogicalName="MikiRhino.Plugin.Panel.html" Condition="Exists('../../ui/dist/index.html')" />
     <Content Include="../../skills/builtin/**/SKILL.md" Link="skills/builtin/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

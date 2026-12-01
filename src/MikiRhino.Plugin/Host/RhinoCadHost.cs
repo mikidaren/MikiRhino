@@ -3,23 +3,30 @@ using System.Drawing.Imaging;
 using MikiRhino.Host.Abstractions;
 using Rhino;
 using Rhino.DocObjects;
+using Rhino.DocObjects.Tables;
 using Rhino.Geometry;
 
 namespace MikiRhino.Plugin.Host;
 
 /// <summary>RhinoCommon access is UI-thread-only and explicitly bound to one runtime document.</summary>
-public sealed class RhinoCadHost : ICadHost
+public sealed class RhinoCadHost : ICadHost, IDisposable
 {
-    private RhinoTransactionScope? _turn;
+    private RhinoTransactionScope? _transaction;
+    private readonly DocumentMutationGuard _mutations;
+    private Action? _previewInvalidated;
+    private bool _monitoring;
+    private bool _disposed;
+    private (int Units, double Absolute, double Relative, double Angular) _documentBasis;
     private readonly string _locale;
     public uint DocumentSerial { get; }
-    public bool IsRecording => _turn?.IsRecording == true;
+    public bool IsRecording => _transaction?.IsRecording == true;
 
     public RhinoCadHost(uint expectedSerial, string locale = "en")
     {
         DocumentSerial = expectedSerial;
         _locale = locale;
         RequireDocument(expectedSerial, locale);
+        _mutations = new DocumentMutationGuard(expectedSerial, locale);
     }
 
     public static RhinoDoc RequireDocument(uint expectedSerial, string locale = "en")
@@ -31,7 +38,61 @@ public sealed class RhinoCadHost : ICadHost
         return document;
     }
 
-    internal RhinoDoc BoundDocument() => RequireDocument(DocumentSerial, _locale);
+    internal RhinoDoc BoundDocument()
+    {
+        if (_disposed) throw HostMessages.Error("host.mutation.disposed", _locale);
+        return RequireDocument(DocumentSerial, _locale);
+    }
+
+    /// <summary>Remains active while this host retains document history or a visible diff.</summary>
+    public void MonitorPreview(Action previewInvalidated)
+    {
+        var document = BoundDocument();
+        if (_monitoring) { RequirePreviewUnchanged(); return; }
+        _mutations.BeginPreview(_mutations.Revision);
+        _documentBasis = Basis(document);
+        _previewInvalidated = previewInvalidated;
+        RhinoDoc.AddRhinoObject += ObjectChanged;
+        RhinoDoc.DeleteRhinoObject += ObjectChanged;
+        RhinoDoc.ReplaceRhinoObject += ObjectReplaced;
+        RhinoDoc.UndeleteRhinoObject += ObjectChanged;
+        RhinoDoc.ModifyObjectAttributes += AttributesChanged;
+        RhinoDoc.LayerTableEvent += LayersChanged;
+        RhinoDoc.MaterialTableEvent += MaterialsChanged;
+        RhinoDoc.InstanceDefinitionTableEvent += DefinitionsChanged;
+        RhinoDoc.DocumentPropertiesChanged += PropertiesChanged;
+        _monitoring = true;
+    }
+
+    public void RequirePreviewUnchanged()
+    {
+        BoundDocument();
+        _mutations.RequireUnchanged();
+    }
+
+    private void ObjectChanged(object? sender, RhinoObjectEventArgs args) => ObserveMutation(
+        args.TheObject.Document?.RuntimeSerialNumber ?? (sender as RhinoDoc)?.RuntimeSerialNumber ?? RhinoDoc.ActiveDoc?.RuntimeSerialNumber ?? 0);
+    private void ObjectReplaced(object? sender, RhinoReplaceObjectEventArgs args) => ObserveMutation(args.Document.RuntimeSerialNumber);
+    private void AttributesChanged(object? sender, RhinoModifyObjectAttributesEventArgs args) => ObserveMutation(args.Document.RuntimeSerialNumber);
+    private void LayersChanged(object? sender, LayerTableEventArgs args) => ObserveMutation(args.Document.RuntimeSerialNumber);
+    private void MaterialsChanged(object? sender, MaterialTableEventArgs args) => ObserveMutation(args.Document.RuntimeSerialNumber);
+    private void DefinitionsChanged(object? sender, InstanceDefinitionTableEventArgs args) => ObserveMutation(args.Document.RuntimeSerialNumber);
+    private static (int, double, double, double) Basis(RhinoDoc document) => ((int)document.ModelUnitSystem,
+        document.ModelAbsoluteTolerance, document.ModelRelativeTolerance, document.ModelAngleToleranceRadians);
+
+    private void PropertiesChanged(object? sender, DocumentEventArgs args)
+    {
+        if (args.DocumentSerialNumber != DocumentSerial || args.Document is null) return;
+        var basis = Basis(args.Document);
+        if (basis == _documentBasis) return; // Viewport and unrelated document properties do not stale geometry.
+        _documentBasis = basis;
+        ObserveMutation(args.DocumentSerialNumber);
+    }
+
+    private void ObserveMutation(uint serial)
+    {
+        if (!_disposed && _mutations.ObserveMutation(serial)) _previewInvalidated?.Invoke();
+    }
 
     public DocumentSnapshot GetSnapshot()
     {
@@ -173,20 +234,41 @@ public sealed class RhinoCadHost : ICadHost
     public ITransactionScope BeginTransaction(string description)
     {
         var doc = BoundDocument();
-        if (_turn is not null) return _turn.BeginNested(description);
-        var scope = new RhinoTransactionScope(doc, DocumentSerial, _locale);
-        scope.Begin(description);
-        return scope;
+        if (_transaction is not null) throw HostMessages.Error("host.transactionActive", _locale);
+        var mutation = _mutations.BeginHostMutation();
+        var scope = new RhinoTransactionScope(doc, DocumentSerial, _locale, onClosed: () =>
+        {
+            _transaction = null;
+            mutation.Dispose();
+        });
+        try
+        {
+            scope.Begin(description);
+            _transaction = scope;
+            return scope;
+        }
+        catch { scope.Dispose(); throw; }
     }
 
-    /// <summary>The caller must isolate user document editing with an owned modal UI until this scope is disposed.</summary>
-    public RhinoTransactionScope BeginModelingTurn(string? description = null)
+    public void Dispose()
     {
-        var doc = BoundDocument();
-        if (_turn is not null) throw HostMessages.Error("host.turnActive", _locale);
-        var scope = new RhinoTransactionScope(doc, DocumentSerial, _locale, lazy: true, onClosed: () => _turn = null);
-        scope.Begin(description ?? HostMessages.Text("host.transactionTitle", _locale));
-        _turn = scope;
-        return scope;
+        if (_disposed) return;
+        if (_transaction is not null) throw HostMessages.Error("host.transactionActive", _locale);
+        if (_monitoring)
+        {
+            RhinoDoc.AddRhinoObject -= ObjectChanged;
+            RhinoDoc.DeleteRhinoObject -= ObjectChanged;
+            RhinoDoc.ReplaceRhinoObject -= ObjectReplaced;
+            RhinoDoc.UndeleteRhinoObject -= ObjectChanged;
+            RhinoDoc.ModifyObjectAttributes -= AttributesChanged;
+            RhinoDoc.LayerTableEvent -= LayersChanged;
+            RhinoDoc.MaterialTableEvent -= MaterialsChanged;
+            RhinoDoc.InstanceDefinitionTableEvent -= DefinitionsChanged;
+            RhinoDoc.DocumentPropertiesChanged -= PropertiesChanged;
+        }
+        _disposed = true;
+        _monitoring = false;
+        _previewInvalidated = null;
+        _mutations.Dispose();
     }
 }

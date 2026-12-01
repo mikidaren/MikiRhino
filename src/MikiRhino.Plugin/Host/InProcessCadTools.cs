@@ -13,8 +13,26 @@ public sealed class InProcessCadTools(RhinoCadHost host, RhinoPreviewConduit pre
 
     public Task<ToolCallResult> InvokeAsync(string name, JsonElement arguments, ToolExecutionContext context)
     {
-        var completion = new TaskCompletionSource<ToolCallResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         var ownedArguments = arguments.Clone();
+        return ExecuteOnUiThread(() =>
+        {
+            var descriptor = _tools.SingleOrDefault(tool => tool.Name == name)
+                ?? throw HostMessages.Error("host.invalidArguments", locale);
+            ValidateArguments(descriptor, ownedArguments);
+            return Dispatch(name, ownedArguments, context.CancellationToken);
+        }, context);
+    }
+
+    public Task<ToolCallResult> InvokePythonSkillAsync(PythonSkillDispatch skill, JsonElement arguments, ToolExecutionContext context)
+    {
+        var ownedArguments = arguments.Clone();
+        return ExecuteOnUiThread(() => new RhinoPythonRunner(host, locale, preview)
+            .ExecuteSkill(skill, ownedArguments, context.CancellationToken), context);
+    }
+
+    private Task<ToolCallResult> ExecuteOnUiThread(Func<ToolCallResult> invoke, ToolExecutionContext context)
+    {
+        var completion = new TaskCompletionSource<ToolCallResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         void Execute()
         {
             try
@@ -22,10 +40,7 @@ public sealed class InProcessCadTools(RhinoCadHost host, RhinoPreviewConduit pre
                 context.CancellationToken.ThrowIfCancellationRequested();
                 if (context.DocumentSerial != host.DocumentSerial) throw HostMessages.Error("host.documentChanged", locale);
                 host.BoundDocument();
-                var descriptor = _tools.SingleOrDefault(tool => tool.Name == name)
-                    ?? throw HostMessages.Error("host.invalidArguments", locale);
-                ValidateArguments(descriptor, ownedArguments);
-                var result = Dispatch(name, ownedArguments, context.CancellationToken);
+                var result = invoke();
                 context.CancellationToken.ThrowIfCancellationRequested();
                 completion.TrySetResult(result);
             }
