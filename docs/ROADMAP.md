@@ -52,6 +52,6 @@
 - [x] **S4-04 (`MikiRhinoSelfTest` Hardware UAT)**: Built-in non-destructive 7-step Rhino 8.20+/9 live self-test command — `PR #32` (`887` .NET + `83` Vitest + `89` PS 5.1 packaging checks + real `rh8` & `rh9` `.yak` packages built!).
 
 ### Milestone 5 — Live Rhino 8/9 Hardware UAT & v0.2.0 Public Launch (Sprint 5: `S5-01` – `S5-02`)
-- [ ] **S5-01 (Automated Release Pipeline & Flagship Docs)**: `.github/workflows/release.yml` on `v*` tags + flagship `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CHANGELOG.md`.
-- [ ] **S5-02 (Community Example Skills & Live BYOK Bench)**: 3 architectural example skills (`prompt` / `python` / `grasshopper`) + `--live` BYOK benchmark mode for head-to-head **MikiRhino vs. Reer AI** evaluation.
-- [ ] **Live Hardware UAT**: Local Rhino 8.30 & Rhino 9.0 `MikiRhinoSelfTest` + real `.3dm` walkthrough sign-off -> tag `v0.2.0` -> publish to Yak & Food4Rhino.
+- [x] **S5-01 (Automated Release Pipeline & Flagship Docs)**: `.github/workflows/release.yml` on `v*` tags + flagship `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CHANGELOG.md` — `PR #37`.
+- [x] **S5-02 (Community Example Skills & Live BYOK Bench)**: 3 architectural example skills (`prompt` / `python` / `grasshopper`) + `--live` BYOK benchmark mode for head-to-head **MikiRhino vs. Reer AI** evaluation — `PR #38` (`942` .NET + `83` Vitest + `89` PS 5.1 packaging checks + `6/6` offline benchmarks).
+- [ ] **Live Hardware UAT**: Local Rhino 8.30 & Rhino 9.0 `MikiRhinoSelfTest` + real `.3dm` walkthrough sign-off -> tag `v0.2.0` -> publish to Yak & Food4Rhino -> archive legacy `Miki-Rhino` & `Magpie-Rhino`.
