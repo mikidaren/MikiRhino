@@ -25,6 +25,14 @@ internal sealed class ParameterInteractionController(RhinoCadHost host, RhinoPre
 
     internal void Clear() { _registry.Clear(); _targets.Clear(); }
 
+    internal ParameterControlsEvent? ObserveWorkbench(GrasshopperToolsAdapter.WorkbenchSnapshot snapshot)
+    {
+        host.BoundDocument();
+        var controls = GhControls(snapshot.Graph);
+        return ParameterCardRegistry.ValidControls(controls) && snapshot.Graph.RuntimeId is { } runtime
+            ? Issue(snapshot.Graph.DocumentName, "Grasshopper", runtime, controls, null, default, null, [], snapshot.Revision) : null;
+    }
+
     internal ParameterControlsEvent? Observe(string name, JsonElement args, ToolCallResult result)
     {
         host.BoundDocument();
@@ -89,7 +97,8 @@ internal sealed class ParameterInteractionController(RhinoCadHost host, RhinoPre
         else
         {
             var args = JsonSerializer.SerializeToElement(new { ghDocumentId = target.Card.TargetId,
-                patches = request.Values.Select(pair => new { target = pair.Key, value = pair.Value }).ToArray(), clamp = false });
+                patches = request.Values.Select(pair => new { target = pair.Key, value = target.Card.Controls.Single(control => control.Name == pair.Key).Kind == "toggle"
+                    ? JsonSerializer.SerializeToElement(pair.Value == 1) : JsonSerializer.SerializeToElement(pair.Value) }).ToArray(), clamp = false });
             result = await UiThread.Run(() =>
             {
                 Require(request); token.ThrowIfCancellationRequested();
@@ -132,10 +141,14 @@ internal sealed class ParameterInteractionController(RhinoCadHost host, RhinoPre
     private static PythonSkillDispatch Dispatch(SkillDefinition skill) => new(skill.RootDirectory, skill.EntryScript!, skill.ResolvedEntryScriptPath!, skill.ReadOnly);
 
     private static ParameterControlItem[] GhControls(GhGraphSnapshot graph) => graph.Parameters
-        .Where(control => control.Kind == GhParameterKind.Slider && !control.Locked && !control.HasSources && !control.HasExpression)
+        .Where(control => control.Kind is GhParameterKind.Slider or GhParameterKind.BooleanToggle && !control.Locked && !control.HasSources && !control.HasExpression)
         .Select(GhControl).Where(control => control is not null).Cast<ParameterControlItem>().Take(32).ToArray();
     private static ParameterControlItem? GhControl(GhParameterControl control)
     {
+        if (control.Kind == GhParameterKind.BooleanToggle)
+            return control.CurrentValue.ValueKind is JsonValueKind.True or JsonValueKind.False
+                ? new(control.InstanceGuid.ToString("D"), string.IsNullOrWhiteSpace(control.NickName) ? control.InstanceGuid.ToString("D") : control.NickName,
+                    0, 1, 1, control.CurrentValue.GetBoolean() ? 1 : 0, Kind: "toggle") : null;
         if (control.Min is null || control.Max is null || control.Decimals is not (>= 0 and <= 12) || !control.CurrentValue.TryGetDouble(out var value)) return null;
         var min = (double)control.Min.Value; var max = (double)control.Max.Value;
         var step = control.Accuracy == GhSliderAccuracy.Float ? Math.Pow(10, -control.Decimals.Value)

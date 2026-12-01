@@ -67,7 +67,7 @@ function messageView(openImage: (image: string) => void, send: SendRequest) {
           element.append(card.element);
         }
       }
-      card?.setStatus({ disabled: state.busy,
+      card?.setStatus({ disabled: state.busy || state.activeTab !== 'chat',
         stale: !controls || controls.documentId !== state.documentId || !state.activeParameterCardIds.includes(controls.cardId) });
     },
     dispose() { card?.dispose(); card = null; element.remove(); },

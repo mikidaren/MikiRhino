@@ -17,6 +17,7 @@ public sealed record SkillDefinition
     public IReadOnlyList<string> Tags { get; init; } = [];
     public string? EntryScript { get; init; }
     public JsonElement Parameters { get; init; } = JsonSerializer.SerializeToElement(new { type = "object", properties = new { } });
+    public IReadOnlyList<SkillParameterMetadata> ParameterMetadata { get; init; } = [];
     public string BodyMarkdown { get; init; } = "";
     public string RootDirectory { get; init; } = "";
     public string? ResolvedEntryScriptPath { get; init; }

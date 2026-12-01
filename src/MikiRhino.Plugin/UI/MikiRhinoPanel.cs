@@ -107,6 +107,10 @@ public sealed partial class MikiRhinoPanel : Panel
                 case CaptureForMarkupRequest capture: await CaptureMarkupAsync(capture).ConfigureAwait(false); break;
                 case ApplyParametersRequest parameters: await ApplyParametersAsync(parameters).ConfigureAwait(false); break;
                 case ReloadSkillsRequest: await ReloadSkillsAsync().ConfigureAwait(false); break;
+                case GhInspectWorkbenchRequest inspect: await TrackWorkbench(InspectWorkbenchAsync(inspect)).ConfigureAwait(false); break;
+                case GhDiagnoseNodeRequest diagnose: await TrackWorkbench(DiagnoseWorkbenchAsync(diagnose)).ConfigureAwait(false); break;
+                case GhBakeOutputsRequest bake: await TrackWorkbench(BakeWorkbenchAsync(bake)).ConfigureAwait(false); break;
+                case GhSaveAsSkillRequest skill: await TrackWorkbench(SaveWorkbenchSkillAsync(skill)).ConfigureAwait(false); break;
                 case NewChatRequest: await NewChatAsync().ConfigureAwait(false); break;
                 case SetExecutionModeRequest mode: await SetModeAsync(mode.Yolo).ConfigureAwait(false); break;
                 case SaveSettingsRequest settings: await SaveSettingsAsync(settings).ConfigureAwait(false); break;
@@ -562,6 +566,7 @@ public sealed partial class MikiRhinoPanel : Panel
     private void ResetModelingContext()
     {
         ClearSpatialInteractions(); _parameters = null;
+        SetWorkbench(GhWorkbenchState.Unavailable((RhinoDoc.ActiveDoc?.RuntimeSerialNumber ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture)));
         _session?.Clear(); _session = null; _safety = null;
         _preview?.Dispose(); _preview = null; _host?.Dispose(); _host = null;
         _invalidated = false; _runId = Guid.NewGuid();
@@ -834,7 +839,7 @@ public sealed partial class MikiRhinoPanel : Panel
             _pendingSummarySaves.Clear();
             Rhino.Commands.Command.UndoRedo -= UndoHistoryChanged;
             _channel.Dispose();
-            var pending = _parameterTasks.Keys.Concat(_runTask is null ? [] : new[] { _runTask })
+            var pending = _parameterTasks.Keys.Concat(_workbenchTasks.Keys).Concat(_runTask is null ? [] : new[] { _runTask })
                 .Where(task => !task.IsCompleted).ToArray();
             if (pending.Length == 0) DisposeServices();
             else _ = Task.WhenAll(pending).ContinueWith(_ => Application.Instance.AsyncInvoke(DisposeServices), TaskScheduler.Default);

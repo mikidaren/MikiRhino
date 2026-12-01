@@ -36,6 +36,8 @@ public sealed class SkillValidator
             skill.Tags.Distinct(StringComparer.OrdinalIgnoreCase).Count() != skill.Tags.Count)
             Reject("skill.invalidTags", "tags");
         if (!TryCloneSchema(skill.Parameters, out var parameters)) Reject("skill.invalidParameters", "parameters");
+        if (skill.ParameterMetadata is null || skill.ParameterMetadata.Any(item => item is null))
+            Reject("skill.invalidParameters", "parameters");
 
         var root = ResolveRoot(skill.RootDirectory);
         if (root is null) Reject("skill.invalidRoot", "rootDirectory");
@@ -50,6 +52,7 @@ public sealed class SkillValidator
             NameZh = skill.NameZh ?? "", DescriptionZh = skill.DescriptionZh ?? "",
             RhinoVersions = Array.AsReadOnly(skill.RhinoVersions!.ToArray()),
             Tags = Array.AsReadOnly(skill.Tags!.ToArray()),
+            ParameterMetadata = Array.AsReadOnly(skill.ParameterMetadata!.ToArray()),
         }, Array.Empty<SkillValidationError>());
     }
 

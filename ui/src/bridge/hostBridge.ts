@@ -1,5 +1,5 @@
 import type {
-  BridgeEnvelope, HostToUiEvent, Locale, ParameterControls, SettingsSummary, SkillMetadata, UiToHostRequest,
+  BridgeEnvelope, GhWorkbenchState, HostToUiEvent, Locale, ParameterControls, SettingsSummary, SkillMetadata, UiToHostRequest,
 } from './protocol';
 import { t } from '../i18n';
 import { isViewportImage } from './viewportImage';
@@ -53,16 +53,95 @@ export function isParameterControls(value: unknown): value is ParameterControls 
       !Array.isArray(value.controls) || value.controls.length < 1 || value.controls.length > 32) return false;
   const names = new Set<string>();
   return value.controls.every((control: unknown) => {
-    if (!record(control) || !only(control, 'name', 'label', 'min', 'max', 'step', 'value', 'unit') ||
+    if (!record(control) || !only(control, 'name', 'label', 'min', 'max', 'step', 'value', 'unit', 'kind') ||
         !boundedText(control.name, 128) || names.has(control.name) || !boundedText(control.label, 256) ||
+        control.kind !== undefined && control.kind !== 'slider' && control.kind !== 'toggle' ||
         control.unit !== undefined && !boundedText(control.unit, 32, true) ||
         ![control.min, control.max, control.step, control.value].every(n => typeof n === 'number' && Number.isFinite(n))) return false;
     const min = control.min as number; const max = control.max as number; const step = control.step as number; const current = control.value as number;
     const ticks = (max - min) / step; const index = (current - min) / step;
     if (min >= max || step <= 0 || step > max - min || min + step === min || !Number.isFinite(ticks) ||
         ticks > Number.MAX_SAFE_INTEGER || current < min || current > max || Math.abs(index - Math.round(index)) > 1e-6) return false;
+    if (control.kind === 'toggle' && (min !== 0 || max !== 1 || step !== 1 || current !== 0 && current !== 1)) return false;
     names.add(control.name); return true;
   });
+}
+
+export function isGhSkillSlug(value: unknown): value is string {
+  return typeof value === 'string' && /^[a-z0-9][a-z0-9-]{1,48}$/.test(value) &&
+    !/^(?:builtin|examples|system|con|prn|aux|nul|com[1-9]|lpt[1-9])$/.test(value);
+}
+
+const guid = (value: unknown): value is string => typeof value === 'string' &&
+  /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(value) && value !== '00000000-0000-0000-0000-000000000000';
+const ghDocumentId = (value: unknown): boolean => typeof value === 'string' && /^[1-9]\d{0,19}$/.test(value) && BigInt(value) <= 18446744073709551615n;
+const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+const boundedRows = (value: unknown, max: number, validate: (row: Record<string, unknown>) => boolean): boolean =>
+  Array.isArray(value) && value.length <= max && rows(value, validate);
+const guidList = (value: unknown, max: number): boolean => Array.isArray(value) && value.length <= max && value.every(guid) &&
+  new Set(value.map(id => id.toLowerCase())).size === value.length;
+
+/** Workbench snapshots are data, never markup, executable styles, or implicit capabilities. */
+export function isGhWorkbenchState(value: unknown): value is GhWorkbenchState {
+  if (!record(value) || !only(value, 'available', 'documentId', 'ghDocumentId', 'documentName', 'stages', 'nodes', 'wires',
+    'groupedControls', 'metrics', 'bakeTargetGuids', 'controlsCard', 'previewOnly') || typeof value.available !== 'boolean' ||
+    value.previewOnly !== undefined && typeof value.previewOnly !== 'boolean' ||
+    value.documentId !== undefined && !boundedText(value.documentId, 128) ||
+    value.ghDocumentId !== undefined && !ghDocumentId(value.ghDocumentId) || value.available && !ghDocumentId(value.ghDocumentId) ||
+    value.documentName !== undefined && !boundedText(value.documentName, 4096, true)) return false;
+  const stageIds = new Set<string>(); const nodeIds = new Set<string>(); const controlNames = new Set<string>();
+  if (!boundedRows(value.stages, 200, stage => {
+    if (!only(stage, 'id', 'title', 'colorHex') || !boundedText(stage.id, 128) || stageIds.has(stage.id) ||
+      !boundedText(stage.title, 256, true) || typeof stage.colorHex !== 'string' || !/^#[\da-f]{6}$/i.test(stage.colorHex)) return false;
+    stageIds.add(stage.id); return true;
+  }) || !boundedRows(value.nodes, 2000, node => {
+    if (!only(node, 'guid', 'name', 'nickName', 'stageId', 'x', 'y', 'health', 'solveTimeMs', 'treeBadges', 'diagnosticMessage', 'upstreamGuids') ||
+      !guid(node.guid) || nodeIds.has(node.guid.toLowerCase()) || !boundedText(node.name, 256, true) || !boundedText(node.nickName, 256, true) ||
+      !boundedText(node.stageId, 128) || !stageIds.has(node.stageId) || !finite(node.x) || !finite(node.y) ||
+      !['ok', 'warning', 'error'].includes(String(node.health)) || node.solveTimeMs !== undefined && !count(node.solveTimeMs) ||
+      !Array.isArray(node.treeBadges) || node.treeBadges.length > 64 || !node.treeBadges.every(badge => boundedText(badge, 256, true)) ||
+      node.diagnosticMessage !== undefined && !boundedText(node.diagnosticMessage, 8192, true) || !guidList(node.upstreamGuids, 2000)) return false;
+    nodeIds.add(node.guid.toLowerCase()); return true;
+  }) || !boundedRows(value.wires, 10000, wire => only(wire, 'fromGuid', 'toGuid', 'treeModifier') && guid(wire.fromGuid) && guid(wire.toGuid) &&
+    nodeIds.has(wire.fromGuid.toLowerCase()) && nodeIds.has(wire.toGuid.toLowerCase()) &&
+    (wire.treeModifier === undefined || ['None', 'Flatten', 'Graft', 'Simplify'].includes(String(wire.treeModifier)))) ||
+    !guidList(value.bakeTargetGuids, 200)) return false;
+  const validatedNodes = value.nodes as GhWorkbenchState['nodes'];
+  if (validatedNodes.some(node => node.upstreamGuids.some(id => !nodeIds.has(id.toLowerCase()))) ||
+    (value.bakeTargetGuids as string[]).some(id => !nodeIds.has(id.toLowerCase()))) return false;
+  const groupIds = new Set<string>();
+  if (!boundedRows(value.groupedControls, 200, group => {
+    if (!only(group, 'stageId', 'stageTitle', 'controls') || !boundedText(group.stageId, 128) || !stageIds.has(group.stageId) || groupIds.has(group.stageId) ||
+      !boundedText(group.stageTitle, 256, true) || !Array.isArray(group.controls)) return false;
+    groupIds.add(group.stageId);
+    if (group.controls.length === 0) return true;
+    if (!isParameterControls({ cardId: 'group', title: 'group', targetKind: 'Grasshopper', targetId: 'group', controls: group.controls })) return false;
+    return group.controls.every(control => {
+      const name = (control as { name: string }).name;
+      if (controlNames.has(name)) return false;
+      controlNames.add(name); return true;
+    });
+  }) || controlNames.size > 32) return false;
+  if (value.metrics !== undefined) {
+    const metrics = value.metrics;
+    if (!record(metrics) || !only(metrics, 'gfaM2', 'wwrPct', 'solveTotalMs', 'errorCount', 'warningCount') ||
+      metrics.gfaM2 !== undefined && !count(metrics.gfaM2) || metrics.wwrPct !== undefined && (!count(metrics.wwrPct) || (metrics.wwrPct as number) > 100) ||
+      !count(metrics.solveTotalMs) || !count(metrics.errorCount) || !Number.isSafeInteger(metrics.errorCount) ||
+      !count(metrics.warningCount) || !Number.isSafeInteger(metrics.warningCount)) return false;
+  }
+  const card = value.controlsCard;
+  if (card !== undefined && (!isParameterControls(card) ||
+    card.targetKind !== 'Grasshopper' || card.targetId !== value.ghDocumentId ||
+    value.documentId === undefined || card.documentId !== value.documentId || card.controls.length !== controlNames.size)) return false;
+  if (card !== undefined) {
+    const issued = card as ParameterControls;
+    const groups = value.groupedControls as GhWorkbenchState['groupedControls'];
+    if (groups.some(group => group.controls.some(control => {
+      const original = issued.controls.find(item => item.name === control.name);
+      return !original || (['name', 'label', 'min', 'max', 'step', 'value', 'unit', 'kind'] as const).some(field => original[field] !== control[field]);
+    }))) return false;
+  } else if (controlNames.size) return false;
+  return value.available || validatedNodes.length === 0 && !controlNames.size && card === undefined;
 }
 
 function selection(value: unknown): boolean {
@@ -117,6 +196,10 @@ export function decodeHostEvent(input: unknown): HostToUiEvent | null {
         (payload.captureId === undefined || boundedText(payload.captureId, 128)) &&
         (payload.documentId === undefined || boundedText(payload.documentId, 128)); break;
     case 'parameterControls': valid = isParameterControls(payload); break;
+    case 'ghWorkbenchUpdated': valid = only(payload, 'state') && isGhWorkbenchState(payload.state); break;
+    case 'ghSkillSaved': valid = only(payload, 'ok', 'slug', 'skillPath', 'message') && typeof payload.ok === 'boolean' &&
+      (payload.slug === undefined || isGhSkillSlug(payload.slug)) && (payload.skillPath === undefined || boundedText(payload.skillPath, 4096, true)) &&
+      boundedText(payload.message, 4096, true); break;
     case 'spatialInteractionsCleared': valid = only(payload, 'documentId') && boundedText(payload.documentId, 128); break;
     case 'streamDelta': valid = only(payload, 'messageId', 'textDelta') && strings(payload, 'messageId', 'textDelta'); break;
     case 'messageCommitted': {
@@ -250,6 +333,10 @@ export function createMockBridge(receive: Receiver): HostBridge {
         case 'refreshModels': case 'reloadSkills': hydrate(); break;
         case 'undoLastTurn': break; // The demo never changes native geometry.
         case 'captureForMarkup': case 'applyParameters': throw new Error(t('bridge.sendFailed'));
+        case 'ghInspectWorkbench': emit({ type: 'ghWorkbenchUpdated', payload: { state: {
+          available: false, documentId: 'mock-doc', stages: [], nodes: [], wires: [], groupedControls: [], bakeTargetGuids: [],
+        } } }); break;
+        case 'ghDiagnoseNode': case 'ghBakeOutputs': case 'ghSaveAsSkill': throw new Error(t('bridge.sendFailed'));
         case 'setExecutionMode': yolo = request.payload.yolo; hydrate(); break;
         case 'newChat': cancelTimers(); busy = false; calls = 0; started = Date.now(); finish('idle'); hydrate(); break;
         case 'stopRun': cancelTimers(); message(t('mock.stopped'), 'system'); finish('cancelled'); break;

@@ -3,7 +3,7 @@ using MikiRhino.Host.Abstractions.Localization;
 
 namespace MikiRhino.Host.Abstractions.Bridge;
 
-public sealed record ParameterControlItem(string Name, string Label, double Min, double Max, double Step, double Value, string? Unit = null);
+public sealed record ParameterControlItem(string Name, string Label, double Min, double Max, double Step, double Value, string? Unit = null, string? Kind = null);
 public sealed record ParameterControlsEvent(string CardId, string Title, string TargetKind, string TargetId,
     IReadOnlyList<ParameterControlItem> Controls, string? DocumentId = null) : HostToUiEvent;
 public sealed record ApplyParametersRequest(string CardId, string TargetKind, string TargetId,
@@ -46,7 +46,9 @@ public sealed class ParameterCardRegistry
             double.IsFinite(control.Min) && double.IsFinite(control.Max) && control.Min < control.Max &&
             double.IsFinite(control.Step) && control.Step > 0 && control.Step <= control.Max - control.Min && control.Min + control.Step != control.Min &&
             double.IsFinite((control.Max - control.Min) / control.Step) && (control.Max - control.Min) / control.Step <= 9007199254740991d &&
-            Allowed(control, control.Value)) && controls.Select(control => control.Name).Distinct(StringComparer.Ordinal).Count() == controls.Count;
+            Allowed(control, control.Value) && control.Kind is null or "slider" or "toggle" &&
+            (control.Kind != "toggle" || control.Min == 0 && control.Max == 1 && control.Step == 1 && control.Value is 0 or 1)) &&
+        controls.Select(control => control.Name).Distinct(StringComparer.Ordinal).Count() == controls.Count;
 
     private static bool Allowed(ParameterControlItem control, double value)
     {
