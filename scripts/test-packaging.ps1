@@ -18,6 +18,12 @@ function Assert-PackageFailure([scriptblock] $Action, [string] $Key) {
     }
     Assert-PackageTest $failed "Expected package.$Key rejection."
 }
+function Remove-PackageTestLink([string] $Path) {
+    # PS 5.1 Remove-Item fails on live junctions. BCL deletion removes the
+    # Windows reparse point without traversal; Unix dangling links need unlink.
+    if (Test-PackageWindows) { [IO.Directory]::Delete($Path, $false) }
+    else { Remove-Item -LiteralPath $Path -Force }
+}
 function Test-IfcAudit {
     $runtime = Join-Path $workspace 'runtime %20 [brackets]'
     $shell = (Get-Process -Id $PID).Path
@@ -64,7 +70,8 @@ function Test-IfcAudit {
         Assert-IfcResult 1 'ifc.runtimeInvalid'
         [IO.Directory]::Delete($linkTarget)
         Assert-IfcResult 1 'ifc.runtimeInvalid'
-    } finally { Remove-Item -LiteralPath $runtimeLink -Force }
+    } finally { Remove-PackageTestLink $runtimeLink }
+    Assert-PackageTest ($null -eq (Get-Item -LiteralPath $runtimeLink -Force -ErrorAction Ignore)) 'IFC audit cleanup must remove the dangling link entry.'
     Assert-IfcResult 0 'ifc.runtimeReady'
 }
 function Test-NpmLicenseGate {
@@ -210,18 +217,24 @@ try {
     [IO.File]::Copy((Join-Path $StagePath 'SHA256SUMS'), $sums, $true)
     $link = Join-Path $bad 'escape-link'
     $linkType = if (Test-PackageWindows) { 'Junction' } else { 'SymbolicLink' }
+    $linkTargetFile = Join-Path $StagePath 'MikiRhino.Plugin.rhp'
+    $linkTargetHash = (Get-FileHash -LiteralPath $linkTargetFile).Hash
     New-Item -ItemType $linkType -Path $link -Target $StagePath | Out-Null
     try {
         Assert-PackageFailure { Test-PackageChecksums $bad } 'unsafePath'
         Assert-PackageFailure { Assert-NoPackageLink (Join-Path $link 'MikiRhino.Plugin.rhp') } 'unsafePath'
-    } finally { Remove-Item -LiteralPath $link -Force }
+    } finally { Remove-PackageTestLink $link }
+    Assert-PackageTest ($null -eq (Get-Item -LiteralPath $link -Force -ErrorAction Ignore)) 'Cleanup must remove the live link entry.'
+    Assert-PackageTest ((Get-FileHash -LiteralPath $linkTargetFile).Hash -ceq $linkTargetHash) 'Removing a live link must preserve the target bytes.'
+    Test-PackageChecksums $StagePath
     # A dangling link is still unsafe even though Test-Path reports false.
     $missing = Join-Path $workspace 'missing'
     [IO.Directory]::CreateDirectory($missing) | Out-Null
     New-Item -ItemType $linkType -Path $link -Target $missing | Out-Null
     [IO.Directory]::Delete($missing)
     try { Assert-PackageFailure { Assert-NoPackageLink $link } 'unsafePath' }
-    finally { Remove-Item -LiteralPath $link -Force }
+    finally { Remove-PackageTestLink $link }
+    Assert-PackageTest ($null -eq (Get-Item -LiteralPath $link -Force -ErrorAction Ignore)) 'Cleanup must remove the dangling link entry.'
     Test-PackageChecksums $target
     Assert-PackageTest (@(Get-ChildItem -Force -LiteralPath (Join-Path $install 'miki-rhino') | Where-Object Name -like '.*').Count -eq 0) 'Installation temporary directories must be cleaned.'
     Write-Host "Packaging checks: $script:checks/$script:checks passed."
