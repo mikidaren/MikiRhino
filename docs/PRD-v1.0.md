@@ -1,8 +1,8 @@
 # MikiRhino v1.0 Product Requirements Document (PRD)
 
 **Product**: MikiRhino — The Open Spatial AI Copilot for Rhino 8.20+ & Rhino 9  
-**Document Version**: 1.1  
-**Status**: Approved for Sprint 6 (Complete), Sprint 7 (Active) & Sprint 8 Execution  
+**Document Version**: 1.2  
+**Status**: Approved for Sprint 6–7 (Complete) & Sprint 8 Execution (AI Rendering deferred to Backlog)  
 **License Model**: MIT Open Core (BYOK + Open Miki Skills + Built-in Loopback MCP)
 
 ---
@@ -87,11 +87,17 @@ MikiRhino v0.2.0 established an audited, rock-solid engineering core: 100% in-pr
 ### P0-6 (`S7-03`): A/B/C Design Option Explorer & 4 Parametric Architectural Form-Finding Templates
 - Side-by-side option comparison cards with viewport thumbnails + GFA/WWR/OpenBIM metrics, 1-click Rhino preview switching via `DisplayConduit`, atomic Commit/Discard, and 4 validated architectural form-finding templates under `skills/parametric/` (twisted tower, solar courtyard, waffle canopy, adaptive facade).
 
-### P1-1 (`S8-01`): `/render` Dual-Mode BYOK AI Rendering
-- Viewport depth/clay/line capture routed (after explicit confirmation) to user-configured **Gemini Image / OpenAI Image / local ComfyUI HTTP endpoint**, with interactive before/after split slider and non-overwrite PNG/JPG export.
+### P1-1 (`S8-01`): Industrial GH Catalog (75+), Binary `.gh` Reader & Messy-Canvas Auto-Tidy/Explain
+- Expand `GhComponentCatalog` to 75+ verified Rhino 8/9 components, parse binary `.gh` archives in pure `net8.0` alongside `.ghx`, and expose `gh_tidy_and_explain` + 1-click **Auto-Tidy & Explain** in GH Workbench (semantic stage grouping, slider renaming, Sugiyama re-layout, bilingual logic summary).
 
-### P1-2 (`S8-02`): `/drawing` Pro Documentation
-- Automatic section cut poche hatch fills, baseline orthogonal dimension chains, and configurable A3/A1/ArchD titleblock templates.
+### P1-2 (`S8-02`): Pure-RhinoCommon Solar/View Analysis & Metric Goal-Seek Optimizer
+- Deterministic NOAA sun-hour & Sky View Factor ray-casting (`analysis_solar_hours`, `analysis_view_quality`, vertex heatmap + 3D HUD) plus `parametric_goal_seek` constrained solver outputting compliant A/B/C candidates straight into Option Explorer (`/analyze`).
+
+### P1-3 (`S8-03`): Pro `/drawing` Documentation, Provider Onboarding Presets & Design Constraints Pinboard
+- Automatic section cut poche hatch fills, baseline orthogonal dimension chains, elevation markers, configurable A3/A1/ArchD titleblocks, 1-click provider presets + safe connection test in `SettingsModal`, and persistent per-document Design Constraints Pinboard injected into every `ModelingSession` turn.
+
+### Backlog (`S9-01`): `/render` Dual-Mode BYOK AI Rendering (Deferred)
+- Viewport depth/clay/line capture routed (after explicit confirmation) to user-configured **Gemini Image / OpenAI Image / local ComfyUI HTTP endpoint**, with interactive before/after split slider and non-overwrite PNG/JPG export.
 
 ---
 
