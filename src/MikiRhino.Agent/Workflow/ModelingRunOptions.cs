@@ -1,4 +1,5 @@
 using MikiRhino.Agent.Localization;
+using MikiRhino.Core.Configuration;
 
 namespace MikiRhino.Agent.Workflow;
 
@@ -8,7 +9,8 @@ public sealed record ModelingRunOptions(
     int MaxModelCalls = 12,
     int MaxOutputTokens = 4096,
     string Locale = "en",
-    bool ParametricMode = false)
+    bool ParametricMode = false,
+    IReadOnlyList<DesignConstraint>? Constraints = null)
 {
     public void Validate()
     {

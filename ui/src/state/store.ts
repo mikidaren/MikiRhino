@@ -1,5 +1,5 @@
 import type {
-  Approval, ChatMessage, DesignOptionSetPayload, HostToUiEvent, Locale, Metrics, ModelDescriptor, ObjectDiff,
+  Approval, ConnectionTested, DesignConstraint, ChatMessage, DesignOptionSetPayload, HostToUiEvent, Locale, Metrics, ModelDescriptor, ObjectDiff,
   GhSkillSaved, GhWorkbenchState, MarkupCaptured, ParameterControls, PlanStep, SelectionSummary, SettingsSummary, SkillMetadata, ToolActivity,
 } from '../bridge/protocol';
 import { isViewportImage } from '../bridge/viewportImage';
@@ -17,6 +17,9 @@ export interface MarkupDraft {
 }
 
 export interface AppState {
+  constraints: DesignConstraint[];
+  constraintsUnavailable: boolean;
+  connectionTest: (ConnectionTested & { requestId?: string }) | null;
   locale: Locale;
   settings: SettingsSummary;
   models: ModelDescriptor[];
@@ -78,6 +81,7 @@ export function createInitialState(): AppState {
     messages: [], tools: [], approvals: [], plan: [],
     diff: { created: [], modified: [], deleted: [] },
     metrics: { inputTokens: null, outputTokens: null, cachedInputTokens: null, callsWithUsage: 0, callsWithoutUsage: 0, wallTimeMs: 0 },
+    constraints: [], constraintsUnavailable: false, connectionTest: null,
     busy: false, documentId: '', canUndoLastTurn: false, sessionRestored: false, skillsDrawerOpen: false, lightboxImage: null,
     selection: emptySelection(), includeSelection: true, parametricMode: false,
     activeTab: 'chat', ghWorkbench: null, ghSkillSaved: null, ghExplanation: null, ghTidyState: 'stale',
@@ -222,9 +226,15 @@ export function reducer(state: AppState, action: StoreAction): AppState {
         })),
         yolo: payload.yolo, documentName: payload.documentName, units: payload.units,
         documentId: payload.documentId, canUndoLastTurn: payload.canUndoLastTurn,
+        constraintsUnavailable: payload.constraintsUnavailable === true,
+        constraints: payload.constraintsUnavailable ? [] : payload.constraints?.map(row => ({ ...row })) ?? base.constraints,
         selection: payload.selection ? copySelection(payload.selection) : emptySelection(),
       };
     }
+    case 'constraintsUpdated':
+      return state.documentId === action.payload.documentId ? { ...state, constraintsUnavailable: action.payload.constraintsUnavailable === true, constraints: action.payload.constraintsUnavailable ? [] : action.payload.constraints.map(row => ({ ...row })) } : state;
+    case 'connectionTested':
+      return { ...state, connectionTest: { ...action.payload, requestId: action.requestId } };
     case 'selectionChanged':
       return { ...state, selection: copySelection(action.payload.selection) };
     case 'selectionInclusionChanged':
@@ -356,7 +366,7 @@ export function reducer(state: AppState, action: StoreAction): AppState {
       return {
         ...createInitialState(), locale: state.locale, settings: state.settings, models: state.models,
         skills: state.skills, yolo: state.yolo, documentName: state.documentName, documentId: state.documentId, units: state.units,
-        selection: state.selection, includeSelection: state.includeSelection, parametricMode: state.parametricMode,
+        constraints: state.constraints, constraintsUnavailable: state.constraintsUnavailable, selection: state.selection, includeSelection: state.includeSelection, parametricMode: state.parametricMode,
       };
   }
 }

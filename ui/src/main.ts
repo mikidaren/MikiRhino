@@ -12,6 +12,7 @@ import { createMeterFooter } from './components/MeterFooter';
 import { createComposer } from './components/Composer';
 import { createLightboxModal } from './components/LightboxModal';
 import { createSkillsDrawer } from './components/SkillsDrawer';
+import { createConstraintsPinboard } from './components/ConstraintsPinboard';
 import { createSettingsModal } from './components/SettingsModal';
 import { createViewportMarkupModal } from './components/ViewportMarkupModal';
 import { createGhWorkbenchView } from './components/GhWorkbenchView';
@@ -36,6 +37,7 @@ export function mountApp(root: HTMLElement): () => void {
   const plan = createPlanAndApprovalCard(send, store.dispatch);
   const diff = createDiffInspector(send);
   const meter = createMeterFooter();
+  const pinboard = createConstraintsPinboard(send);
   const composer = createComposer(send, store.dispatch);
   const workbench = createGhWorkbenchView(send, store.dispatch, composer.focusPrompt);
   let activeCapture: BoundMarkupCapture | null = null;
@@ -57,7 +59,7 @@ export function mountApp(root: HTMLElement): () => void {
   const conversation = document.createElement('section');
   conversation.className = 'conversation';
   conversation.id = 'panel-chat'; conversation.setAttribute('role', 'tabpanel'); conversation.setAttribute('aria-labelledby', 'tab-chat');
-  conversation.append(timeline.element, composer.element);
+  conversation.append(timeline.element, pinboard.element, composer.element);
   const inspector = document.createElement('aside');
   inspector.className = 'inspector';
   inspector.append(plan.element, diff.element);
@@ -69,7 +71,7 @@ export function mountApp(root: HTMLElement): () => void {
   app.className = 'app-shell';
   app.append(header.element, connection, workspace, meter.element, settings.element, skills.element, lightbox.element, markup.element);
   root.replaceChildren(app);
-  const views = [header, timeline, plan, diff, meter, composer, settings, skills, lightbox, workbench];
+  const views = [header, timeline, plan, diff, meter, composer, pinboard, settings, skills, lightbox, workbench];
   let inspectedDocument = ''; let wasWorkbench = false; let needsInspection = false;
   const render = (): void => {
     const state = store.getState();

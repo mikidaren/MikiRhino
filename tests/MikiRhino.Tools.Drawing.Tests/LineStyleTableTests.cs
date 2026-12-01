@@ -39,10 +39,16 @@ public sealed class LineStyleTableTests
     public void ExportAlwaysRequiresNonBypassableDestructiveApproval()
     {
         var descriptors = DrawingToolDefinitions.ForLocale();
-        Assert.Equal(4, descriptors.Count);
+        Assert.Equal(7, descriptors.Count);
+        foreach (var (alias, original) in new[] { ("drawing_create_section", "drawing_create_section_cut"), ("drawing_create_layout", "drawing_compose_layout") })
+        {
+            var canonical = descriptors.Single(d => d.Name == original);
+            Assert.Equal(canonical with { Name = alias }, descriptors.Single(d => d.Name == alias));
+        }
         Assert.All(descriptors, descriptor => Assert.False(descriptor.ReadOnly));
         Assert.True(descriptors.Single(d => d.Name == "drawing_export_pdf").Destructive);
-        Assert.All(descriptors.Where(d => d.Name != "drawing_export_pdf"), descriptor => Assert.False(descriptor.Destructive));
+        Assert.All(descriptors.Where(d => d.Name is not ("drawing_export_pdf" or "drawing_add_dimensions")), descriptor => Assert.False(descriptor.Destructive));
+        Assert.True(descriptors.Single(d => d.Name == "drawing_add_dimensions").Destructive);
         Assert.DoesNotContain("drawing.", DrawingToolDefinitions.ForLocale("zh-CN")[0].Description);
         Assert.NotEqual(DrawingI18n.Text("drawing.pdfFailed"), DrawingI18n.Text("drawing.pdfFailed", "zh-CN"));
     }

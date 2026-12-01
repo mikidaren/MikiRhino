@@ -66,6 +66,7 @@ public sealed partial class MikiRhinoPanel : Panel
         var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MikiRhino");
         _secrets = new WindowsDpapiSecretStore(Path.Combine(directory, "secrets"));
         _settingsStore = new SettingsStore(Path.Combine(directory, "settings.json"));
+        _constraintStore = new DocumentConstraintStore(Path.Combine(directory, "sessions"));
         _historyStore = new SessionHistoryStore(Path.Combine(directory, "sessions"));
         _router = new ModelProviderRouter(_secrets);
         Content = _view;
@@ -93,12 +94,15 @@ public sealed partial class MikiRhinoPanel : Panel
     {
         try
         {
-            var (_, request) = UiBridgeCodec.ParseRequest(json);
+            var documentGeneration = Volatile.Read(ref _constraintDocumentGeneration);
+            var (requestId, request) = UiBridgeCodec.ParseRequest(json);
             json = string.Empty;
             await _initialization.ConfigureAwait(false);
             if (_disposed) return;
             switch (request)
             {
+                case TestConnectionRequest probe: await TestConnectionAsync(requestId, probe).ConfigureAwait(false); break;
+                case UpdateConstraintsRequest constraints: await UpdateConstraintsAsync(constraints, documentGeneration).ConfigureAwait(false); break;
                 case ReadyRequest: await HydrateAsync().ConfigureAwait(false); break;
                 case StopRunRequest: await UiThread.Run(CancelRun).ConfigureAwait(false); break;
                 case ResolveApprovalRequest approval: await ResolveApprovalAsync(approval).ConfigureAwait(false); break;
@@ -169,7 +173,7 @@ public sealed partial class MikiRhinoPanel : Panel
             finally { key = null; }
             var settings = await UiThread.Run(() => _settings with { Endpoint = next, Locale = request.Locale }).ConfigureAwait(false);
             await _settingsStore.SaveAsync(settings).ConfigureAwait(false);
-            await UiThread.Run(() => { _settings = settings; _models = []; }).ConfigureAwait(false);
+            await UiThread.Run(() => { _connectionProbe?.Cancel(); _summaryProfiles.Add(_settings.Endpoint.ProfileId); _settings = settings; _models = []; }).ConfigureAwait(false);
             await HydrateAsync().ConfigureAwait(false);
         }
         finally { _configurationLock.Release(); }
@@ -225,7 +229,7 @@ public sealed partial class MikiRhinoPanel : Panel
                 document?.Name ?? PluginI18n.Text("panel.documentUnavailable", settings.Locale),
                 document?.ModelUnitSystem.ToString() ?? PluginI18n.Text("panel.unitsUnavailable", settings.Locale),
                 CanUndoLastTurn(), serial.ToString(System.Globalization.CultureInfo.InvariantCulture), summary,
-                _selectionHost?.GetSelectionSummary() ?? SelectionSummary.Empty));
+                _selectionHost?.GetSelectionSummary() ?? SelectionSummary.Empty, _constraints[serial].Rows, _constraints[serial].NeedsReplacement));
         }).ConfigureAwait(false);
     }
 
@@ -300,6 +304,7 @@ public sealed partial class MikiRhinoPanel : Panel
                 if (request.DocumentId is not null && request.DocumentId != requestedSerial.ToString(System.Globalization.CultureInfo.InvariantCulture))
                     throw HostMessages.Error("host.documentChanged", _settings.Locale);
                 RhinoCadHost.RequireDocument(requestedSerial, _settings.Locale);
+                if (_constraints[requestedSerial].NeedsReplacement) throw PluginI18n.Error("panel.constraintsUnavailable", _settings.Locale);
                 var host = RequireHost();
                 host.MonitorPreview(PreviewInvalidated);
                 // Freeze the current native selection now, even when the debounced chip has not caught up.
@@ -347,7 +352,7 @@ public sealed partial class MikiRhinoPanel : Panel
                 if (host.DocumentSerial != documentSerial) throw HostMessages.Error("host.documentChanged", _settings.Locale);
                 host.RequirePreviewUnchanged();
                 var document = host.GetSnapshot();
-                return (Document: document, Settings: _settings, Session: _session!, Token: _runCancellation!.Token, RunId: _runId, Prompt: ExpandPrompt(request, selection));
+                return (Document: document, Settings: _settings, Session: _session!, Constraints: _constraints[documentSerial].ForRun(), Token: _runCancellation!.Token, RunId: _runId, Prompt: ExpandPrompt(request, selection));
             }).ConfigureAwait(false);
             var events = new ModelingSessionEvents
             {
@@ -371,7 +376,7 @@ public sealed partial class MikiRhinoPanel : Panel
             };
             var result = await setup.Session.RunAsync(setup.Prompt, setup.Settings.Endpoint, setup.Document,
                 new ModelingRunOptions(ArchitecturalMode: request.ArchitecturalMode, EnablePromptCaching: true, Locale: setup.Settings.Locale,
-                    ParametricMode: request.ParametricMode), events, setup.Token, markup).ConfigureAwait(false);
+                    ParametricMode: request.ParametricMode, Constraints: setup.Constraints), events, setup.Token, markup).ConfigureAwait(false);
             outcome = result.Outcome;
             await UiThread.Run(() =>
             {
@@ -627,11 +632,14 @@ public sealed partial class MikiRhinoPanel : Panel
                 string.IsNullOrWhiteSpace(target.Path) ? [] : await _historyStore.LoadAsync(target.Path, secrets).ConfigureAwait(false);
             await UiThread.Run(() =>
             {
+                _constraints[target.Serial] = _constraints.TryGetValue(target.Serial, out var constraints)
+                    ? constraints with { Rows = DesignConstraint.Snapshot(constraints.Rows, secrets) } :
+                    string.IsNullOrWhiteSpace(target.Path) ? new DocumentConstraints([]) : _constraintStore.Open(target.Path, secrets);
                 _summaries[target.Serial] = _summaries.TryGetValue(target.Serial, out var current)
                     ? SessionHistoryStore.Sanitize(current, secrets).ToList() : rows.ToList(); _summaryPaths[target.Serial] = target.Path;
                 // Open documents are bounded by Rhino; release summary memory for closed documents.
                 foreach (var serial in _summaries.Keys.Where(serial => serial != target.Serial && RhinoDoc.FromRuntimeSerialNumber(serial) is null).ToArray())
-                { _summaries.Remove(serial); _summaryPaths.Remove(serial); }
+                { _constraints.Remove(serial); _summaries.Remove(serial); _summaryPaths.Remove(serial); }
             }).ConfigureAwait(false);
             Array.Clear(secrets);
             return target.Serial;
@@ -699,6 +707,11 @@ public sealed partial class MikiRhinoPanel : Panel
         var path = pending.Target.Confirm(document?.RuntimeSerialNumber ?? 0, document?.Path);
         if (path is null || !File.Exists(path)) return; // Copies, exports and autosaves do not change the bound document path.
         _summaryPaths[serial] = path;
+        if (_constraints.TryGetValue(serial, out var constraints))
+        {
+            try { _constraintStore.PersistConfirmedSave(path, constraints); }
+            catch (Exception) { _ = ShowErrorAsync("panel.constraintsSaveFailed"); }
+        }
         var rows = _summaries.TryGetValue(serial, out var current) ? current.ToArray() : pending.Rows;
         // Capture before Close/ActiveDocumentChanged can evict runtime state or select another document.
         _ = PersistSummaryAsync(serial, path, rows);
@@ -781,6 +794,8 @@ public sealed partial class MikiRhinoPanel : Panel
     {
         if (_disposed) return;
         ClearSpatialInteractions();
+        Interlocked.Increment(ref _constraintDocumentGeneration);
+        _connectionProbe?.Cancel();
         BindSelectionHost(RhinoDoc.ActiveDoc);
         Emit(new SelectionChangedEvent(SelectionSummary.Empty));
         _undo.Invalidate();
@@ -841,6 +856,7 @@ public sealed partial class MikiRhinoPanel : Panel
         if (disposing && !_disposed)
         {
             _disposed = true;
+            _connectionProbe?.Cancel();
             ClearSpatialInteractions();
             CancelRun();
             _selectionHost?.Dispose(); _selectionHost = null;

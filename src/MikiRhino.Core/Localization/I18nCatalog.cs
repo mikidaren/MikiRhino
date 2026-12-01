@@ -5,6 +5,8 @@ public static class I18nCatalog
     private static readonly IReadOnlyDictionary<string, (string En, string Zh)> Messages =
         new Dictionary<string, (string, string)>
         {
+            ["constraints.unavailable"] = ("Recover the document’s unreadable pinned constraints before modeling.", "请先恢复文档中无法读取的固定约束，再开始建模。"),
+            ["constraints.invalid"] = ("Use up to 16 unique constraints with valid labels, rules and statuses.", "最多可设置 16 项约束，名称、规则及状态须有效。"),
             ["endpoint.invalid"] = ("Enter a valid HTTP or HTTPS endpoint.", "请输入有效的 HTTP 或 HTTPS 端点。"),
             ["endpoint.httpsRequired"] = ("Remote endpoints require HTTPS.", "远程端点必须使用 HTTPS。"),
             ["endpoint.credentialsNotAllowed"] = ("Endpoint URLs cannot contain credentials, queries, or fragments.", "端点网址不能包含凭据、查询参数或片段。"),
@@ -20,6 +22,8 @@ public static class I18nCatalog
             ["secret.keychainInputTooLarge"] = ("The profile identifier and secret exceed the Keychain command size limit.", "配置标识与密钥超出钥匙串命令大小限制。"),
             ["core.secretStoreUnsupported"] = ("Protected secret storage is supported only on Windows and macOS.", "受保护的密钥存储仅支持 Windows 和 macOS。"),
             ["secret.storageFailed"] = ("The protected secret could not be accessed.", "无法访问受保护的密钥。"),
+            ["provider.connectionOk"] = ("Connected to the model catalog.", "已连接到模型目录。"),
+            ["provider.connectionFailed"] = ("Connection failed. Check the endpoint and credential.", "连接失败，请检查端点和凭据。"),
             ["provider.keyRequired"] = ("This endpoint requires an API key.", "此端点需要 API 密钥。"),
             ["provider.httpError"] = ("The model service returned an unsuccessful response.", "模型服务返回了失败响应。"),
             ["provider.invalidResponse"] = ("The model service returned an invalid response.", "模型服务返回了无效响应。"),

@@ -343,3 +343,16 @@ dialog::backdrop { background: #0008; }
 .option-actions button { flex: 1; min-height: 32px; }
 .option-explorer[data-resolution="Committed"] .option-notice { color: var(--accent); }
 .option-explorer[data-resolution="Stale"] .option-notice { border: 1px solid var(--border); }
+
+.constraints-pinboard { padding: .4rem .8rem; border-top: 1px solid var(--border); max-height: 12rem; overflow: auto; }
+.constraints-pinboard summary { cursor: pointer; }
+.constraint-list, .constraints-pinboard form, .constraint-pill { display: flex; align-items: center; flex-wrap: wrap; gap: .35rem; }
+.constraints-pinboard form, .constraint-list { margin-top: .4rem; }
+.constraints-pinboard input { min-width: 5rem; flex: 1; }
+.constraint-pill { max-width: 100%; border: 1px solid var(--border); border-radius: .5rem; padding-left: .3rem; }
+.constraint-pill button { overflow-wrap: anywhere; }
+.constraint-pill [aria-pressed="false"] { opacity: .65; }
+.constraint-dot { width: .5rem; height: .5rem; border-radius: 50%; background: #84868a; }
+.constraint-dot[data-status="Pass"] { background: #348b5b; }
+.constraint-dot[data-status="Fail"] { background: #b7473d; }
+.connection-pill:not(:empty) { padding: .25rem .5rem; border: 1px solid var(--border); border-radius: .4rem; }
