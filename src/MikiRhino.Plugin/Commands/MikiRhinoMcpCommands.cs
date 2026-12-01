@@ -61,71 +61,8 @@ public sealed class MikiRhinoMcpStop : Command
 }
 
 // Independent of panel/provider execution mode. No secret enters the WebView or logs.
-internal sealed class NativeMcpServer
+internal sealed partial class NativeMcpServer
 {
-    private static NativeMcpServer? _current;
-    private readonly RhinoCadHost _host;
-    private readonly RhinoPreviewConduit _preview;
-    private readonly McpServerHost _server;
-    private bool _stopping;
-    internal static string Locale => CultureInfo.CurrentUICulture.Name == "zh-CN" ? "zh-CN" : "en";
-
-    private NativeMcpServer(RhinoDoc document)
-    {
-        _host = new RhinoCadHost(document.RuntimeSerialNumber, Locale);
-        _preview = new RhinoPreviewConduit(document.RuntimeSerialNumber, Locale);
-        try
-        {
-            var builtIn = Path.Combine(Path.GetDirectoryName(typeof(NativeMcpServer).Assembly.Location)!, "skills", "builtin");
-            var global = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config", "miki-rhino", "skills");
-            var project = string.IsNullOrWhiteSpace(document.Path) ? null : Path.Combine(Path.GetDirectoryName(document.Path)!, ".miki-rhino", "skills");
-            var catalog = new SkillCatalog(new SkillLoader().Load([builtIn, Path.Combine(Path.GetDirectoryName(builtIn)!, "parametric")], global, project).Skills);
-            var tools = new SkillToolRegistry(new InProcessCadTools(_host, _preview, Locale), catalog, Locale);
-            _server = new McpServerHost(tools, new SafetyGate(ExecutionMode.InteractiveApproval, ApproveAsync), document.RuntimeSerialNumber, locale: Locale);
-            _server.Start();
-            RhinoDoc.ActiveDocumentChanged += ActiveDocumentChanged;
-        }
-        catch { _preview.Dispose(); _host.Dispose(); throw; }
-    }
-
-    internal static McpServerHost Start(RhinoDoc document)
-    {
-        if (_current is { } existing)
-        {
-            if (existing._stopping || existing._host.DocumentSerial != document.RuntimeSerialNumber) throw McpI18n.Error("mcp.state", Locale);
-            return existing._server;
-        }
-        _current = new NativeMcpServer(document);
-        return _current._server;
-    }
-
-    internal static void Stop()
-    {
-        if (_current is not { } current || current._stopping) return;
-        current._stopping = true;
-        RhinoDoc.ActiveDocumentChanged -= current.ActiveDocumentChanged;
-        // Never block the Rhino UI while an invocation/approval is queued on that thread.
-        _ = current.StopAsync();
-    }
-
-    private async Task StopAsync()
-    {
-        try { await _server.DisposeAsync().ConfigureAwait(false); }
-        finally
-        {
-            await UiThread.Run(() =>
-            {
-                try { _preview.Dispose(); _host.Dispose(); }
-                finally { _current = null; RhinoApp.WriteLine(McpI18n.Text("mcp.stopped", Locale)); }
-            }).ConfigureAwait(false);
-        }
-    }
-
-    private void ActiveDocumentChanged(object? sender, DocumentEventArgs args)
-    {
-        if (RhinoDoc.ActiveDoc?.RuntimeSerialNumber != _host.DocumentSerial) Stop();
-    }
-
     private async Task<bool> ApproveAsync(ApprovalRequest request, CancellationToken cancellationToken)
     {
         var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);

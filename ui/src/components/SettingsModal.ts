@@ -3,6 +3,7 @@ import type { Locale, SendRequest } from '../bridge/protocol';
 import { t } from '../i18n';
 import type { TranslationKey } from '../i18n/types';
 import type { AppState, StoreAction } from '../state/store';
+import { createMagpieBridgeSettings } from './MagpieBridgeSettings';
 
 const providers: [string, TranslationKey][] = [
   ['OpenAiCompatible', 'provider.openAi'], ['Anthropic', 'provider.anthropic'],
@@ -46,6 +47,7 @@ export function createSettingsModal(send: SendRequest, dispatch: (action: StoreA
   model.name = 'modelId';
   model.autocomplete = 'off';
   const modelOptions = document.createElement('datalist');
+  const magpie = createMagpieBridgeSettings(send, () => ({ providerKind: provider.value, baseUrl: baseUrl.value.trim() }));
   modelOptions.id = `${heading.id}-models`;
   model.setAttribute('list', modelOptions.id);
   const password = document.createElement('input');
@@ -78,9 +80,12 @@ export function createSettingsModal(send: SendRequest, dispatch: (action: StoreA
     clearTest();
     const item = presets.find(p => p.id === preset.value);
     if (item) { provider.value = item.providerKind; baseUrl.value = item.defaultBaseUrl; model.value = item.suggestedModelId; }
+    magpie.endpointChanged();
+    if (item?.providerKind === 'MagpieGateway') magpie.probe();
   };
   for (const control of [provider, baseUrl, model, password]) control.oninput = () => {
     clearTest(); if (control !== password) preset.value = 'custom';
+    if (control === provider || control === baseUrl) magpie.endpointChanged();
   };
   test.onclick = () => {
     clearTest();
@@ -107,7 +112,7 @@ export function createSettingsModal(send: SendRequest, dispatch: (action: StoreA
   error.hidden = true;
   form.append(heading, field('settings.preset', preset), field('settings.provider', provider), field('settings.baseUrl', baseUrl),
     field('settings.model', model), modelOptions, refresh, field('settings.apiKey', password),
-    keyHelp, keyStatus, test, testStatus, field('settings.locale', locale), error, actions);
+    keyHelp, keyStatus, test, testStatus, magpie.element, field('settings.locale', locale), error, actions);
   element.append(form);
   let latestState: AppState | undefined;
   let previousFocus: HTMLElement | null = null;
@@ -122,6 +127,7 @@ export function createSettingsModal(send: SendRequest, dispatch: (action: StoreA
   }
   function close() {
     clearTest();
+    magpie.endpointChanged();
     password.value = '';
     element.hidden = true;
     previousFocus?.focus();
@@ -146,6 +152,7 @@ export function createSettingsModal(send: SendRequest, dispatch: (action: StoreA
   });
   cancel.addEventListener('click', close);
   refresh.addEventListener('click', () => {
+    magpie.endpointChanged();
     try { send({ type: 'refreshModels', payload: {} }); }
     catch { error.textContent = t('settings.saveFailed'); error.hidden = false; }
   });
@@ -181,6 +188,7 @@ export function createSettingsModal(send: SendRequest, dispatch: (action: StoreA
         testStatus.textContent = result.ok ? result.message + ' · ' + result.latencyMs + ' ms · ' + result.modelCount + ' ' + t('settings.models') : result.message;
       }
       latestState = state;
+      magpie.update(state);
       preset.options[0].textContent = t('settings.custom');
       for (const [i, item] of presets.entries()) preset.options[i + 1].textContent = state.locale === 'zh-CN' ? item.labelZh : item.label;
       test.textContent = t('settings.test');
@@ -195,8 +203,10 @@ export function createSettingsModal(send: SendRequest, dispatch: (action: StoreA
       save.textContent = t('settings.save');
       cancel.textContent = t('settings.cancel');
       if (!error.hidden) error.textContent = t('settings.saveFailed');
-      modelOptions.replaceChildren(...state.models.map((item) => new Option(item.displayName, item.id)));
+      const discovered = magpie.models();
+      modelOptions.replaceChildren(...(discovered.length ? discovered.map(item => new Option([item.id, item.group, item.strategy].filter(Boolean).join(' · '), item.id))
+        : state.models.map((item) => new Option([item.displayName, item.group, item.strategy].filter(Boolean).join(' · '), item.id))));
     },
-    dispose() { clearTest(); password.value = ''; element.remove(); },
+    dispose() { clearTest(); magpie.dispose(); password.value = ''; element.remove(); },
   };
 }

@@ -1,10 +1,12 @@
 import type {
   Approval, ConnectionTested, DesignConstraint, ChatMessage, DesignOptionSetPayload, HostToUiEvent, Locale, Metrics, ModelDescriptor, ObjectDiff,
   GhSkillSaved, GhWorkbenchState, MarkupCaptured, ParameterControls, PlanStep, SelectionSummary, SettingsSummary, SkillMetadata, ToolActivity,
+  MagpieGatewayProbe, McpBridgeStatus,
 } from '../bridge/protocol';
 import { isViewportImage } from '../bridge/viewportImage';
 import { isMarkupImage } from '../bridge/markupImage';
 import { copyDesignOptions, isDesignOptions } from '../bridge/designOptions';
+import { copyMagpieGatewayProbe, copyMcpBridgeStatus, isMagpieGatewayProbe, isMcpBridgeStatus } from '../bridge/magpieBridge';
 
 export interface BoundMarkupCapture extends MarkupCaptured { captureId: string; documentId: string }
 export interface MarkupDraft {
@@ -17,6 +19,8 @@ export interface MarkupDraft {
 }
 
 export interface AppState {
+  mcpBridge: McpBridgeStatus;
+  magpieGateway: (MagpieGatewayProbe & { requestId?: string }) | null;
   constraints: DesignConstraint[];
   constraintsUnavailable: boolean;
   connectionTest: (ConnectionTested & { requestId?: string }) | null;
@@ -76,6 +80,7 @@ export type StoreAction = HostToUiEvent
 export function createInitialState(): AppState {
   return {
     locale: 'en',
+    mcpBridge: { running: false, autoStart: false }, magpieGateway: null,
     settings: { hasApiKey: false, providerKind: 'OpenAiCompatible', baseUrl: 'https://api.openai.com/v1', modelId: '' },
     models: [], skills: [], yolo: false, documentName: '', units: '',
     messages: [], tools: [], approvals: [], plan: [],
@@ -107,6 +112,7 @@ function copySettings(value: SettingsSummary): SettingsSummary {
     hasApiKey: value.hasApiKey, providerKind: value.providerKind, baseUrl: value.baseUrl, modelId: value.modelId,
   };
   if (value.maskedKeyHint !== undefined) result.maskedKeyHint = value.maskedKeyHint;
+  if (value.autoStartMcpBridge !== undefined) result.autoStartMcpBridge = value.autoStartMcpBridge;
   return result;
 }
 
@@ -211,6 +217,11 @@ function upsert<T>(items: T[], value: T, matches: (item: T) => boolean): T[] {
 /** Pure projection of events and local actions; credentials are never a state field. */
 export function reducer(state: AppState, action: StoreAction): AppState {
   switch (action.type) {
+    case 'mcpBridgeStatus': case 'mcpBridgeStatusUpdated':
+      return isMcpBridgeStatus(action.payload) ? { ...state, mcpBridge: copyMcpBridgeStatus(action.payload),
+        settings: { ...state.settings, autoStartMcpBridge: action.payload.autoStart } } : state;
+    case 'magpieGatewayProbed':
+      return isMagpieGatewayProbe(action.payload) ? { ...state, magpieGateway: { ...copyMagpieGatewayProbe(action.payload), requestId: action.requestId } } : state;
     case 'hydrated': {
       const payload = action.payload;
       const reset = state.documentId !== payload.documentId || payload.sessionSummary !== undefined;
@@ -219,7 +230,10 @@ export function reducer(state: AppState, action: StoreAction): AppState {
       const restored = payload.sessionSummary?.map((entry, index) => ({ id: `restored-${index}`, role: entry.role, text: entry.text }));
       return {
         ...base, ...(restored ? { messages: restored, sessionRestored: restored.length > 0 } : {}), locale: payload.locale, settings: copySettings(payload.settingsSummary),
-        models: payload.models.map(model => ({ id: model.id, displayName: model.displayName, providerKind: model.providerKind })),
+        mcpBridge: payload.mcpBridge ? copyMcpBridgeStatus(payload.mcpBridge) : { ...state.mcpBridge, autoStart: payload.settingsSummary.autoStartMcpBridge ?? false },
+        magpieGateway: state.magpieGateway,
+        models: payload.models.map(model => ({ id: model.id, displayName: model.displayName, providerKind: model.providerKind,
+          ...(model.group !== undefined ? { group: model.group } : {}), ...(model.strategy !== undefined ? { strategy: model.strategy } : {}) })),
         skills: payload.skills.map(skill => ({
           id: skill.id, slashCommand: skill.slashCommand, name: skill.name, nameZh: skill.nameZh,
           description: skill.description, descriptionZh: skill.descriptionZh, scope: skill.scope,
@@ -365,6 +379,7 @@ export function reducer(state: AppState, action: StoreAction): AppState {
     case 'chatCleared':
       return {
         ...createInitialState(), locale: state.locale, settings: state.settings, models: state.models,
+        mcpBridge: state.mcpBridge, magpieGateway: state.magpieGateway,
         skills: state.skills, yolo: state.yolo, documentName: state.documentName, documentId: state.documentId, units: state.units,
         constraints: state.constraints, constraintsUnavailable: state.constraintsUnavailable, selection: state.selection, includeSelection: state.includeSelection, parametricMode: state.parametricMode,
       };

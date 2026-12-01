@@ -45,6 +45,15 @@
     "requiresApiKey": true
   },
   {
+    "id": "magpie-gateway",
+    "label": "Magpie Gateway (Local)",
+    "labelZh": "Magpie 网关（本机）",
+    "providerKind": "MagpieGateway",
+    "defaultBaseUrl": "http://127.0.0.1:8787/v1",
+    "suggestedModelId": "default",
+    "requiresApiKey": false
+  },
+  {
     "id": "ollama",
     "label": "Ollama (Local)",
     "labelZh": "Ollama（本地）",
