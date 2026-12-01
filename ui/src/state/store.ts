@@ -1,9 +1,10 @@
 import type {
-  Approval, ChatMessage, HostToUiEvent, Locale, Metrics, ModelDescriptor, ObjectDiff,
+  Approval, ChatMessage, DesignOptionSetPayload, HostToUiEvent, Locale, Metrics, ModelDescriptor, ObjectDiff,
   GhSkillSaved, GhWorkbenchState, MarkupCaptured, ParameterControls, PlanStep, SelectionSummary, SettingsSummary, SkillMetadata, ToolActivity,
 } from '../bridge/protocol';
 import { isViewportImage } from '../bridge/viewportImage';
 import { isMarkupImage } from '../bridge/markupImage';
+import { copyDesignOptions, isDesignOptions } from '../bridge/designOptions';
 
 export interface BoundMarkupCapture extends MarkupCaptured { captureId: string; documentId: string }
 export interface MarkupDraft {
@@ -38,6 +39,7 @@ export interface AppState {
   markupCapture: BoundMarkupCapture | null;
   markupDraft: MarkupDraft | null;
   activeParameterCardIds: string[];
+  designOptionSets: Record<string, DesignOptionSetPayload>;
   messages: ChatMessage[];
   tools: ToolActivity[];
   approvals: Approval[];
@@ -76,7 +78,7 @@ export function createInitialState(): AppState {
     busy: false, documentId: '', canUndoLastTurn: false, sessionRestored: false, skillsDrawerOpen: false, lightboxImage: null,
     selection: emptySelection(), includeSelection: true, parametricMode: false,
     activeTab: 'chat', ghWorkbench: null, ghSkillSaved: null,
-    markupCapturePendingDocumentId: null, markupCapture: null, markupDraft: null, activeParameterCardIds: [],
+    markupCapturePendingDocumentId: null, markupCapture: null, markupDraft: null, activeParameterCardIds: [], designOptionSets: {},
   };
 }
 
@@ -110,6 +112,7 @@ function copyMessage(message: ChatMessage): ChatMessage {
   if (message.isError !== undefined) result.isError = message.isError;
   if (isViewportImage(message.viewportImage)) result.viewportImage = message.viewportImage;
   if (message.plan !== undefined) result.plan = copyPlan(message.plan);
+  if (message.designOptions !== undefined && isDesignOptions(message.designOptions)) result.designOptions = copyDesignOptions(message.designOptions);
   if (message.parameterControls !== undefined) result.parameterControls = copyControls(message.parameterControls);
   return result;
 }
@@ -171,6 +174,28 @@ function withCard(state: AppState, message: ChatMessage): AppState {
   };
 }
 
+function withOptions(state: AppState, payload: DesignOptionSetPayload, message?: ChatMessage): AppState {
+  if (!isDesignOptions(payload) || !state.documentId || payload.documentId !== state.documentId) return state;
+  const previous = state.designOptionSets[payload.setId];
+  if (previous?.resolution === 'Committed' || previous?.resolution === 'Discarded') return state;
+  if (previous?.isResolved && !payload.isResolved) return state;
+  const card = copyDesignOptions(payload);
+  const old = state.messages.find(item => item.designOptions?.setId === card.setId);
+  const next: ChatMessage = { ...(message ?? { id: `options-${card.setId}`, role: 'assistant', text: '' }),
+    id: old?.id ?? message?.id ?? `options-${card.setId}`, designOptions: card };
+  return { ...state, designOptionSets: { ...state.designOptionSets, [card.setId]: card }, messages: upsert(state.messages, next, item => item.id === next.id) };
+}
+
+function staleOptions(state: AppState): Pick<AppState, 'messages' | 'designOptionSets'> {
+  const stale = (card: DesignOptionSetPayload): DesignOptionSetPayload => {
+    if (card.isResolved) return card;
+    const { activeOptionId: _active, ...rest } = card;
+    return { ...rest, isResolved: true, resolution: 'Stale' };
+  };
+  return { designOptionSets: Object.fromEntries(Object.entries(state.designOptionSets).map(([id, card]) => [id, stale(card)])),
+    messages: state.messages.map(message => message.designOptions ? { ...message, designOptions: stale(message.designOptions) } : message) };
+}
+
 function upsert<T>(items: T[], value: T, matches: (item: T) => boolean): T[] {
   const index = items.findIndex(matches);
   return index < 0 ? [...items, value] : items.map((item, itemIndex) => itemIndex === index ? value : item);
@@ -230,11 +255,13 @@ export function reducer(state: AppState, action: StoreAction): AppState {
     case 'markupRemoved':
       return { ...state, markupDraft: null };
     case 'promptSubmitted':
-      return { ...state, activeParameterCardIds: [], ghWorkbench: withoutWorkbenchControls(state.ghWorkbench), markupCapture: null, markupCapturePendingDocumentId: null,
+      return { ...state, ...staleOptions(state), activeParameterCardIds: [], ghWorkbench: withoutWorkbenchControls(state.ghWorkbench), markupCapture: null, markupCapturePendingDocumentId: null,
         markupDraft: action.payload.markupCaptureId === state.markupDraft?.markupCaptureId ? null : state.markupDraft };
     case 'spatialInteractionsCleared':
       return action.payload.documentId === state.documentId
-        ? { ...state, markupCapturePendingDocumentId: null, markupCapture: null, markupDraft: null, activeParameterCardIds: [], ghWorkbench: withoutWorkbenchControls(state.ghWorkbench) } : state;
+        ? { ...state, ...staleOptions(state), markupCapturePendingDocumentId: null, markupCapture: null, markupDraft: null, activeParameterCardIds: [], ghWorkbench: withoutWorkbenchControls(state.ghWorkbench) } : state;
+    case 'designOptionsUpdated':
+      return withOptions(state, action.payload);
     case 'parameterControls':
       return withCard(state, { id: `parameters-${action.payload.cardId}`, role: 'assistant', text: '', parameterControls: copyControls(action.payload) });
     case 'ghWorkbenchUpdated': {
@@ -264,6 +291,7 @@ export function reducer(state: AppState, action: StoreAction): AppState {
     }
     case 'messageCommitted': {
       const message = copyMessage(action.payload.message);
+      if (message.designOptions) return withOptions(state, message.designOptions, message);
       if (message.parameterControls && !currentCard(state, message.parameterControls)) return state;
       const base = message.parameterControls ? withCard(state, message) : { ...state, messages: upsert(state.messages, message, item => item.id === message.id) };
       return {
@@ -305,7 +333,7 @@ export function reducer(state: AppState, action: StoreAction): AppState {
     case 'lightboxChanged':
       return { ...state, lightboxImage: isViewportImage(action.payload.image) ? action.payload.image : null, skillsDrawerOpen: false };
     case 'undoRequested':
-      return { ...state, canUndoLastTurn: false, activeParameterCardIds: [], ghWorkbench: withoutWorkbenchControls(state.ghWorkbench), markupCapture: null, markupDraft: null, markupCapturePendingDocumentId: null };
+      return { ...state, ...staleOptions(state), canUndoLastTurn: false, activeParameterCardIds: [], ghWorkbench: withoutWorkbenchControls(state.ghWorkbench), markupCapture: null, markupDraft: null, markupCapturePendingDocumentId: null };
     case 'localeChanged':
       return { ...state, locale: action.payload.locale };
     case 'executionModeChanged':

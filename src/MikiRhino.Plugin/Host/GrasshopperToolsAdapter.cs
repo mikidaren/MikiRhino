@@ -142,15 +142,11 @@ internal sealed partial class GrasshopperToolsAdapter(RhinoCadHost host, string 
         var graph = ReadGraph(document);
         var binding = new GhSkillParameterBinder().Bind(skill, arguments, graph, locale);
         if (binding.Patches.Any(patch => !patch.ClampedOrValid)) return Result(false, new { applied = false, patches = binding.Patches });
-        if (binding.ReadOnly || binding.Patches.Count == 0)
-            return Result(true, new { applied = false, graph, proposedPatches = binding.Patches });
-        // Revalidate the path association immediately before the first write; no definition is loaded here.
-        _ = new GhSkillParameterBinder().Bind(skill, arguments, ReadGraph(document), locale);
-        return ApplyParameters(document, binding.Patches, cancellationToken);
+        return InvokeAssociatedParametricSkill(skill, document, graph, binding, arguments, cancellationToken);
     }
 
     private ToolCallResult ApplyParameters(object document, IReadOnlyList<GhParameterPatch> patches, CancellationToken cancellationToken,
-        bool previewOnly = false, RhinoPreviewConduit? preview = null, string? expectedRevision = null)
+        bool previewOnly = false, RhinoPreviewConduit? preview = null, string? expectedRevision = null, Action? readbackGuard = null)
     {
         RequireRevision(document, expectedRevision);
         if (patches.Any(patch => !patch.ClampedOrValid)) return Result(false, new { applied = false, patches });
@@ -176,7 +172,11 @@ internal sealed partial class GrasshopperToolsAdapter(RhinoCadHost host, string 
                 var attributes = GetOptional(targets[index], "Attributes");
                 if (attributes is not null) Call(attributes, "ExpireLayout");
             }
-        }, graph => patches.All(patch => graph.Parameters.Any(control => control.InstanceGuid == patch.InstanceGuid && SameValue(control.CurrentValue, patch.Value!.Value))),
+        }, graph =>
+        {
+            readbackGuard?.Invoke();
+            return patches.All(patch => graph.Parameters.Any(control => control.InstanceGuid == patch.InstanceGuid && SameValue(control.CurrentValue, patch.Value!.Value)));
+        },
             () => true, new { patches }, cancellationToken, previewOnly, preview, expectedRevision);
     }
 

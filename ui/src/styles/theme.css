@@ -320,3 +320,25 @@ dialog::backdrop { background: #0008; }
 }
 @media (max-width: 380px) { .markup-dialog { padding: 10px; } .markup-tools button { padding-inline: 7px; } .parameter-number { width: 6.5em; } }
 @media (prefers-reduced-motion: no-preference) { .skills-drawer { animation: drawer-enter .16s ease-out; } @keyframes drawer-enter { from { transform: translateX(30px); opacity: .5; } } }
+
+/* S7-03: comparison cards adapt to docked width without horizontal scrolling. */
+.option-explorer { margin-top: 12px; min-width: 0; container-type: inline-size; }
+.option-explorer > h3 { margin: 0 0 6px; font-size: 14px; overflow-wrap: anywhere; }
+.option-notice { color: var(--muted); font-size: 12px; padding: 8px 10px; border-radius: 8px; background: var(--surface); }
+.option-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 10px; margin-bottom: 10px; }
+.design-option { min-width: 0; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.design-option.is-active { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.design-option h4 { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 13px; overflow-wrap: anywhere; }
+.option-code { display: inline-flex; justify-content: center; align-items: center; flex: 0 0 25px; height: 25px; border-radius: 7px; background: var(--surface-raised); font-weight: 700; }
+.option-thumbnail { display: block; width: 100%; padding: 0; background: var(--surface-input); border: 1px solid var(--border); border-radius: 7px; overflow: hidden; cursor: zoom-in; }
+.option-thumbnail img { display: block; width: 100%; max-height: 180px; object-fit: contain; }
+.option-summary { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.option-metrics { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); align-items: baseline; column-gap: 10px; row-gap: 7px; font-size: 12px; }
+.option-metrics dt { color: var(--muted); overflow-wrap: anywhere; }
+.option-metrics dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.option-best { display: inline-block; margin-left: 5px; padding: 1px 5px; border-radius: 8px; color: var(--accent); background: var(--surface-raised); font-size: 10px; }
+.option-delta { display: block; color: var(--muted); font-size: 10px; }
+.option-actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 12px; }
+.option-actions button { flex: 1; min-height: 32px; }
+.option-explorer[data-resolution="Committed"] .option-notice { color: var(--accent); }
+.option-explorer[data-resolution="Stale"] .option-notice { border: 1px solid var(--border); }

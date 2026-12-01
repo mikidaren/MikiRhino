@@ -1,0 +1,548 @@
+{
+  "recipeVersion": "1.0",
+  "name": "Solar Courtyard",
+  "description": "Stepped courtyard masses with a south view corridor, terrace outlines and massing area estimates.",
+  "nodes": [
+    {
+      "id": "input_width_m",
+      "component": "NumberSlider",
+      "stageId": "01_inputs",
+      "nickName": "width_m",
+      "slider": {
+        "min": 48,
+        "max": 100,
+        "value": 60,
+        "decimals": 0,
+        "unit": "m"
+      }
+    },
+    {
+      "id": "pack_0",
+      "component": "Python3Script",
+      "stageId": "01_inputs",
+      "nickName": "Set width_m",
+      "scriptCode": "import json\np = {}\np['width_m'] = float(y)\na = json.dumps(p, sort_keys=True, separators=(\",\", \":\"))\n"
+    },
+    {
+      "id": "input_depth_m",
+      "component": "NumberSlider",
+      "stageId": "01_inputs",
+      "nickName": "depth_m",
+      "slider": {
+        "min": 40,
+        "max": 100,
+        "value": 48,
+        "decimals": 0,
+        "unit": "m"
+      }
+    },
+    {
+      "id": "pack_1",
+      "component": "Python3Script",
+      "stageId": "01_inputs",
+      "nickName": "Set depth_m",
+      "scriptCode": "import json\np = json.loads(str(x))\np['depth_m'] = float(y)\na = json.dumps(p, sort_keys=True, separators=(\",\", \":\"))\n"
+    },
+    {
+      "id": "input_court_width_m",
+      "component": "NumberSlider",
+      "stageId": "01_inputs",
+      "nickName": "court_width_m",
+      "slider": {
+        "min": 16,
+        "max": 30,
+        "value": 20,
+        "decimals": 0,
+        "unit": "m"
+      }
+    },
+    {
+      "id": "pack_2",
+      "component": "Python3Script",
+      "stageId": "01_inputs",
+      "nickName": "Set court_width_m",
+      "scriptCode": "import json\np = json.loads(str(x))\np['court_width_m'] = float(y)\na = json.dumps(p, sort_keys=True, separators=(\",\", \":\"))\n"
+    },
+    {
+      "id": "input_court_depth_m",
+      "component": "NumberSlider",
+      "stageId": "01_inputs",
+      "nickName": "court_depth_m",
+      "slider": {
+        "min": 10,
+        "max": 24,
+        "value": 16,
+        "decimals": 0,
+        "unit": "m"
+      }
+    },
+    {
+      "id": "pack_3",
+      "component": "Python3Script",
+      "stageId": "01_inputs",
+      "nickName": "Set court_depth_m",
+      "scriptCode": "import json\np = json.loads(str(x))\np['court_depth_m'] = float(y)\na = json.dumps(p, sort_keys=True, separators=(\",\", \":\"))\n"
+    },
+    {
+      "id": "input_south_height_m",
+      "component": "NumberSlider",
+      "stageId": "01_inputs",
+      "nickName": "south_height_m",
+      "slider": {
+        "min": 6,
+        "max": 15,
+        "value": 9,
+        "decimals": 0,
+        "unit": "m"
+      }
+    },
+    {
+      "id": "pack_4",
+      "component": "Python3Script",
+      "stageId": "01_inputs",
+      "nickName": "Set south_height_m",
+      "scriptCode": "import json\np = json.loads(str(x))\np['south_height_m'] = float(y)\na = json.dumps(p, sort_keys=True, separators=(\",\", \":\"))\n"
+    },
+    {
+      "id": "input_north_height_m",
+      "component": "NumberSlider",
+      "stageId": "01_inputs",
+      "nickName": "north_height_m",
+      "slider": {
+        "min": 18,
+        "max": 60,
+        "value": 30,
+        "decimals": 0,
+        "unit": "m"
+      }
+    },
+    {
+      "id": "pack_5",
+      "component": "Python3Script",
+      "stageId": "01_inputs",
+      "nickName": "Set north_height_m",
+      "scriptCode": "import json\np = json.loads(str(x))\np['north_height_m'] = float(y)\na = json.dumps(p, sort_keys=True, separators=(\",\", \":\"))\n"
+    },
+    {
+      "id": "input_terrace_steps",
+      "component": "NumberSlider",
+      "stageId": "01_inputs",
+      "nickName": "terrace_steps",
+      "slider": {
+        "min": 3,
+        "max": 10,
+        "value": 6,
+        "decimals": 0,
+        "unit": "count"
+      }
+    },
+    {
+      "id": "pack_6",
+      "component": "Python3Script",
+      "stageId": "01_inputs",
+      "nickName": "Set terrace_steps",
+      "scriptCode": "import json\np = json.loads(str(x))\np['terrace_steps'] = float(y)\na = json.dumps(p, sort_keys=True, separators=(\",\", \":\"))\n"
+    },
+    {
+      "id": "input_view_corridor_m",
+      "component": "NumberSlider",
+      "stageId": "01_inputs",
+      "nickName": "view_corridor_m",
+      "slider": {
+        "min": 4,
+        "max": 12,
+        "value": 10,
+        "decimals": 1,
+        "unit": "m"
+      }
+    },
+    {
+      "id": "pack_7",
+      "component": "Python3Script",
+      "stageId": "01_inputs",
+      "nickName": "Set view_corridor_m",
+      "scriptCode": "import json\np = json.loads(str(x))\np['view_corridor_m'] = float(y)\na = json.dumps(p, sort_keys=True, separators=(\",\", \":\"))\n"
+    },
+    {
+      "id": "input_floor_height_m",
+      "component": "NumberSlider",
+      "stageId": "01_inputs",
+      "nickName": "floor_height_m",
+      "slider": {
+        "min": 2.5,
+        "max": 4.5,
+        "value": 3,
+        "decimals": 1,
+        "unit": "m"
+      }
+    },
+    {
+      "id": "pack_8",
+      "component": "Python3Script",
+      "stageId": "01_inputs",
+      "nickName": "Set floor_height_m",
+      "scriptCode": "import json\np = json.loads(str(x))\np['floor_height_m'] = float(y)\na = json.dumps(p, sort_keys=True, separators=(\",\", \":\"))\n"
+    },
+    {
+      "id": "input_model_units_per_m",
+      "component": "NumberSlider",
+      "stageId": "01_inputs",
+      "nickName": "model_units_per_m",
+      "slider": {
+        "min": 1e-06,
+        "max": 1000,
+        "value": 1,
+        "decimals": 6,
+        "unit": "model units/m"
+      }
+    },
+    {
+      "id": "pack_9",
+      "component": "Python3Script",
+      "stageId": "01_inputs",
+      "nickName": "Set model_units_per_m",
+      "scriptCode": "import json\np = json.loads(str(x))\np['model_units_per_m'] = float(y)\na = json.dumps(p, sort_keys=True, separators=(\",\", \":\"))\n"
+    },
+    {
+      "id": "input_tolerance_m",
+      "component": "NumberSlider",
+      "stageId": "01_inputs",
+      "nickName": "tolerance_m",
+      "slider": {
+        "min": 1e-06,
+        "max": 0.01,
+        "value": 0.001,
+        "decimals": 6,
+        "unit": "m"
+      }
+    },
+    {
+      "id": "pack_10",
+      "component": "Python3Script",
+      "stageId": "01_inputs",
+      "nickName": "Set tolerance_m",
+      "scriptCode": "import json\np = json.loads(str(x))\np['tolerance_m'] = float(y)\na = json.dumps(p, sort_keys=True, separators=(\",\", \":\"))\n"
+    },
+    {
+      "id": "courtyard_masses",
+      "component": "Python3Script",
+      "stageId": "02_massing",
+      "nickName": "Stepped wings around open court",
+      "scriptCode": "import json\nimport math\nimport Rhino\nimport Rhino.Geometry as rg\np = json.loads(str(x))\nmessages = {\n    'template.units': ('Set model_units_per_m to match the explicitly bound Rhino document.', '请将每米模型单位数设置为与显式绑定的 Rhino 文档一致。'),\n    'template.feature': ('The smallest feature must exceed ten construction tolerances.', '最小构造尺寸必须大于十倍构造公差。'),\n    'template.geometry': ('Exact geometry construction failed validation.', '精确几何构造未通过校验。')\n}\ndef fail(key):\n    raise ValueError(messages[key][0])\nu = p['model_units_per_m']\ntol_m = p['tolerance_m']\ndoc = globals().get('__rhino_doc__')\nif doc is not None:\n    if str(doc.ModelUnitSystem) in ('None', 'Unset', 'CustomUnits'):\n        fail('template.units')\n    expected = Rhino.RhinoMath.UnitScale(Rhino.UnitSystem.Meters, doc.ModelUnitSystem)\n    if abs(u - expected) > max(0.000001, expected * 0.000001):\n        fail('template.units')\n    tol_m = max(tol_m, doc.ModelAbsoluteTolerance / u)\ntol = tol_m * u\ndef feature(value):\n    if value <= 10 * tol_m:\n        fail('template.feature')\ndef checked(geometry, solid=False):\n    if geometry is None or not geometry.IsValid or (solid and not geometry.IsSolid):\n        fail('template.geometry')\n    return geometry\nw, d = p['width_m'], p['depth_m']\ncw, cd, gap = p['court_width_m'], p['court_depth_m'], p['view_corridor_m']\nn = int(p['terrace_steps'])\ncuts = sorted(set([-d / 2, -cd / 2, cd / 2, d / 2] + [-d / 2 + d * i / n for i in range(n + 1)]))\nparts = []\nfor low, high in zip(cuts[:-1], cuts[1:]):\n    middle = (low + high) / 2\n    level = min(n - 1, max(0, int((middle + d / 2) / d * n)))\n    height = p['south_height_m'] + (p['north_height_m'] - p['south_height_m']) * level / (n - 1)\n    spans = [(-w / 2, w / 2)] if middle >= cd / 2 else ([(-w / 2, -cw / 2), (cw / 2, w / 2)] if middle >= -cd / 2 else [(-w / 2, -gap / 2), (gap / 2, w / 2)])\n    parts.extend((left, right, low, high, height) for left, right in spans)\n\nfeature(min((w - cw) / 2, (d - cd) / 2, gap))\na = [checked(rg.Box(rg.Plane.WorldXY, rg.Interval(left * u, right * u), rg.Interval(low * u, high * u), rg.Interval(0, height * u)).ToBrep(), True) for left, right, low, high, height in parts]\n"
+    },
+    {
+      "id": "terrace_outlines",
+      "component": "Python3Script",
+      "stageId": "03_facade",
+      "nickName": "Closed roof terrace boundaries",
+      "scriptCode": "import json\nimport math\nimport Rhino\nimport Rhino.Geometry as rg\np = json.loads(str(y))\nmessages = {\n    'template.units': ('Set model_units_per_m to match the explicitly bound Rhino document.', '请将每米模型单位数设置为与显式绑定的 Rhino 文档一致。'),\n    'template.feature': ('The smallest feature must exceed ten construction tolerances.', '最小构造尺寸必须大于十倍构造公差。'),\n    'template.geometry': ('Exact geometry construction failed validation.', '精确几何构造未通过校验。')\n}\ndef fail(key):\n    raise ValueError(messages[key][0])\nu = p['model_units_per_m']\ntol_m = p['tolerance_m']\ndoc = globals().get('__rhino_doc__')\nif doc is not None:\n    if str(doc.ModelUnitSystem) in ('None', 'Unset', 'CustomUnits'):\n        fail('template.units')\n    expected = Rhino.RhinoMath.UnitScale(Rhino.UnitSystem.Meters, doc.ModelUnitSystem)\n    if abs(u - expected) > max(0.000001, expected * 0.000001):\n        fail('template.units')\n    tol_m = max(tol_m, doc.ModelAbsoluteTolerance / u)\ntol = tol_m * u\ndef feature(value):\n    if value <= 10 * tol_m:\n        fail('template.feature')\ndef checked(geometry, solid=False):\n    if geometry is None or not geometry.IsValid or (solid and not geometry.IsSolid):\n        fail('template.geometry')\n    return geometry\nbox = x.GetBoundingBox(True)\nplane = rg.Plane(rg.Point3d(0, 0, box.Max.Z), rg.Vector3d.ZAxis)\na = checked(rg.Rectangle3d(plane, rg.Interval(box.Min.X, box.Max.X), rg.Interval(box.Min.Y, box.Max.Y)).ToNurbsCurve())\n"
+    },
+    {
+      "id": "metric_summary",
+      "component": "Python3Script",
+      "stageId": "04_metrics",
+      "nickName": "Design metrics",
+      "scriptCode": "import json\nimport math\np = json.loads(str(x))\nw, d = p['width_m'], p['depth_m']\ncw, cd, gap = p['court_width_m'], p['court_depth_m'], p['view_corridor_m']\nn = int(p['terrace_steps'])\ncuts = sorted(set([-d / 2, -cd / 2, cd / 2, d / 2] + [-d / 2 + d * i / n for i in range(n + 1)]))\nparts = []\nfor low, high in zip(cuts[:-1], cuts[1:]):\n    middle = (low + high) / 2\n    level = min(n - 1, max(0, int((middle + d / 2) / d * n)))\n    height = p['south_height_m'] + (p['north_height_m'] - p['south_height_m']) * level / (n - 1)\n    spans = [(-w / 2, w / 2)] if middle >= cd / 2 else ([(-w / 2, -cw / 2), (cw / 2, w / 2)] if middle >= -cd / 2 else [(-w / 2, -gap / 2), (gap / 2, w / 2)])\n    parts.extend((left, right, low, high, height) for left, right in spans)\n\ncoverage = sum((right - left) * (high - low) for left, right, low, high, height in parts)\ngfa = sum((right - left) * (high - low) * int(math.floor(height / p['floor_height_m'])) for left, right, low, high, height in parts)\na = 'Massing GFA estimate (m2): {:.2f}\\nFAR estimate: {:.3f}\\nSite coverage (%): {:.1f}\\nOpen court (m2): {:.1f}\\nSouth view corridor (m): {:.1f}'.format(gfa, gfa / (w * d), 100 * coverage / (w * d), cw * cd, gap)\n"
+    },
+    {
+      "id": "metrics_output",
+      "component": "Panel",
+      "stageId": "05_output",
+      "nickName": "Design metrics (SI units)",
+      "panelText": ""
+    },
+    {
+      "id": "gfa_scalar",
+      "component": "Python3Script",
+      "stageId": "04_metrics",
+      "nickName": "GFA_m2",
+      "scriptCode": "import json\nimport math\np = json.loads(str(x))\nw, d = p['width_m'], p['depth_m']\ncw, cd, gap = p['court_width_m'], p['court_depth_m'], p['view_corridor_m']\nn = int(p['terrace_steps'])\ncuts = sorted(set([-d / 2, -cd / 2, cd / 2, d / 2] + [-d / 2 + d * i / n for i in range(n + 1)]))\nparts = []\nfor low, high in zip(cuts[:-1], cuts[1:]):\n    middle = (low + high) / 2\n    level = min(n - 1, max(0, int((middle + d / 2) / d * n)))\n    height = p['south_height_m'] + (p['north_height_m'] - p['south_height_m']) * level / (n - 1)\n    spans = [(-w / 2, w / 2)] if middle >= cd / 2 else ([(-w / 2, -cw / 2), (cw / 2, w / 2)] if middle >= -cd / 2 else [(-w / 2, -gap / 2), (gap / 2, w / 2)])\n    parts.extend((left, right, low, high, height) for left, right in spans)\n\ncoverage = sum((right - left) * (high - low) for left, right, low, high, height in parts)\ngfa = sum((right - left) * (high - low) * int(math.floor(height / p['floor_height_m'])) for left, right, low, high, height in parts)\na = gfa\n"
+    },
+    {
+      "id": "gfa_scalar_readout",
+      "component": "Panel",
+      "stageId": "05_output",
+      "nickName": "GFA m2 total",
+      "panelText": ""
+    },
+    {
+      "id": "measured_area",
+      "component": "Area",
+      "stageId": "04_metrics",
+      "nickName": "Terrace footprint area (model units squared)"
+    },
+    {
+      "id": "area_in_m2",
+      "component": "Python3Script",
+      "stageId": "04_metrics",
+      "nickName": "Terrace footprint area (m2)",
+      "scriptCode": "import json\np = json.loads(str(y))\na = float(x) / p['model_units_per_m'] ** 2\n"
+    },
+    {
+      "id": "area_output",
+      "component": "Panel",
+      "stageId": "05_output",
+      "nickName": "Terrace footprint area (m2, one value per part)",
+      "panelText": ""
+    },
+    {
+      "id": "masses_output",
+      "component": "BrepParam",
+      "stageId": "05_output",
+      "nickName": "Stepped solid masses"
+    },
+    {
+      "id": "terraces_output",
+      "component": "CurveParam",
+      "stageId": "05_output",
+      "nickName": "Terrace outlines"
+    }
+  ],
+  "wires": [
+    {
+      "fromNodeId": "input_width_m",
+      "fromOutput": "Value",
+      "toNodeId": "pack_0",
+      "toInput": "y"
+    },
+    {
+      "fromNodeId": "input_depth_m",
+      "fromOutput": "Value",
+      "toNodeId": "pack_1",
+      "toInput": "y"
+    },
+    {
+      "fromNodeId": "pack_0",
+      "fromOutput": "a",
+      "toNodeId": "pack_1",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "input_court_width_m",
+      "fromOutput": "Value",
+      "toNodeId": "pack_2",
+      "toInput": "y"
+    },
+    {
+      "fromNodeId": "pack_1",
+      "fromOutput": "a",
+      "toNodeId": "pack_2",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "input_court_depth_m",
+      "fromOutput": "Value",
+      "toNodeId": "pack_3",
+      "toInput": "y"
+    },
+    {
+      "fromNodeId": "pack_2",
+      "fromOutput": "a",
+      "toNodeId": "pack_3",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "input_south_height_m",
+      "fromOutput": "Value",
+      "toNodeId": "pack_4",
+      "toInput": "y"
+    },
+    {
+      "fromNodeId": "pack_3",
+      "fromOutput": "a",
+      "toNodeId": "pack_4",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "input_north_height_m",
+      "fromOutput": "Value",
+      "toNodeId": "pack_5",
+      "toInput": "y"
+    },
+    {
+      "fromNodeId": "pack_4",
+      "fromOutput": "a",
+      "toNodeId": "pack_5",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "input_terrace_steps",
+      "fromOutput": "Value",
+      "toNodeId": "pack_6",
+      "toInput": "y"
+    },
+    {
+      "fromNodeId": "pack_5",
+      "fromOutput": "a",
+      "toNodeId": "pack_6",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "input_view_corridor_m",
+      "fromOutput": "Value",
+      "toNodeId": "pack_7",
+      "toInput": "y"
+    },
+    {
+      "fromNodeId": "pack_6",
+      "fromOutput": "a",
+      "toNodeId": "pack_7",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "input_floor_height_m",
+      "fromOutput": "Value",
+      "toNodeId": "pack_8",
+      "toInput": "y"
+    },
+    {
+      "fromNodeId": "pack_7",
+      "fromOutput": "a",
+      "toNodeId": "pack_8",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "input_model_units_per_m",
+      "fromOutput": "Value",
+      "toNodeId": "pack_9",
+      "toInput": "y"
+    },
+    {
+      "fromNodeId": "pack_8",
+      "fromOutput": "a",
+      "toNodeId": "pack_9",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "input_tolerance_m",
+      "fromOutput": "Value",
+      "toNodeId": "pack_10",
+      "toInput": "y"
+    },
+    {
+      "fromNodeId": "pack_9",
+      "fromOutput": "a",
+      "toNodeId": "pack_10",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "pack_10",
+      "fromOutput": "a",
+      "toNodeId": "courtyard_masses",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "pack_10",
+      "fromOutput": "a",
+      "toNodeId": "terrace_outlines",
+      "toInput": "y"
+    },
+    {
+      "fromNodeId": "courtyard_masses",
+      "fromOutput": "a",
+      "toNodeId": "terrace_outlines",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "pack_10",
+      "fromOutput": "a",
+      "toNodeId": "metric_summary",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "metric_summary",
+      "fromOutput": "a",
+      "toNodeId": "metrics_output",
+      "toInput": "Text"
+    },
+    {
+      "fromNodeId": "pack_10",
+      "fromOutput": "a",
+      "toNodeId": "gfa_scalar",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "gfa_scalar",
+      "fromOutput": "a",
+      "toNodeId": "gfa_scalar_readout",
+      "toInput": "Text"
+    },
+    {
+      "fromNodeId": "terrace_outlines",
+      "fromOutput": "a",
+      "toNodeId": "measured_area",
+      "toInput": "Geometry"
+    },
+    {
+      "fromNodeId": "pack_10",
+      "fromOutput": "a",
+      "toNodeId": "area_in_m2",
+      "toInput": "y"
+    },
+    {
+      "fromNodeId": "measured_area",
+      "fromOutput": "Area",
+      "toNodeId": "area_in_m2",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "area_in_m2",
+      "fromOutput": "a",
+      "toNodeId": "area_output",
+      "toInput": "Text"
+    },
+    {
+      "fromNodeId": "courtyard_masses",
+      "fromOutput": "a",
+      "toNodeId": "masses_output",
+      "toInput": "Brep"
+    },
+    {
+      "fromNodeId": "terrace_outlines",
+      "fromOutput": "a",
+      "toNodeId": "terraces_output",
+      "toInput": "Curve"
+    }
+  ],
+  "stages": [
+    {
+      "id": "01_inputs",
+      "title": "Inputs",
+      "colorHex": "#1e40af"
+    },
+    {
+      "id": "02_massing",
+      "title": "Massing / Form",
+      "colorHex": "#047857"
+    },
+    {
+      "id": "03_facade",
+      "title": "Facade / Detail",
+      "colorHex": "#0f766e"
+    },
+    {
+      "id": "04_metrics",
+      "title": "Metrics",
+      "colorHex": "#b45309"
+    },
+    {
+      "id": "05_output",
+      "title": "Output",
+      "colorHex": "#6d28d9"
+    }
+  ],
+  "bakeTargets": [
+    {
+      "nodeId": "masses_output",
+      "outputName": "Brep",
+      "layerName": "Miki::Solar Courtyard::Stepped solid masses",
+      "displayColorHex": "#c5af89"
+    },
+    {
+      "nodeId": "terraces_output",
+      "outputName": "Curve",
+      "layerName": "Miki::Solar Courtyard::Terrace outlines",
+      "displayColorHex": "#657c4d"
+    }
+  ]
+}

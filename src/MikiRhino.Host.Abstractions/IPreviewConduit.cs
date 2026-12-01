@@ -30,6 +30,8 @@ public sealed class PreviewState : IPreviewConduit
     public const int MaximumBannerLength = 160;
     private IReadOnlyList<PreviewItem> _items = Array.Empty<PreviewItem>();
     public IReadOnlyList<PreviewItem> Items => _items;
+    /// <summary>Changes whenever geometry is replaced or released, before native redraw callbacks can fail.</summary>
+    public long GeometryRevision { get; private set; }
     public IReadOnlyList<HudCallout> Callouts { get; private set; } = Array.Empty<HudCallout>();
     public string? Banner { get; private set; }
 
@@ -40,6 +42,7 @@ public sealed class PreviewState : IPreviewConduit
         if (next.Any(x => x is null || x.ObjectId == Guid.Empty || !Enum.IsDefined(x.Kind)))
             throw HostI18n.Error("host.preview.invalid");
         _items = Array.AsReadOnly(next);
+        GeometryRevision++;
     }
 
     public void Highlight(Guid objectId)
@@ -69,6 +72,7 @@ public sealed class PreviewState : IPreviewConduit
     public void Clear()
     {
         _items = Array.Empty<PreviewItem>();
+        GeometryRevision++;
         Callouts = Array.Empty<HudCallout>();
         Banner = null;
     }

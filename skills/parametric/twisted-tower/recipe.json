@@ -1,0 +1,496 @@
+{
+  "recipeVersion": "1.0",
+  "name": "Twisted Tower",
+  "description": "Twisted and tapered tower profiles, lofted envelope, solid floor slabs and live gross floor area.",
+  "nodes": [
+    {
+      "id": "input_width_m",
+      "component": "NumberSlider",
+      "stageId": "01_inputs",
+      "nickName": "width_m",
+      "slider": {
+        "min": 12,
+        "max": 60,
+        "value": 30,
+        "decimals": 1,
+        "unit": "m"
+      }
+    },
+    {
+      "id": "pack_0",
+      "component": "Python3Script",
+      "stageId": "01_inputs",
+      "nickName": "Set width_m",
+      "scriptCode": "import json\np = {}\np['width_m'] = float(y)\na = json.dumps(p, sort_keys=True, separators=(\",\", \":\"))\n"
+    },
+    {
+      "id": "input_depth_m",
+      "component": "NumberSlider",
+      "stageId": "01_inputs",
+      "nickName": "depth_m",
+      "slider": {
+        "min": 12,
+        "max": 60,
+        "value": 24,
+        "decimals": 1,
+        "unit": "m"
+      }
+    },
+    {
+      "id": "pack_1",
+      "component": "Python3Script",
+      "stageId": "01_inputs",
+      "nickName": "Set depth_m",
+      "scriptCode": "import json\np = json.loads(str(x))\np['depth_m'] = float(y)\na = json.dumps(p, sort_keys=True, separators=(\",\", \":\"))\n"
+    },
+    {
+      "id": "input_floor_count",
+      "component": "NumberSlider",
+      "stageId": "01_inputs",
+      "nickName": "floor_count",
+      "slider": {
+        "min": 6,
+        "max": 60,
+        "value": 24,
+        "decimals": 0,
+        "unit": "count"
+      }
+    },
+    {
+      "id": "pack_2",
+      "component": "Python3Script",
+      "stageId": "01_inputs",
+      "nickName": "Set floor_count",
+      "scriptCode": "import json\np = json.loads(str(x))\np['floor_count'] = float(y)\na = json.dumps(p, sort_keys=True, separators=(\",\", \":\"))\n"
+    },
+    {
+      "id": "input_floor_height_m",
+      "component": "NumberSlider",
+      "stageId": "01_inputs",
+      "nickName": "floor_height_m",
+      "slider": {
+        "min": 2.5,
+        "max": 5,
+        "value": 3.6,
+        "decimals": 1,
+        "unit": "m"
+      }
+    },
+    {
+      "id": "pack_3",
+      "component": "Python3Script",
+      "stageId": "01_inputs",
+      "nickName": "Set floor_height_m",
+      "scriptCode": "import json\np = json.loads(str(x))\np['floor_height_m'] = float(y)\na = json.dumps(p, sort_keys=True, separators=(\",\", \":\"))\n"
+    },
+    {
+      "id": "input_twist_deg",
+      "component": "NumberSlider",
+      "stageId": "01_inputs",
+      "nickName": "twist_deg",
+      "slider": {
+        "min": -180,
+        "max": 180,
+        "value": 60,
+        "decimals": 0,
+        "unit": "deg"
+      }
+    },
+    {
+      "id": "pack_4",
+      "component": "Python3Script",
+      "stageId": "01_inputs",
+      "nickName": "Set twist_deg",
+      "scriptCode": "import json\np = json.loads(str(x))\np['twist_deg'] = float(y)\na = json.dumps(p, sort_keys=True, separators=(\",\", \":\"))\n"
+    },
+    {
+      "id": "input_top_scale",
+      "component": "NumberSlider",
+      "stageId": "01_inputs",
+      "nickName": "top_scale",
+      "slider": {
+        "min": 0.3,
+        "max": 1.2,
+        "value": 0.65,
+        "decimals": 2,
+        "unit": "ratio"
+      }
+    },
+    {
+      "id": "pack_5",
+      "component": "Python3Script",
+      "stageId": "01_inputs",
+      "nickName": "Set top_scale",
+      "scriptCode": "import json\np = json.loads(str(x))\np['top_scale'] = float(y)\na = json.dumps(p, sort_keys=True, separators=(\",\", \":\"))\n"
+    },
+    {
+      "id": "input_slab_thickness_m",
+      "component": "NumberSlider",
+      "stageId": "01_inputs",
+      "nickName": "slab_thickness_m",
+      "slider": {
+        "min": 0.15,
+        "max": 0.6,
+        "value": 0.25,
+        "decimals": 2,
+        "unit": "m"
+      }
+    },
+    {
+      "id": "pack_6",
+      "component": "Python3Script",
+      "stageId": "01_inputs",
+      "nickName": "Set slab_thickness_m",
+      "scriptCode": "import json\np = json.loads(str(x))\np['slab_thickness_m'] = float(y)\na = json.dumps(p, sort_keys=True, separators=(\",\", \":\"))\n"
+    },
+    {
+      "id": "input_model_units_per_m",
+      "component": "NumberSlider",
+      "stageId": "01_inputs",
+      "nickName": "model_units_per_m",
+      "slider": {
+        "min": 1e-06,
+        "max": 1000,
+        "value": 1,
+        "decimals": 6,
+        "unit": "model units/m"
+      }
+    },
+    {
+      "id": "pack_7",
+      "component": "Python3Script",
+      "stageId": "01_inputs",
+      "nickName": "Set model_units_per_m",
+      "scriptCode": "import json\np = json.loads(str(x))\np['model_units_per_m'] = float(y)\na = json.dumps(p, sort_keys=True, separators=(\",\", \":\"))\n"
+    },
+    {
+      "id": "input_tolerance_m",
+      "component": "NumberSlider",
+      "stageId": "01_inputs",
+      "nickName": "tolerance_m",
+      "slider": {
+        "min": 1e-06,
+        "max": 0.01,
+        "value": 0.001,
+        "decimals": 6,
+        "unit": "m"
+      }
+    },
+    {
+      "id": "pack_8",
+      "component": "Python3Script",
+      "stageId": "01_inputs",
+      "nickName": "Set tolerance_m",
+      "scriptCode": "import json\np = json.loads(str(x))\np['tolerance_m'] = float(y)\na = json.dumps(p, sort_keys=True, separators=(\",\", \":\"))\n"
+    },
+    {
+      "id": "profiles",
+      "component": "Python3Script",
+      "stageId": "02_massing",
+      "nickName": "Rotated tapered level profiles",
+      "scriptCode": "import json\nimport math\nimport Rhino\nimport Rhino.Geometry as rg\np = json.loads(str(x))\nmessages = {\n    'template.units': ('Set model_units_per_m to match the explicitly bound Rhino document.', '请将每米模型单位数设置为与显式绑定的 Rhino 文档一致。'),\n    'template.feature': ('The smallest feature must exceed ten construction tolerances.', '最小构造尺寸必须大于十倍构造公差。'),\n    'template.geometry': ('Exact geometry construction failed validation.', '精确几何构造未通过校验。')\n}\ndef fail(key):\n    raise ValueError(messages[key][0])\nu = p['model_units_per_m']\ntol_m = p['tolerance_m']\ndoc = globals().get('__rhino_doc__')\nif doc is not None:\n    if str(doc.ModelUnitSystem) in ('None', 'Unset', 'CustomUnits'):\n        fail('template.units')\n    expected = Rhino.RhinoMath.UnitScale(Rhino.UnitSystem.Meters, doc.ModelUnitSystem)\n    if abs(u - expected) > max(0.000001, expected * 0.000001):\n        fail('template.units')\n    tol_m = max(tol_m, doc.ModelAbsoluteTolerance / u)\ntol = tol_m * u\ndef feature(value):\n    if value <= 10 * tol_m:\n        fail('template.feature')\ndef checked(geometry, solid=False):\n    if geometry is None or not geometry.IsValid or (solid and not geometry.IsSolid):\n        fail('template.geometry')\n    return geometry\nn = int(p['floor_count'])\nfeature(min(p['slab_thickness_m'], p['floor_height_m'] - p['slab_thickness_m']))\na = []\nfor i in range(n + 1):\n    t = float(i) / n\n    scale = 1 + (p['top_scale'] - 1) * t\n    w, d = p['width_m'] * scale * u, p['depth_m'] * scale * u\n    curve = rg.Rectangle3d(rg.Plane.WorldXY, rg.Interval(-w / 2, w / 2), rg.Interval(-d / 2, d / 2)).ToNurbsCurve()\n    curve.Transform(rg.Transform.Rotation(math.radians(p['twist_deg'] * t), rg.Vector3d.ZAxis, rg.Point3d.Origin))\n    curve.Transform(rg.Transform.Translation(0, 0, i * p['floor_height_m'] * u))\n    a.append(checked(curve))\n"
+    },
+    {
+      "id": "envelope",
+      "component": "Loft",
+      "stageId": "02_massing",
+      "nickName": "Continuous tower envelope"
+    },
+    {
+      "id": "slabs",
+      "component": "Python3Script",
+      "stageId": "03_facade",
+      "nickName": "Closed occupied floor slabs",
+      "scriptCode": "import json\nimport math\nimport Rhino\nimport Rhino.Geometry as rg\np = json.loads(str(y))\nmessages = {\n    'template.units': ('Set model_units_per_m to match the explicitly bound Rhino document.', '请将每米模型单位数设置为与显式绑定的 Rhino 文档一致。'),\n    'template.feature': ('The smallest feature must exceed ten construction tolerances.', '最小构造尺寸必须大于十倍构造公差。'),\n    'template.geometry': ('Exact geometry construction failed validation.', '精确几何构造未通过校验。')\n}\ndef fail(key):\n    raise ValueError(messages[key][0])\nu = p['model_units_per_m']\ntol_m = p['tolerance_m']\ndoc = globals().get('__rhino_doc__')\nif doc is not None:\n    if str(doc.ModelUnitSystem) in ('None', 'Unset', 'CustomUnits'):\n        fail('template.units')\n    expected = Rhino.RhinoMath.UnitScale(Rhino.UnitSystem.Meters, doc.ModelUnitSystem)\n    if abs(u - expected) > max(0.000001, expected * 0.000001):\n        fail('template.units')\n    tol_m = max(tol_m, doc.ModelAbsoluteTolerance / u)\ntol = tol_m * u\ndef feature(value):\n    if value <= 10 * tol_m:\n        fail('template.feature')\ndef checked(geometry, solid=False):\n    if geometry is None or not geometry.IsValid or (solid and not geometry.IsSolid):\n        fail('template.geometry')\n    return geometry\nfeature(p['slab_thickness_m'])\nroof_z = p['floor_count'] * p['floor_height_m'] * u\nif x.GetBoundingBox(True).Min.Z >= roof_z - tol:\n    a = None\nelse:\n    extrusion = checked(rg.Extrusion.Create(x, p['slab_thickness_m'] * u, True))\n    a = checked(extrusion.ToBrep(), True)\n"
+    },
+    {
+      "id": "metric_summary",
+      "component": "Python3Script",
+      "stageId": "04_metrics",
+      "nickName": "Design metrics",
+      "scriptCode": "import json\nimport math\np = json.loads(str(x))\nn = int(p['floor_count'])\ngfa = p['width_m'] * p['depth_m'] * sum((1 + (p['top_scale'] - 1) * i / n) ** 2 for i in range(n))\na = 'GFA (m2, occupied floors): {:.2f}\\nHeight to roof (m): {:.2f}\\nOccupied floors: {}\\nRoof rotation (deg): {:.1f}'.format(gfa, n * p['floor_height_m'], n, p['twist_deg'])\n"
+    },
+    {
+      "id": "metrics_output",
+      "component": "Panel",
+      "stageId": "05_output",
+      "nickName": "Design metrics (SI units)",
+      "panelText": ""
+    },
+    {
+      "id": "gfa_scalar",
+      "component": "Python3Script",
+      "stageId": "04_metrics",
+      "nickName": "GFA_m2",
+      "scriptCode": "import json\nimport math\np = json.loads(str(x))\nn = int(p['floor_count'])\ngfa = p['width_m'] * p['depth_m'] * sum((1 + (p['top_scale'] - 1) * i / n) ** 2 for i in range(n))\na = gfa\n"
+    },
+    {
+      "id": "gfa_scalar_readout",
+      "component": "Panel",
+      "stageId": "05_output",
+      "nickName": "GFA m2 total",
+      "panelText": ""
+    },
+    {
+      "id": "measured_area",
+      "component": "Area",
+      "stageId": "04_metrics",
+      "nickName": "Level footprint area including roof (model units squared)"
+    },
+    {
+      "id": "area_in_m2",
+      "component": "Python3Script",
+      "stageId": "04_metrics",
+      "nickName": "Level footprint area including roof (m2)",
+      "scriptCode": "import json\np = json.loads(str(y))\na = float(x) / p['model_units_per_m'] ** 2\n"
+    },
+    {
+      "id": "area_output",
+      "component": "Panel",
+      "stageId": "05_output",
+      "nickName": "Level footprint area including roof (m2, one value per part)",
+      "panelText": ""
+    },
+    {
+      "id": "envelope_output",
+      "component": "BrepParam",
+      "stageId": "05_output",
+      "nickName": "Envelope surface"
+    },
+    {
+      "id": "slabs_output",
+      "component": "BrepParam",
+      "stageId": "05_output",
+      "nickName": "Floor slabs"
+    }
+  ],
+  "wires": [
+    {
+      "fromNodeId": "input_width_m",
+      "fromOutput": "Value",
+      "toNodeId": "pack_0",
+      "toInput": "y"
+    },
+    {
+      "fromNodeId": "input_depth_m",
+      "fromOutput": "Value",
+      "toNodeId": "pack_1",
+      "toInput": "y"
+    },
+    {
+      "fromNodeId": "pack_0",
+      "fromOutput": "a",
+      "toNodeId": "pack_1",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "input_floor_count",
+      "fromOutput": "Value",
+      "toNodeId": "pack_2",
+      "toInput": "y"
+    },
+    {
+      "fromNodeId": "pack_1",
+      "fromOutput": "a",
+      "toNodeId": "pack_2",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "input_floor_height_m",
+      "fromOutput": "Value",
+      "toNodeId": "pack_3",
+      "toInput": "y"
+    },
+    {
+      "fromNodeId": "pack_2",
+      "fromOutput": "a",
+      "toNodeId": "pack_3",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "input_twist_deg",
+      "fromOutput": "Value",
+      "toNodeId": "pack_4",
+      "toInput": "y"
+    },
+    {
+      "fromNodeId": "pack_3",
+      "fromOutput": "a",
+      "toNodeId": "pack_4",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "input_top_scale",
+      "fromOutput": "Value",
+      "toNodeId": "pack_5",
+      "toInput": "y"
+    },
+    {
+      "fromNodeId": "pack_4",
+      "fromOutput": "a",
+      "toNodeId": "pack_5",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "input_slab_thickness_m",
+      "fromOutput": "Value",
+      "toNodeId": "pack_6",
+      "toInput": "y"
+    },
+    {
+      "fromNodeId": "pack_5",
+      "fromOutput": "a",
+      "toNodeId": "pack_6",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "input_model_units_per_m",
+      "fromOutput": "Value",
+      "toNodeId": "pack_7",
+      "toInput": "y"
+    },
+    {
+      "fromNodeId": "pack_6",
+      "fromOutput": "a",
+      "toNodeId": "pack_7",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "input_tolerance_m",
+      "fromOutput": "Value",
+      "toNodeId": "pack_8",
+      "toInput": "y"
+    },
+    {
+      "fromNodeId": "pack_7",
+      "fromOutput": "a",
+      "toNodeId": "pack_8",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "pack_8",
+      "fromOutput": "a",
+      "toNodeId": "profiles",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "profiles",
+      "fromOutput": "a",
+      "toNodeId": "envelope",
+      "toInput": "Curves"
+    },
+    {
+      "fromNodeId": "pack_8",
+      "fromOutput": "a",
+      "toNodeId": "slabs",
+      "toInput": "y"
+    },
+    {
+      "fromNodeId": "profiles",
+      "fromOutput": "a",
+      "toNodeId": "slabs",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "pack_8",
+      "fromOutput": "a",
+      "toNodeId": "metric_summary",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "metric_summary",
+      "fromOutput": "a",
+      "toNodeId": "metrics_output",
+      "toInput": "Text"
+    },
+    {
+      "fromNodeId": "pack_8",
+      "fromOutput": "a",
+      "toNodeId": "gfa_scalar",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "gfa_scalar",
+      "fromOutput": "a",
+      "toNodeId": "gfa_scalar_readout",
+      "toInput": "Text"
+    },
+    {
+      "fromNodeId": "profiles",
+      "fromOutput": "a",
+      "toNodeId": "measured_area",
+      "toInput": "Geometry"
+    },
+    {
+      "fromNodeId": "pack_8",
+      "fromOutput": "a",
+      "toNodeId": "area_in_m2",
+      "toInput": "y"
+    },
+    {
+      "fromNodeId": "measured_area",
+      "fromOutput": "Area",
+      "toNodeId": "area_in_m2",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "area_in_m2",
+      "fromOutput": "a",
+      "toNodeId": "area_output",
+      "toInput": "Text"
+    },
+    {
+      "fromNodeId": "envelope",
+      "fromOutput": "Loft",
+      "toNodeId": "envelope_output",
+      "toInput": "Brep"
+    },
+    {
+      "fromNodeId": "slabs",
+      "fromOutput": "a",
+      "toNodeId": "slabs_output",
+      "toInput": "Brep"
+    }
+  ],
+  "stages": [
+    {
+      "id": "01_inputs",
+      "title": "Inputs",
+      "colorHex": "#1e40af"
+    },
+    {
+      "id": "02_massing",
+      "title": "Massing / Form",
+      "colorHex": "#047857"
+    },
+    {
+      "id": "03_facade",
+      "title": "Facade / Detail",
+      "colorHex": "#0f766e"
+    },
+    {
+      "id": "04_metrics",
+      "title": "Metrics",
+      "colorHex": "#b45309"
+    },
+    {
+      "id": "05_output",
+      "title": "Output",
+      "colorHex": "#6d28d9"
+    }
+  ],
+  "bakeTargets": [
+    {
+      "nodeId": "envelope_output",
+      "outputName": "Brep",
+      "layerName": "Miki::Twisted Tower::Envelope surface",
+      "displayColorHex": "#87a9ba"
+    },
+    {
+      "nodeId": "slabs_output",
+      "outputName": "Brep",
+      "layerName": "Miki::Twisted Tower::Floor slabs",
+      "displayColorHex": "#c9b99b"
+    }
+  ]
+}

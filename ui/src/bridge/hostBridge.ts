@@ -4,6 +4,7 @@ import type {
 import { t } from '../i18n';
 import { isViewportImage } from './viewportImage';
 import { isMarkupImage } from './markupImage';
+import { isDesignOptions } from './designOptions';
 
 type Receiver = (event: HostToUiEvent) => void;
 type MessageListener = (event: MessageEvent) => void;
@@ -196,6 +197,7 @@ export function decodeHostEvent(input: unknown): HostToUiEvent | null {
         (payload.captureId === undefined || boundedText(payload.captureId, 128)) &&
         (payload.documentId === undefined || boundedText(payload.documentId, 128)); break;
     case 'parameterControls': valid = isParameterControls(payload); break;
+    case 'designOptionsUpdated': valid = isDesignOptions(payload); break;
     case 'ghWorkbenchUpdated': valid = only(payload, 'state') && isGhWorkbenchState(payload.state); break;
     case 'ghSkillSaved': valid = only(payload, 'ok', 'slug', 'skillPath', 'message') && typeof payload.ok === 'boolean' &&
       (payload.slug === undefined || isGhSkillSlug(payload.slug)) && (payload.skillPath === undefined || boundedText(payload.skillPath, 4096, true)) &&
@@ -204,9 +206,10 @@ export function decodeHostEvent(input: unknown): HostToUiEvent | null {
     case 'streamDelta': valid = only(payload, 'messageId', 'textDelta') && strings(payload, 'messageId', 'textDelta'); break;
     case 'messageCommitted': {
       const message = payload.message;
-      valid = only(payload, 'message') && record(message) && only(message, 'id', 'role', 'text', 'isError', 'plan', 'viewportImage', 'parameterControls') && strings(message, 'id', 'text') &&
+      valid = only(payload, 'message') && record(message) && only(message, 'id', 'role', 'text', 'isError', 'plan', 'viewportImage', 'parameterControls', 'designOptions') && strings(message, 'id', 'text') &&
         ['user', 'assistant', 'system'].includes(String(message.role)) &&
         (message.viewportImage === undefined || isViewportImage(message.viewportImage)) &&
+        (message.designOptions === undefined || message.role === 'assistant' && isDesignOptions(message.designOptions)) &&
         (message.parameterControls === undefined || message.role === 'assistant' && isParameterControls(message.parameterControls)) &&
         (message.isError === undefined || typeof message.isError === 'boolean') &&
         (message.plan === undefined || rows(message.plan, (step) => only(step, 'id', 'title', 'status') && strings(step, 'id', 'title') &&
@@ -332,6 +335,7 @@ export function createMockBridge(receive: Receiver): HostBridge {
           break;
         case 'refreshModels': case 'reloadSkills': hydrate(); break;
         case 'undoLastTurn': break; // The demo never changes native geometry.
+        case 'previewDesignOption': case 'commitDesignOption': case 'discardDesignOptions':
         case 'captureForMarkup': case 'applyParameters': throw new Error(t('bridge.sendFailed'));
         case 'ghInspectWorkbench': emit({ type: 'ghWorkbenchUpdated', payload: { state: {
           available: false, documentId: 'mock-doc', stages: [], nodes: [], wires: [], groupedControls: [], bakeTargetGuids: [],

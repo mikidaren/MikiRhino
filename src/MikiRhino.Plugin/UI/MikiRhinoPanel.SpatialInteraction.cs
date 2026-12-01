@@ -191,7 +191,8 @@ public sealed partial class MikiRhinoPanel
 
     private void ClearSpatialInteractions()
     {
-        _markupCapture = null; _parameters?.Clear();
+        Interlocked.Increment(ref _optionGeneration);
+        _markupCapture = null; _parameters?.Clear(); _options?.Invalidate();
         _parameterRequests.CancelPending();
         if (_workbench is { } state)
             SetWorkbench(state.WithoutInteractions((RhinoDoc.ActiveDoc?.RuntimeSerialNumber ?? 0).ToString(CultureInfo.InvariantCulture)));

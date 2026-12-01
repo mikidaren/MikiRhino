@@ -105,6 +105,9 @@ public sealed partial class MikiRhinoPanel : Panel
                 case SendPromptRequest prompt: await StartRunAsync(prompt).ConfigureAwait(false); break;
                 case UndoLastTurnRequest: await UndoLastTurnAsync().ConfigureAwait(false); break;
                 case CaptureForMarkupRequest capture: await CaptureMarkupAsync(capture).ConfigureAwait(false); break;
+                case PreviewDesignOptionRequest option: await HandleDesignOptionAsync(option.SetId, option.OptionId, false).ConfigureAwait(false); break;
+                case CommitDesignOptionRequest option: await HandleDesignOptionAsync(option.SetId, option.OptionId, true).ConfigureAwait(false); break;
+                case DiscardDesignOptionsRequest options: await HandleDesignOptionAsync(options.SetId, null, false).ConfigureAwait(false); break;
                 case ApplyParametersRequest parameters: await ApplyParametersAsync(parameters).ConfigureAwait(false); break;
                 case ReloadSkillsRequest: await ReloadSkillsAsync().ConfigureAwait(false); break;
                 case GhInspectWorkbenchRequest inspect: await TrackWorkbench(InspectWorkbenchAsync(inspect)).ConfigureAwait(false); break;
@@ -254,7 +257,7 @@ public sealed partial class MikiRhinoPanel : Panel
         var builtIn = Path.Combine(Path.GetDirectoryName(typeof(MikiRhinoPanel).Assembly.Location)!, "skills", "builtin");
         var global = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config", "miki-rhino", "skills");
         var project = string.IsNullOrWhiteSpace(document?.Path) ? null : Path.Combine(Path.GetDirectoryName(document.Path)!, ".miki-rhino", "skills");
-        var loaded = new SkillLoader().Load(builtIn, global, project);
+        var loaded = new SkillLoader().Load([builtIn, Path.Combine(Path.GetDirectoryName(builtIn)!, "parametric")], global, project);
         _skills = new SkillCatalog(loaded.Skills);
         foreach (var issue in loaded.Errors) Message(issue.GetMessage(_settings.Locale), isError: true);
     }
@@ -274,6 +277,8 @@ public sealed partial class MikiRhinoPanel : Panel
             _preview = new RhinoPreviewConduit(document.RuntimeSerialNumber, _settings.Locale);
             _safety = new SafetyGate(_settings.Yolo ? ExecutionMode.YoloAutoApprove : ExecutionMode.InteractiveApproval, RequestApprovalAsync);
             var cadTools = new InProcessCadTools(_host, _preview, _settings.Locale);
+            _options = cadTools.Options;
+            _options.Updated += payload => Emit(payload);
             _parameters = new ParameterInteractionController(_host, _preview, cadTools, _skills, _settings.Locale);
             var tools = new ParameterObservingToolRegistry(new SkillToolRegistry(cadTools, _skills, _settings.Locale), ObserveParametersAsync);
             _session = new ModelingSession(_router.GetProvider, _secrets, tools, _safety);
@@ -399,6 +404,7 @@ public sealed partial class MikiRhinoPanel : Panel
                     {
                         if (outcome == "completed") outcome = "cancelled";
                         _invalidated = true;
+                        _options?.Invalidate();
                         _diff.Clear();
                         _preview?.Dispose();
                         // Session has stopped. Never reuse approvals or history derived from stale geometry.
@@ -565,7 +571,7 @@ public sealed partial class MikiRhinoPanel : Panel
 
     private void ResetModelingContext()
     {
-        ClearSpatialInteractions(); _parameters = null;
+        ClearSpatialInteractions(); _parameters = null; _options = null;
         SetWorkbench(GhWorkbenchState.Unavailable((RhinoDoc.ActiveDoc?.RuntimeSerialNumber ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture)));
         _session?.Clear(); _session = null; _safety = null;
         _preview?.Dispose(); _preview = null; _host?.Dispose(); _host = null;
@@ -709,7 +715,7 @@ public sealed partial class MikiRhinoPanel : Panel
                 RequireIdle();
                 _undo.Invalidate();
                 var serial = RhinoDoc.ActiveDoc?.RuntimeSerialNumber ?? 0;
-                ClearSpatialInteractions(); _parameters = null;
+                ClearSpatialInteractions(); _parameters = null; _options = null;
                 _summaries[serial] = [];
                 _lastHydratedDocument = null;
                 _session?.Clear();
@@ -738,6 +744,7 @@ public sealed partial class MikiRhinoPanel : Panel
     private void CancelRun()
     {
         _parameterRequests.CancelPending();
+        Interlocked.Increment(ref _optionGeneration);
         _runCancellation?.Cancel();
     }
 
@@ -839,7 +846,7 @@ public sealed partial class MikiRhinoPanel : Panel
             _pendingSummarySaves.Clear();
             Rhino.Commands.Command.UndoRedo -= UndoHistoryChanged;
             _channel.Dispose();
-            var pending = _parameterTasks.Keys.Concat(_workbenchTasks.Keys).Concat(_runTask is null ? [] : new[] { _runTask })
+            var pending = _parameterTasks.Keys.Concat(_optionTasks.Keys).Concat(_workbenchTasks.Keys).Concat(_runTask is null ? [] : new[] { _runTask })
                 .Where(task => !task.IsCompleted).ToArray();
             if (pending.Length == 0) DisposeServices();
             else _ = Task.WhenAll(pending).ContinueWith(_ => Application.Instance.AsyncInvoke(DisposeServices), TaskScheduler.Default);

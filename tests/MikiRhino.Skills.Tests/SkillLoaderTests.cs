@@ -89,6 +89,25 @@ public sealed class SkillLoaderTests
         Assert.Contains(result.Errors, error => error.Code == "skill.tooLarge");
         Assert.DoesNotContain("private-key-sentinel", JsonSerializer.Serialize(result.Errors));
     }
+
+    [Fact]
+    public void MultipleBuiltinCollectionsShareConflictRulesAndStillYieldToUserAndProjectScopes()
+    {
+        using var fixture = new SkillTestDirectory();
+        fixture.Write("builtin", "sync", "cad-sync", "/sync", "Core");
+        fixture.Write("parametric", "tower", "tower-form", "/tower", "Template");
+        fixture.Write("parametric", "duplicate", "cad-sync", "/sync", "Duplicate");
+        var builtIns = new[] { fixture.Root("builtin"), fixture.Root("parametric") };
+        var result = new SkillLoader().Load(builtIns);
+        Assert.Equal("skill.scopeConflict", Assert.Single(result.Errors).Code);
+        Assert.Equal(new[] { "Core", "Template" }, result.Skills.Select(skill => skill.Name));
+        fixture.Write("user", "tower", "tower-form", "/tower", "User template");
+        fixture.Write("project", "tower", "tower-form", "/tower", "Project template");
+        var overridden = new SkillLoader().Load(builtIns, fixture.Root("user"), fixture.Root("project"));
+        Assert.Equal(2, overridden.Skills.Count);
+        Assert.Equal("Project template", overridden.Skills.Single(skill => skill.Id == "tower-form").Name);
+        Assert.Equal(SkillScope.ProjectLocal, overridden.Skills.Single(skill => skill.Id == "tower-form").Scope);
+    }
 }
 
 internal sealed class SkillTestDirectory : IDisposable
