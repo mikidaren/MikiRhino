@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../MikiRhino.Core/MikiRhino.Core.csproj" />
+    <ProjectReference Include="../MikiRhino.Host.Abstractions/MikiRhino.Host.Abstractions.csproj" />
+    <ProjectReference Include="../MikiRhino.Agent/MikiRhino.Agent.csproj" />
+  </ItemGroup>
+</Project>
