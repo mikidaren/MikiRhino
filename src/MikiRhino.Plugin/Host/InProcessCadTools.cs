@@ -1,5 +1,8 @@
 using System.Text.Json;
 using MikiRhino.Host.Abstractions;
+using MikiRhino.Skills.Model;
+using MikiRhino.Tools.Grasshopper;
+using MikiRhino.Tools.Grasshopper.Localization;
 using Rhino;
 
 namespace MikiRhino.Plugin.Host;
@@ -8,7 +11,8 @@ namespace MikiRhino.Plugin.Host;
 public sealed class InProcessCadTools(RhinoCadHost host, RhinoPreviewConduit preview, string locale = "en") : IToolRegistry
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
-    private readonly IReadOnlyList<ToolDescriptor> _tools = InProcessToolDefinitions.ForLocale(locale);
+    private readonly IReadOnlyList<ToolDescriptor> _tools = InProcessToolDefinitions.ForLocale(locale)
+        .Concat(GrasshopperToolDefinitions.ForLocale(locale)).ToArray();
     public IReadOnlyList<ToolDescriptor> ListTools() => _tools;
 
     public Task<ToolCallResult> InvokeAsync(string name, JsonElement arguments, ToolExecutionContext context)
@@ -18,9 +22,11 @@ public sealed class InProcessCadTools(RhinoCadHost host, RhinoPreviewConduit pre
         {
             var descriptor = _tools.SingleOrDefault(tool => tool.Name == name)
                 ?? throw HostMessages.Error("host.invalidArguments", locale);
+            if (name is "gh_inspect_graph" or "gh_set_parameters" or "gh_patch_script_component")
+                return new GrasshopperToolsAdapter(host, locale).Invoke(name, ownedArguments, context.CancellationToken);
             ValidateArguments(descriptor, ownedArguments);
             return Dispatch(name, ownedArguments, context.CancellationToken);
-        }, context);
+        }, context, preserveCompletedResult: name is "gh_inspect_graph" or "gh_set_parameters" or "gh_patch_script_component");
     }
 
     public Task<ToolCallResult> InvokePythonSkillAsync(PythonSkillDispatch skill, JsonElement arguments, ToolExecutionContext context)
@@ -30,7 +36,14 @@ public sealed class InProcessCadTools(RhinoCadHost host, RhinoPreviewConduit pre
             .ExecuteSkill(skill, ownedArguments, context.CancellationToken), context);
     }
 
-    private Task<ToolCallResult> ExecuteOnUiThread(Func<ToolCallResult> invoke, ToolExecutionContext context)
+    public Task<ToolCallResult> InvokeGrasshopperSkillAsync(SkillDefinition skill, JsonElement arguments, ToolExecutionContext context)
+    {
+        var ownedArguments = arguments.Clone();
+        return ExecuteOnUiThread(() => new GrasshopperToolsAdapter(host, locale)
+            .InvokeSkill(skill, ownedArguments, context.CancellationToken), context, preserveCompletedResult: true);
+    }
+
+    private Task<ToolCallResult> ExecuteOnUiThread(Func<ToolCallResult> invoke, ToolExecutionContext context, bool preserveCompletedResult = false)
     {
         var completion = new TaskCompletionSource<ToolCallResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         void Execute()
@@ -41,14 +54,15 @@ public sealed class InProcessCadTools(RhinoCadHost host, RhinoPreviewConduit pre
                 if (context.DocumentSerial != host.DocumentSerial) throw HostMessages.Error("host.documentChanged", locale);
                 host.BoundDocument();
                 var result = invoke();
-                context.CancellationToken.ThrowIfCancellationRequested();
+                if (!preserveCompletedResult) context.CancellationToken.ThrowIfCancellationRequested();
                 completion.TrySetResult(result);
             }
             catch (OperationCanceledException) { completion.TrySetCanceled(context.CancellationToken); }
             catch (Exception exception)
             {
                 var key = exception.Data["i18nKey"] as string ?? "host.toolFailed";
-                completion.TrySetResult(new(false, JsonSerializer.Serialize(new { error = HostMessages.Text(key, locale), i18nKey = key }, JsonOptions)));
+                completion.TrySetResult(new(false, JsonSerializer.Serialize(new
+                { error = key.StartsWith("gh.", StringComparison.Ordinal) ? GhI18n.Text(key, locale) : HostMessages.Text(key, locale), i18nKey = key }, JsonOptions)));
             }
         }
         if (RhinoApp.InvokeRequired) RhinoApp.InvokeOnUiThread((Action)Execute);
