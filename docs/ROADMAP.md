@@ -39,8 +39,14 @@
 
 **Exit Gate**: All Sprint 2 domain engines & adapters pass 627 .NET + 50 Vitest unit tests (`0` warnings) on `main`; live Rhino 8/9 host demos queued for UAT alongside Milestone 3.
 
-### Milestone 3 — Differentiation & Global Launch (Sprint 3: `S3-01` – `S3-04`)
-- [ ] **S3-01 (`/openbim` Generalized Spatial Reviewer)**: Multi-storey polygonal OpenBIM project engine + deterministic circulation/opening/clash reviewer (`MikiRhino.OpenBim`).
-- [ ] **S3-02 (Compliant Optional IFC4 Add-on)**: On-demand external OCC-only (non-GPL) offline runtime with SHA-256 provenance validation & readback verification (`MikiRhino.Tools.Ifc`).
-- [ ] **S3-03 (Project Context & `/render`)**: Cross-file `.3dm` project manifest (`File3dm.Read`) + viewport display presets & batch captures (`MikiRhino.Tools.Project`).
-- [ ] **S3-04 (Benchmarks & Global Release Kit)**: 6-case reproducible AEC benchmark CLI (`MikiRhino.Benchmarks`), `QUICKSTART.md`, `FOOD4RHINO.md`, and `verify-release.ps1`, ready for Yak + Food4Rhino launch and head-to-head Reer AI evaluation.
+### Milestone 3 — Differentiation & Global Launch (Sprint 3: `S3-01` – `S3-04` — Code Complete)
+- [x] **S3-01 (`/openbim` Generalized Spatial Reviewer)**: Multi-storey polygonal OpenBIM project engine + deterministic circulation/opening/clash reviewer (`MikiRhino.OpenBim`) — `PR #24`.
+- [x] **S3-02 (Compliant Optional IFC4 Add-on)**: On-demand external OCC-only (non-GPL) offline runtime with SHA-256 provenance validation & readback verification (`MikiRhino.Tools.Ifc`) — `PR #25`.
+- [x] **S3-03 (Project Context & `/render`)**: Cross-file `.3dm` project manifest (`File3dm.Read`) + viewport display presets & batch captures (`MikiRhino.Tools.Project`) — `PR #23`.
+- [x] **S3-04 (Benchmarks & Global Release Kit)**: 6-case reproducible AEC benchmark CLI (`MikiRhino.Benchmarks`), `QUICKSTART.md`, `FOOD4RHINO.md`, and `verify-release.ps1` — `PR #26` (`792` .NET + `50` Vitest tests green, `6/6` offline-replay passing).
+
+### Milestone 4 — Commercial Polish, MCP Interop & Live Rhino 8/9 Launch (Sprint 4: `S4-01` – `S4-04`)
+- [ ] **S4-01 (Win PS 5.1 & macOS Keychain)**: Stock Windows PowerShell 5.1 compatibility for all scripts + `MacOsKeychainSecretStore` & `SecretStoreFactory`.
+- [ ] **S4-02 (Built-in Standard MCP Server)**: Loopback-only Streamable HTTP MCP hub (`MikiRhino.McpServer`) with Bearer token auth & `SafetyGate` enforcement.
+- [ ] **S4-03 (Commercial Panel UI)**: XSS-safe Markdown tables & code copy, viewport lightbox, Skills Explorer drawer, 1-click Undo Last Turn, and sanitized per-doc session history.
+- [ ] **S4-04 (`MikiRhinoSelfTest` Hardware UAT)**: Built-in non-destructive 7-step Rhino 8.20+/9 live self-test command + Food4Rhino/Yak launch readiness.
