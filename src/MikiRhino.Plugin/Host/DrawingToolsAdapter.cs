@@ -14,8 +14,9 @@ using Rhino.Geometry;
 namespace MikiRhino.Plugin.Host;
 
 /// <summary>Native drawing operations. Every document access rechecks the original active-document binding.</summary>
-public sealed class DrawingToolsAdapter(RhinoCadHost host, string locale = "en")
+public sealed partial class DrawingToolsAdapter(RhinoCadHost host, string locale = "en")
 {
+    private const string ScaleTag = "MikiRhino.Drawing.ScaleDenominator";
     private const string ViewTag = "MikiRhino.Drawing.View";
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
     private readonly List<Guid> _created = [];
@@ -30,9 +31,10 @@ public sealed class DrawingToolsAdapter(RhinoCadHost host, string locale = "en")
         _modified.Clear();
         var payload = name switch
         {
-            "drawing_create_section_cut" => CreateSection(args, cancellationToken),
+            "drawing_add_dimensions" => AddDimensions(args, cancellationToken),
+            "drawing_create_section" or "drawing_create_section_cut" => CreateSection(args, cancellationToken),
             "drawing_generate_make2d" => GenerateMake2D(args, cancellationToken),
-            "drawing_compose_layout" => ComposeLayout(args, cancellationToken),
+            "drawing_create_layout" or "drawing_compose_layout" => ComposeLayout(args, cancellationToken),
             "drawing_export_pdf" => ExportPdf(args, cancellationToken),
             _ => throw HostMessages.Error("host.invalidArguments", locale)
         };
@@ -59,15 +61,31 @@ public sealed class DrawingToolsAdapter(RhinoCadHost host, string locale = "en")
         using var transaction = host.BeginTransaction(DrawingI18n.Text("drawing.transaction", locale));
         using var attributes = new ObjectAttributes { Name = name, LayerIndex = Document.Layers.CurrentLayerIndex };
         Check(attributes.SetUserString("MikiRhino.Drawing.Section", orientation));
+        var includePoche = args.TryGetProperty("includePoche", out var enabled) && enabled.GetBoolean();
+        var pattern = args.TryGetProperty("pochePattern", out var patternArg) ? patternArg.GetString()! : "Solid";
+        var hatchIds = new List<Guid>();
+        if (includePoche)
+        {
+            var sources = args.TryGetProperty("objectIds", out _) ? Ids(args, "objectIds") :
+                RhinoCadHost.Objects(Document).Where(o => o.Visible && o.Attributes.Space == ActiveSpace.ModelSpace &&
+                    (o.Geometry is Brep { IsSolid: true } or Extrusion { IsSolid: true } || o is InstanceObject))
+                    .Select(o => o.Id).Take(257).ToArray();
+            Check(sources.Length is > 0 and <= 256, "drawing.geometryMissing");
+            Check(attributes.SetUserString("MikiRhino.Drawing.Poche", pattern));
+            var denominator = args.TryGetProperty("scaleDenominator", out var scaleArg) ? scaleArg.GetInt32() : 1;
+            Check(attributes.SetUserString(ScaleTag, denominator.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            hatchIds.AddRange(SectionHatches(sources, plane, plane, Transform.Identity, pattern, denominator, null, token));
+        }
         var id = Document.Objects.AddClippingPlane(plane, width, height, [viewport.Id], attributes);
         Check(id != Guid.Empty);
         var created = host.FindObject(id) as ClippingPlaneObject;
         Check(created is not null && created.ClippingPlaneGeometry.Plane.IsValid && created.Attributes.Name == name);
         token.ThrowIfCancellationRequested();
         _ = Document;
-        var payload = new { clippingPlaneId = id, name, plane = orientation, positionM = position.GetDouble(),
+        var payload = new { clippingPlaneId = id, hatchIds, name, plane = orientation, positionM = position.GetDouble(),
             direction = args.GetProperty("direction").GetString(), units = Document.ModelUnitSystem.ToString(),
             origin = new[] { plane.OriginX, plane.OriginY, plane.OriginZ }, normal = new[] { plane.Normal.X, plane.Normal.Y, plane.Normal.Z } };
+        _created.AddRange(hatchIds);
         _created.Add(id);
         transaction.Complete();
         return payload;
@@ -85,6 +103,8 @@ public sealed class DrawingToolsAdapter(RhinoCadHost host, string locale = "en")
         foreach (var item in geometry) bounds.Union(item.Geometry.GetBoundingBox(item.Transform));
         Check(bounds.IsValid, "drawing.geometryMissing");
         using var viewport = DrawingViewport(args, bounds, out var clips);
+        var pocheId = DrawingProductionPolicy.PochePlane(clips.Keys, id =>
+            host.FindObject(id).Attributes.GetUserString("MikiRhino.Drawing.Poche") is not null);
         var parameters = new HiddenLineDrawingParameters
         {
             AbsoluteTolerance = Document.ModelAbsoluteTolerance, Flatten = true,
@@ -92,7 +112,7 @@ public sealed class DrawingToolsAdapter(RhinoCadHost host, string locale = "en")
             IncludeTangentEdges = false, IncludeTangentSeams = false, OccludingSectionOption = true
         };
         parameters.SetViewport(viewport);
-        foreach (var plane in clips) parameters.AddClippingPlane(plane);
+        foreach (var plane in clips.Values) parameters.AddClippingPlane(plane);
         foreach (var item in geometry)
         {
             token.ThrowIfCancellationRequested();
@@ -147,6 +167,16 @@ public sealed class DrawingToolsAdapter(RhinoCadHost host, string locale = "en")
                     Math.Abs(box.Min.Z) <= Document.ModelAbsoluteTolerance && Math.Abs(box.Max.Z) <= Document.ModelAbsoluteTolerance);
             }
             token.ThrowIfCancellationRequested();
+            if (pocheId is { } clipId)
+            {
+                var clipping = (ClippingPlaneObject)host.FindObject(clipId);
+                if (clipping.Attributes.GetUserString("MikiRhino.Drawing.Poche") is { } pattern)
+                {
+                    var flatten = translate * Transform.PlanarProjection(Plane.WorldXY) * drawing.WorldToHiddenLine;
+                    Check(int.TryParse(clipping.Attributes.GetUserString(ScaleTag), out var denominator), "drawing.invalidScale");
+                    added.AddRange(SectionHatches(ids, clipping.ClippingPlaneGeometry.Plane, Plane.WorldXY, flatten, pattern, denominator, name, token));
+                }
+            }
             var payload = new { viewName = name, objectIds = added, sourceObjectIds = ids, clipped = clips.Count > 0,
                 counts = Enum.GetValues<LineWeightPreset>().ToDictionary(role => role.ToString(), role => curves.Count(c => c.Role == role)),
                 layers = layers.Keys.Select(role => LineStyleTable.Resolve(name, role)), units = Document.ModelUnitSystem.ToString() };
@@ -157,10 +187,9 @@ public sealed class DrawingToolsAdapter(RhinoCadHost host, string locale = "en")
         finally { foreach (var item in curves) item.Curve.Dispose(); }
     }
 
-    private ViewportInfo DrawingViewport(JsonElement args, BoundingBox bounds, out List<Plane> clips)
+    private ViewportInfo DrawingViewport(JsonElement args, BoundingBox bounds, out Dictionary<Guid, Plane> clips)
     {
         clips = [];
-        var clippingIds = new HashSet<Guid>();
         var hasName = args.TryGetProperty("namedView", out var named);
         var hasClip = args.TryGetProperty("clippingPlaneId", out var clipId);
         Check(hasName || hasClip, "drawing.viewMissing");
@@ -171,7 +200,7 @@ public sealed class DrawingToolsAdapter(RhinoCadHost host, string locale = "en")
             Check(index >= 0, "drawing.viewMissing");
             using var saved = Document.NamedViews[index];
             viewport = new ViewportInfo(saved.Viewport);
-            foreach (var id in saved.ClippingPlanesIds ?? []) if (clippingIds.Add(id)) clips.Add(ClippingPlane(id));
+            foreach (var id in saved.ClippingPlanesIds ?? []) if (!clips.ContainsKey(id)) clips.Add(id, ClippingPlane(id));
         }
         else viewport = new ViewportInfo();
         try
@@ -180,7 +209,7 @@ public sealed class DrawingToolsAdapter(RhinoCadHost host, string locale = "en")
             {
                 var id = Guid.Parse(clipId.GetString()!);
                 var plane = ClippingPlane(id);
-                if (clippingIds.Add(id)) clips.Add(plane);
+                clips.TryAdd(id, plane);
                 if (!hasName)
                 {
                     Check(viewport.ChangeToParallelProjection(true));
@@ -265,13 +294,25 @@ public sealed class DrawingToolsAdapter(RhinoCadHost host, string locale = "en")
         Check(Document.Layers.FindByFullPath($"Drawing Sheets::{name}", -1) < 0, "drawing.nameExists");
         var names = args.GetProperty("viewNames").EnumerateArray().Select(v => LineStyleTable.ValidateViewName(v.GetString()!)).ToArray();
         var views = names.Select(DrawingObjects).ToArray();
-        var boxes = views.Select(objects => { var box = BoundingBox.Empty; foreach (var item in objects) box.Union(item.Geometry.GetBoundingBox(true)); return box; }).ToArray();
+        var boxes = views.Select(objects => { var box = BoundingBox.Empty; foreach (var item in objects) box.Union(BoundsAtPrintScale(item)); return box; }).ToArray();
         var modelFactor = UnitFactor(Document.ModelUnitSystem, UnitSystem.Millimeters);
         var pageFactor = UnitFactor(UnitSystem.Millimeters, Document.PageUnitSystem);
-        var plan = SheetLayoutPlanner.Plan(Enum.Parse<PaperFormat>(args.GetProperty("paperFormat").GetString()!),
+        var format = Enum.Parse<PaperFormat>(args.GetProperty("paperFormat").GetString()!);
+        var preset = args.TryGetProperty("titleblockPreset", out var presetArg) ? presetArg.GetString() : "None";
+        Check(preset == "None" || preset == format.ToString(), "drawing.invalidPaper");
+        var annotationScales = views.SelectMany(view => view).Select(o => o.Attributes.GetUserString(ScaleTag))
+            .Where(s => s is not null).Distinct(StringComparer.Ordinal).ToArray();
+        int? denominator = args.TryGetProperty("scaleDenominator", out var scale) ? scale.GetInt32() : null;
+        Check(annotationScales.Length <= 1, "drawing.invalidScale");
+        if (annotationScales.Length == 1)
+        {
+            Check(int.TryParse(annotationScales[0], out var annotated) && (!denominator.HasValue || denominator == annotated), "drawing.invalidScale");
+            denominator = annotated;
+        }
+        var plan = SheetLayoutPlanner.Plan(format,
             Enum.Parse<PaperOrientation>(args.GetProperty("orientation").GetString()!),
             names.Select((viewName, i) => new DrawingViewExtent(viewName, boxes[i].Max.X - boxes[i].Min.X, boxes[i].Max.Y - boxes[i].Min.Y)).ToArray(),
-            modelFactor, args.TryGetProperty("scaleDenominator", out var scale) ? scale.GetInt32() : null);
+            modelFactor, denominator);
         RhinoPageView? page = null;
         var previousView = Document.Views.ActiveView;
         using var transaction = host.BeginTransaction(DrawingI18n.Text("drawing.transaction", locale));
@@ -304,10 +345,11 @@ public sealed class DrawingToolsAdapter(RhinoCadHost host, string locale = "en")
                 detail = (DetailViewObject)host.FindObject(detail.Id);
                 Check(detail.DetailGeometry.IsProjectionLocked && detail.DetailGeometry.IsParallelProjection &&
                     detail.TryGetPaperLength(1, out var measured) && Math.Abs(measured - paperLength) <= Math.Max(1, paperLength) * 1e-8);
+                VerifyDetailAnnotationSizes(detail, views[i], placement.Scale.Denominator, paperLength);
                 IsolateDetail(detail, views[i]);
                 details.Add(detail.Id);
             }
-            var annotationIds = AddTitleblock(page!, plan, name, args.TryGetProperty("title", out var title) ? title.GetString()! : name, pageFactor, sheetLayer);
+            var annotationIds = preset != "None" ? AddTemplate(page!, plan, args, pageFactor, sheetLayer) : AddTitleblock(page!, plan, name, args.TryGetProperty("title", out var title) ? title.GetString()! : name, pageFactor, sheetLayer);
             _ = Document;
             page!.SetPageAsActive();
             Check(page.PageIsActive && Math.Abs(page.PageWidth / pageFactor - plan.PageSize.WidthMillimeters) < 1e-6 &&
@@ -346,7 +388,7 @@ public sealed class DrawingToolsAdapter(RhinoCadHost host, string locale = "en")
     private RhinoObject[] DrawingObjects(string name)
     {
         var objects = RhinoCadHost.Objects(Document).Where(o => o.Attributes.GetUserString(ViewTag) == name).ToArray();
-        Check(objects.Length > 0 && objects.All(o => o.Visible && o.Attributes.Space == ActiveSpace.ModelSpace && o.Geometry is Curve curve && curve.IsValid), "drawing.geometryMissing");
+        Check(objects.Length > 0 && objects.All(o => o.Visible && o.Attributes.Space == ActiveSpace.ModelSpace && o.Geometry.IsValid && o.Geometry is Curve or Hatch or AnnotationBase), "drawing.geometryMissing");
         return objects;
     }
 

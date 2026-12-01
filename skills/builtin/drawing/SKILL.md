@@ -32,7 +32,7 @@ parameters:
 
 # Drawing Preparation
 
-License: MIT. This prompt skill orchestrates the four in-process drawing tools. Loading the skill does not modify the document or write a file.
+License: MIT. This prompt skill orchestrates the in-process drawing tools. Loading the skill does not modify the document or write a file.
 
 ## Establish the drawing basis
 
@@ -46,6 +46,8 @@ Record the design basis and project plan. Obtain explicit approval of dimensiona
 
 Call `drawing_create_section_cut` with a unique `name`, `plane`, `direction`, `widthM`, and `heightM`. For a plan (`plane: "xy"`), supply `elevationM`; for a vertical section (`"xz"` or `"yz"`), supply `offsetM`. Every position and clipping-plane display extent is in metres, even when the model uses millimetres, centimetres, feet, or another physical unit. Positive normals are +Z for xy, +Y for xz, and +X for yz; `direction: "negative"` reverses the normal. The clipping plane is infinite; its display rectangle does not crop the resulting drawing.
 
+For a filled cut, set `includePoche: true`, provide the solid source `objectIds` and select `Solid`, `ANSI31`, or `DiagonalCross`. Set the approved `scaleDenominator` for a line pattern to give it 3.175 mm spacing on paper. Inspect the returned hatches and verify any shaft or courtyard holes.
+
 Retain `clippingPlaneId`, the returned origin and normal, and the source object IDs. Confirm the plane is on the intended side of the model before continuing. Existing geometry and existing section objects are preserved.
 
 ## 2. Generate the 2D drawing
@@ -54,9 +56,13 @@ Call `drawing_generate_make2d` with a unique `viewName`, explicit `objectIds`, a
 
 Retain returned curve IDs and role counts. Inspect representative curves and expected section boundaries with `inspect_geometry`; distinguish an open section from an expected closed boundary. A zero cut count is evidence that must be checked against the intended plane. Output names are never silently reused or overwritten.
 
+For dimensions, call `drawing_add_dimensions` on the generated `viewName` before composing the sheet. Supply an edge, ordered `coordinatesM` relative to the view’s lower-left corner, and the approved `scaleDenominator`. Specify optional `levelsM`, `datumHeightM`, and `datumLabel` for elevations. Verify the returned objects after approval.
+
 ## 3. Compose the layout
 
 Call `drawing_compose_layout` with a unique `layoutName`, one to four generated `viewNames`, `paperFormat` (`A3`, `A2`, `A1`, `A0`, `ArchD`, or `Letter`), `orientation` (`Landscape` or `Portrait`), and the approved `scaleDenominator`. An optional `title` is printed in the titleblock. Omit the denominator only when automatic fitting was explicitly requested and approved.
+
+Choose a matching `titleblockPreset` for A3, A1, or ArchD and provide `projectName`, `drawingTitle`, and `sheetNumber` when a production titleblock is required.
 
 The planner reserves margins and a titleblock, searches non-overlapping detail arrangements, and converts physical lengths independently of model and page units. A requested scale that does not fit is rejected. Details show only their intended drawing, are set to the physical 1:N scale, and are locked. Review the returned paper dimensions, detail IDs, rectangles, and exact scales. Preserve `layoutId` for export; it identifies the page viewport, not a detail object.
 

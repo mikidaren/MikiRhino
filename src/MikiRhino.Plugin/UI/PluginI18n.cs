@@ -5,6 +5,8 @@ internal static class PluginI18n
     private static readonly IReadOnlyDictionary<string, (string En, string Zh)> Messages =
         new Dictionary<string, (string, string)>(StringComparer.Ordinal)
         {
+            ["panel.constraintsUnavailable"] = ("Open Pinned design constraints and replace the unreadable list before modeling.", "请打开“固定设计约束”并替换无法读取的列表后再建模。"),
+            ["panel.constraintsSaveFailed"] = ("The pinned constraints could not be saved.", "无法保存固定设计约束。"),
             ["panel.undoUnavailable"] = ("The last turn can no longer be undone safely. Review Rhino's undo history; the document or its undo records changed.", "无法安全撤销上一回合。文档或撤销记录已经改变，请检查 Rhino 的撤销历史。"),
             ["panel.undoCompleted"] = ("All committed batches from the last completed turn were undone. The next turn will re-evaluate the document.", "上一完成回合的全部已提交批次已撤销。下一回合将重新评估文档。"),
             ["panel.undoIncomplete"] = ("Undo stopped before all batches were reversed. Some batches may remain. Review the document and Rhino's undo history before continuing.", "撤销在全部批次完成前停止，部分批次可能仍保留。请检查文档及 Rhino 的撤销历史后再继续。"),

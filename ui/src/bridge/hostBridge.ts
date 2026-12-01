@@ -1,5 +1,5 @@
 import type {
-  BridgeEnvelope, GhWorkbenchState, HostToUiEvent, Locale, ParameterControls, SettingsSummary, SkillMetadata, UiToHostRequest,
+  BridgeEnvelope, DesignConstraint, GhWorkbenchState, HostToUiEvent, Locale, ParameterControls, SettingsSummary, SkillMetadata, UiToHostRequest,
 } from './protocol';
 import { t } from '../i18n';
 import { isViewportImage } from './viewportImage';
@@ -145,6 +145,16 @@ export function isGhWorkbenchState(value: unknown): value is GhWorkbenchState {
   return value.available || validatedNodes.length === 0 && !controlNames.size && card === undefined;
 }
 
+function constraints(value: unknown): boolean {
+  const ids = new Set<string>();
+  return boundedRows(value, 16, row => {
+    if (!only(row, 'id', 'label', 'ruleText', 'enabled', 'status') || typeof row.id !== 'string' ||
+      !/^[a-zA-Z0-9_-]{1,64}$/.test(row.id) || ids.has(row.id) || !boundedText(row.label, 256) || !boundedText(row.ruleText, 256) ||
+      /[\p{Cc}\p{Cf}]/u.test(row.label + row.ruleText) || typeof row.enabled !== 'boolean' || !['Unknown', 'Pass', 'Fail'].includes(String(row.status))) return false;
+    ids.add(row.id); return true;
+  });
+}
+
 function selection(value: unknown): boolean {
   const integer = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= 2147483647;
   const label = (s: unknown): s is string => typeof s === 'string' && s.length > 0 && s.length <= 120 && s.trim() === s && !/[\p{Cc}\p{Cf}]/u.test(s);
@@ -175,9 +185,17 @@ export function decodeHostEvent(input: unknown): HostToUiEvent | null {
   const payload = value.payload;
   let valid = false;
   switch (value.type) {
+    case 'constraintsUpdated':
+      valid = only(payload, 'documentId', 'constraints', 'constraintsUnavailable') && (payload.constraintsUnavailable === undefined || typeof payload.constraintsUnavailable === 'boolean') && boundedText(payload.documentId, 128) && constraints(payload.constraints); break;
+    case 'connectionTested':
+      valid = only(payload, 'ok', 'latencyMs', 'modelCount', 'message') && typeof payload.ok === 'boolean' &&
+        Number.isSafeInteger(payload.latencyMs) && count(payload.latencyMs) && Number.isSafeInteger(payload.modelCount) &&
+        count(payload.modelCount) && boundedText(payload.message, 256); break;
     case 'hydrated': {
       const summary = payload.settingsSummary;
-      valid = only(payload, 'locale', 'settingsSummary', 'models', 'skills', 'yolo', 'documentName', 'units', 'documentId', 'canUndoLastTurn', 'sessionSummary', 'selection') &&
+      valid = only(payload, 'locale', 'settingsSummary', 'models', 'skills', 'yolo', 'documentName', 'units', 'documentId', 'canUndoLastTurn', 'sessionSummary', 'selection', 'constraints', 'constraintsUnavailable') &&
+        (payload.constraintsUnavailable === undefined || typeof payload.constraintsUnavailable === 'boolean') &&
+        (payload.constraints === undefined || constraints(payload.constraints)) &&
         (payload.selection === undefined || selection(payload.selection)) &&
         (payload.locale === 'en' || payload.locale === 'zh-CN') &&
         typeof payload.yolo === 'boolean' && typeof payload.canUndoLastTurn === 'boolean' && strings(payload, 'documentName', 'units', 'documentId') &&
@@ -230,7 +248,7 @@ export function decodeHostEvent(input: unknown): HostToUiEvent | null {
     case 'runStateChanged':
       valid = only(payload, 'busy', 'outcome', 'canUndoLastTurn') && typeof payload.busy === 'boolean' && typeof payload.canUndoLastTurn === 'boolean' && (!payload.busy || !payload.canUndoLastTurn) && (payload.outcome === undefined || typeof payload.outcome === 'string'); break;
   }
-  return valid ? { type: value.type, payload } as HostToUiEvent : null;
+  return valid ? { type: value.type, payload, ...(value.type === 'connectionTested' ? { requestId: value.id } : {}) } as HostToUiEvent : null;
 }
 
 export function createHostBridge(receive: Receiver, browser: Window = window): HostBridge {
@@ -259,7 +277,7 @@ export function createHostBridge(receive: Receiver, browser: Window = window): H
     send(request) {
       if (disposed) throw new Error(t('bridge.sendFailed'));
       const envelope: BridgeEnvelope = {
-        kind: 'request', id: `ui-${Date.now().toString(36)}-${++sequence}`, type: request.type, payload: request.payload,
+        kind: 'request', id: request.type === 'testConnection' && request.requestId ? request.requestId : `ui-${Date.now().toString(36)}-${++sequence}`, type: request.type, payload: request.payload,
       };
       try {
         if (webview) webview.postMessage(envelope);
@@ -289,6 +307,7 @@ const mockSkills: SkillMetadata[] = [
 /** A deterministic demonstration host. Credentials are only reduced to a presence flag. */
 export function createMockBridge(receive: Receiver): HostBridge {
   let locale: Locale = 'en';
+  let mockConstraints: DesignConstraint[] = [];
   let yolo = false;
   let settings: SettingsSummary = {
     providerKind: 'OpenAiCompatible', baseUrl: 'https://api.openai.com/v1', modelId: 'preview-model', hasApiKey: false,
@@ -305,7 +324,7 @@ export function createMockBridge(receive: Receiver): HostBridge {
     emit({ type: 'messageCommitted', payload: { message: { id: nextId(), role, text } } });
   const hydrate = (): void => emit({
     type: 'hydrated', payload: {
-      locale, settingsSummary: { ...settings }, yolo, documentName: t('mock.document'), units: 'mm', documentId: 'mock-doc', canUndoLastTurn: false,
+      locale, settingsSummary: { ...settings }, constraints: mockConstraints, yolo, documentName: t('mock.document'), units: 'mm', documentId: 'mock-doc', canUndoLastTurn: false,
       models: [{ id: 'preview-model', displayName: t('mock.model'), providerKind: settings.providerKind }],
       skills: mockSkills.map((skill) => ({ ...skill })),
     },
@@ -327,6 +346,15 @@ export function createMockBridge(receive: Receiver): HostBridge {
       if (disposed) return;
       switch (request.type) {
         case 'ready': hydrate(); message(t('mock.welcome'), 'system'); break;
+        case 'testConnection':
+          emit({ type: 'connectionTested', requestId: request.requestId, payload: { ok: false, latencyMs: 0, modelCount: 0, message: t('settings.mockTest') } }); break;
+        case 'updateConstraints':
+          if (request.payload.documentId !== 'mock-doc' || !constraints(request.payload.constraints)) throw new Error(t('bridge.sendFailed'));
+          // The browser demo keeps the rules in memory; reject credential-like text before echoing it.
+          if (request.payload.constraints.some(row => /(?:sk[-_]|gh[pousr]_|github_pat_|AIza|AKIA|Bearer |secret|password|api.?key|https?:\/\/|[a-zA-Z0-9_-]{64})/i.test(row.id + ' ' + row.label + ' ' + row.ruleText)))
+            throw new Error(t('bridge.sendFailed'));
+          mockConstraints = request.payload.constraints.map(row => ({ ...row, status: 'Unknown' }));
+          emit({ type: 'constraintsUpdated', payload: { documentId: 'mock-doc', constraints: mockConstraints } }); break;
         case 'saveSettings':
           settings = { providerKind: request.payload.providerKind, baseUrl: request.payload.baseUrl,
             modelId: request.payload.modelId, hasApiKey: Boolean(request.payload.apiKey) || settings.hasApiKey };

@@ -59,7 +59,7 @@ public sealed class InProcessCadTools(RhinoCadHost host, RhinoPreviewConduit pre
             if (name is "project_link_files" or "project_query_linked_files" or "render_apply_viewport_style" or "render_capture_views")
                 return new ProjectAndRenderToolsAdapter(host, locale).Invoke(name, ownedArguments, context.CancellationToken);
             return Dispatch(name, ownedArguments, context.CancellationToken);
-        }, context, preserveCompletedResult: name is "options_present" or "options_preview" or "options_commit" or "options_discard" or "openbim_apply" or "project_link_files" or "render_apply_viewport_style" or "render_capture_views" or "drawing_export_pdf" or "gh_inspect_graph" or "gh_set_parameters" or "gh_patch_script_component" or "gh_build_graph" or "gh_patch_graph" or "gh_bake_outputs");
+        }, context, preserveCompletedResult: name is "options_present" or "options_preview" or "options_commit" or "options_discard" or "openbim_apply" or "project_link_files" or "render_apply_viewport_style" or "render_capture_views" or "drawing_export_pdf" or "drawing_create_section_cut" or "drawing_create_section" or "drawing_generate_make2d" or "drawing_compose_layout" or "drawing_create_layout" or "drawing_add_dimensions" or "gh_inspect_graph" or "gh_set_parameters" or "gh_patch_script_component" or "gh_build_graph" or "gh_patch_graph" or "gh_bake_outputs");
     }
 
     public Task<ToolCallResult> InvokePythonSkillAsync(PythonSkillDispatch skill, JsonElement arguments, ToolExecutionContext context,
@@ -148,6 +148,9 @@ public sealed class InProcessCadTools(RhinoCadHost host, RhinoPreviewConduit pre
                     host.CaptureViewportBase64(arguments.TryGetProperty("width", out var w) ? w.GetInt32() : 1280,
                         arguments.TryGetProperty("height", out var h) ? h.GetInt32() : 720));
             case "run_python_script": return new RhinoPythonRunner(host, locale, preview).Execute(arguments.GetProperty("code").GetString()!, cancellationToken);
+            case "drawing_add_dimensions":
+            case "drawing_create_section":
+            case "drawing_create_layout":
             case "drawing_create_section_cut":
             case "drawing_generate_make2d":
             case "drawing_compose_layout":

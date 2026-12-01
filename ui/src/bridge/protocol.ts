@@ -162,7 +162,12 @@ export interface ObjectDiff {
   deleted: DiffItem[];
 }
 
+export interface DesignConstraint { id: string; label: string; ruleText: string; enabled: boolean; status: 'Unknown' | 'Pass' | 'Fail' }
+export interface ConnectionTested { ok: boolean; latencyMs: number; modelCount: number; message: string }
+
 export type UiToHostRequest =
+  | { type: 'testConnection'; requestId?: string; payload: { providerKind: string; baseUrl: string; modelId: string; apiKey?: string } }
+  | { type: 'updateConstraints'; payload: { documentId: string; constraints: DesignConstraint[]; replaceUnreadable?: boolean } }
   | { type: 'ready'; payload: Record<string, never> }
   | { type: 'sendPrompt'; payload: { text: string; slashCommand?: string; architecturalMode: boolean; includeSelection?: boolean; documentId?: string; annotatedViewportImage?: string; markupNote?: string; cameraSummary?: string; markupCaptureId?: string; parametricMode?: boolean } }
   | { type: 'captureForMarkup'; payload: { width?: number; height?: number; documentId?: string } }
@@ -187,7 +192,9 @@ export type UiToHostRequest =
   | { type: 'refreshModels'; payload: Record<string, never> };
 
 export type HostToUiEvent =
-  | { type: 'hydrated'; payload: { locale: Locale; settingsSummary: SettingsSummary; models: ModelDescriptor[]; skills: SkillMetadata[]; yolo: boolean; documentName: string; units: string; canUndoLastTurn: boolean; documentId: string; sessionSummary?: SessionSummary[]; selection?: SelectionSummary } }
+  | { type: 'connectionTested'; requestId?: string; payload: ConnectionTested }
+  | { type: 'constraintsUpdated'; payload: { documentId: string; constraints: DesignConstraint[]; constraintsUnavailable?: boolean } }
+  | { type: 'hydrated'; payload: { locale: Locale; settingsSummary: SettingsSummary; models: ModelDescriptor[]; skills: SkillMetadata[]; yolo: boolean; documentName: string; units: string; canUndoLastTurn: boolean; documentId: string; sessionSummary?: SessionSummary[]; selection?: SelectionSummary; constraints?: DesignConstraint[]; constraintsUnavailable?: boolean } }
   | { type: 'selectionChanged'; payload: { selection: SelectionSummary } }
   | { type: 'markupCaptured'; payload: MarkupCaptured }
   | { type: 'parameterControls'; payload: ParameterControls }

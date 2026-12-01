@@ -18,6 +18,8 @@ public sealed class ModelingSession
 {
     private const int MaximumResponseCharacters = 4 * 1024 * 1024;
     private const int MaximumToolCalls = 64;
+    // The model receives plain text. Preserve comparison symbols and CJK inside the delimited JSON section.
+    private static readonly JsonSerializerOptions ConstraintJson = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
     private readonly Func<ProviderKind, IModelProvider> _resolveProvider;
     private readonly ISecretStore _secrets;
     private readonly IToolRegistry _tools;
@@ -83,6 +85,7 @@ public sealed class ModelingSession
         ArgumentNullException.ThrowIfNull(document);
         options ??= new();
         options.Validate();
+        options = options with { Constraints = DesignConstraint.Snapshot(options.Constraints) };
         if (string.IsNullOrWhiteSpace(prompt)) throw AgentI18n.Error("session.invalidPrompt", options.Locale);
         markup?.Validate();
         if (Interlocked.CompareExchange(ref _running, 1, 0) != 0) throw AgentI18n.Error("session.busy", options.Locale);
@@ -221,10 +224,15 @@ public sealed class ModelingSession
         string? reason = null;
         ChatUsage? usage = null;
         var received = false;
+        var apiKey = await _secrets.GetSecretAsync(config.ProfileId, cancellationToken).ConfigureAwait(false);
+        var rules = DesignConstraint.Snapshot(run.Options.Constraints, string.IsNullOrEmpty(apiKey) ? [] : [apiKey])
+            .Where(row => row.Enabled).Select(row => new { row.Label, row.RuleText }).ToArray();
+        if (rules.Length > 0)
+            request = request with { SystemPrompt = request.SystemPrompt + "\n" + AgentI18n.Text("session.constraintsPrompt", run.Options.Locale) +
+                "\n" + JsonSerializer.Serialize(rules, ConstraintJson) + "\n[/PINNED DESIGN CONSTRAINTS]" };
         var messageBytes = JsonSerializer.SerializeToUtf8Bytes(new { request.SystemPrompt,
             Messages = request.Messages.Select(message => new { message.Role, Content = message.Content.Select(part => (object)part).ToArray() }) }).LongLength;
         var schemaBytes = JsonSerializer.SerializeToUtf8Bytes(request.Tools).LongLength;
-        var apiKey = await _secrets.GetSecretAsync(config.ProfileId, cancellationToken).ConfigureAwait(false);
         run.Meter.StartModelCall(messageBytes, schemaBytes);
         try
         {

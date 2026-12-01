@@ -182,7 +182,7 @@ export function createComposer(send: SendRequest, dispatch: (action: StoreAction
 
   function submitPrompt() {
     const text = input.value.trim();
-    if (!text || busy) return;
+    if (!text || submit.disabled || busy) return;
     const command = text.split(/\s/, 1)[0]?.toLowerCase();
     const skill = skills.find((candidate) => candidate.slashCommand.toLowerCase() === command);
     error.hidden = true;
@@ -270,7 +270,7 @@ export function createComposer(send: SendRequest, dispatch: (action: StoreAction
       palette.setAttribute('aria-label', t('composer.slashCommands'));
       architectureText.textContent = t('composer.architecturalMode');
       submit.textContent = t('composer.send');
-      submit.disabled = busy;
+      submit.disabled = busy || state.constraintsUnavailable;
       submit.hidden = busy;
       stop.textContent = t('composer.stop');
       stop.hidden = !busy;

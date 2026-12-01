@@ -1,0 +1,56 @@
+[
+  {
+    "id": "openai",
+    "label": "OpenAI",
+    "labelZh": "OpenAI",
+    "providerKind": "OpenAiCompatible",
+    "defaultBaseUrl": "https://api.openai.com/v1",
+    "suggestedModelId": "gpt-4.1",
+    "requiresApiKey": true
+  },
+  {
+    "id": "anthropic",
+    "label": "Anthropic",
+    "labelZh": "Anthropic",
+    "providerKind": "Anthropic",
+    "defaultBaseUrl": "https://api.anthropic.com/v1",
+    "suggestedModelId": "claude-sonnet-4-6",
+    "requiresApiKey": true
+  },
+  {
+    "id": "gemini",
+    "label": "Google Gemini",
+    "labelZh": "Google Gemini",
+    "providerKind": "Gemini",
+    "defaultBaseUrl": "https://generativelanguage.googleapis.com/v1beta",
+    "suggestedModelId": "gemini-3.5-flash-lite",
+    "requiresApiKey": true
+  },
+  {
+    "id": "deepseek",
+    "label": "DeepSeek",
+    "labelZh": "DeepSeek",
+    "providerKind": "OpenAiCompatible",
+    "defaultBaseUrl": "https://api.deepseek.com/v1",
+    "suggestedModelId": "deepseek-flash",
+    "requiresApiKey": true
+  },
+  {
+    "id": "qwen",
+    "label": "Qwen (Singapore)",
+    "labelZh": "通义千问（新加坡）",
+    "providerKind": "OpenAiCompatible",
+    "defaultBaseUrl": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+    "suggestedModelId": "qwen-plus",
+    "requiresApiKey": true
+  },
+  {
+    "id": "ollama",
+    "label": "Ollama (Local)",
+    "labelZh": "Ollama（本地）",
+    "providerKind": "OpenAiCompatible",
+    "defaultBaseUrl": "http://localhost:11434/v1",
+    "suggestedModelId": "qwen3:8b",
+    "requiresApiKey": false
+  }
+]

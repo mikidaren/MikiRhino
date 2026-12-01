@@ -39,7 +39,7 @@ public sealed class SessionHistoryStore(string directory)
             .Select(entry => new SessionSummaryEntry(entry.Role, SanitizeText(entry.Text, known))).Where(entry => entry.Text.Length > 0).ToArray();
     }
 
-    private static string SanitizeText(string? text, IReadOnlyList<string> known)
+    internal static string SanitizeText(string? text, IReadOnlyList<string> known)
     {
         if (string.IsNullOrEmpty(text)) return string.Empty;
         // Large source content is omitted whole, never partially stored; bounds also cap regex work.

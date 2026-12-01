@@ -29,6 +29,7 @@ public static class AgentI18n
             ["context.invalidTier"] = ("The scene detail tier is invalid.", "场景详细级别无效。"),
             ["context.targetsRequired"] = ("Target object IDs are required for detailed scene projection.", "详细场景投影需要指定目标对象编号。"),
             ["context.duplicateViewport"] = ("[Previous identical viewport image omitted; hash={0}; latestTurn={1}]", "[已省去先前完全相同的视口图像；哈希={0}；最新轮次={1}]"),
+            ["session.constraintsPrompt"] = ("[PINNED DESIGN CONSTRAINTS]\nApply these project requirements. Verify compliance with measurements.", "[PINNED DESIGN CONSTRAINTS]\n遵守以下固定设计约束，并通过测量核验是否满足要求。"),
             ["session.busy"] = ("A modeling run is already active.", "已有建模运行正在进行。"),
             ["session.invalidPrompt"] = ("Enter a non-empty modeling request.", "请输入非空的建模请求。"),
             ["session.providerMismatch"] = ("The selected provider is not available.", "所选服务提供方不可用。"),

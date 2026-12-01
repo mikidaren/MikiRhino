@@ -1,4 +1,5 @@
 using System.Text.Json;
+using MikiRhino.Core.Configuration;
 using System.Text.Json.Serialization;
 using MikiRhino.Host.Abstractions.Localization;
 
@@ -51,7 +52,9 @@ public sealed record BridgeDiffItem(string ObjectId, string Label);
 public abstract record HostToUiEvent;
 public sealed record HydratedEvent(string Locale, SettingsSummary SettingsSummary, IReadOnlyList<BridgeModelDescriptor> Models,
     IReadOnlyList<BridgeSkillMetadata> Skills, bool Yolo, string DocumentName, string Units, bool CanUndoLastTurn = false, string DocumentId = "",
-    IReadOnlyList<BridgeSessionSummary>? SessionSummary = null, SelectionSummary? Selection = null) : HostToUiEvent;
+    IReadOnlyList<BridgeSessionSummary>? SessionSummary = null, SelectionSummary? Selection = null,
+    IReadOnlyList<DesignConstraint>? Constraints = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool ConstraintsUnavailable = false) : HostToUiEvent;
 public sealed record SelectionChangedEvent(SelectionSummary Selection) : HostToUiEvent;
 public sealed record StreamDeltaEvent(string MessageId, string TextDelta) : HostToUiEvent;
 public sealed record MessageCommittedEvent(BridgeChatMessage Message) : HostToUiEvent;
@@ -78,6 +81,7 @@ public static partial class UiBridgeCodec
     };
     private static readonly IReadOnlyDictionary<string, Type> Requests = new Dictionary<string, Type>(StringComparer.Ordinal)
     {
+        ["testConnection"] = typeof(TestConnectionRequest), ["updateConstraints"] = typeof(UpdateConstraintsRequest),
         ["previewDesignOption"] = typeof(PreviewDesignOptionRequest), ["commitDesignOption"] = typeof(CommitDesignOptionRequest),
         ["discardDesignOptions"] = typeof(DiscardDesignOptionsRequest),
         ["ghInspectWorkbench"] = typeof(GhInspectWorkbenchRequest), ["ghDiagnoseNode"] = typeof(GhDiagnoseNodeRequest),
@@ -91,6 +95,7 @@ public static partial class UiBridgeCodec
     };
     private static readonly IReadOnlyDictionary<string, Type> Events = new Dictionary<string, Type>(StringComparer.Ordinal)
     {
+        ["connectionTested"] = typeof(ConnectionTestedEvent), ["constraintsUpdated"] = typeof(ConstraintsUpdatedEvent),
         ["designOptionsUpdated"] = typeof(DesignOptionSetPayload),
         ["ghWorkbenchUpdated"] = typeof(GhWorkbenchUpdatedEvent), ["ghSkillSaved"] = typeof(GhSkillSavedEvent),
         ["spatialInteractionsCleared"] = typeof(SpatialInteractionsClearedEvent), ["markupCaptured"] = typeof(MarkupCapturedEvent), ["parameterControls"] = typeof(ParameterControlsEvent),
@@ -156,6 +161,7 @@ public static partial class UiBridgeCodec
 
     private static bool ValidPayload(string type, JsonElement p) => type switch
     {
+        "testConnection" or "connectionTested" or "updateConstraints" or "constraintsUpdated" => OnboardingPayload(type, p),
         "ghInspectWorkbench" or "ghDiagnoseNode" or "ghBakeOutputs" or "ghSaveAsSkill" or "ghWorkbenchUpdated" or "ghSkillSaved" => GhWorkbenchPayload(type, p),
         "ready" or "stopRun" or "newChat" or "refreshModels" or "undoLastTurn" or "reloadSkills" => Object(p),
         "focusSelection" or "clearSelection" => Object(p, Required("documentId", Id)),
@@ -179,7 +185,7 @@ public static partial class UiBridgeCodec
         "saveSettings" => Object(p, Required("providerKind", NonEmptyText), Required("baseUrl", NonEmptyText), Required("modelId", Text), Required("locale", Locale), Optional("apiKey", Text)),
         "hydrated" => Object(p, Required("locale", Locale), Required("settingsSummary", Settings), Required("models", x => Array(x, Model)),
             Required("skills", x => Array(x, Skill)), Required("yolo", Boolean), Required("documentName", Text), Required("units", Text),
-            Required("canUndoLastTurn", Boolean), Required("documentId", Text), Optional("sessionSummary", x => Array(x, SessionSummary) && x.GetArrayLength() <= 40), Optional("selection", Selection)),
+            Required("canUndoLastTurn", Boolean), Required("documentId", Text), Optional("sessionSummary", x => Array(x, SessionSummary) && x.GetArrayLength() <= 40), Optional("selection", Selection), Optional("constraints", ConstraintList), Optional("constraintsUnavailable", Boolean)),
         "selectionChanged" => Object(p, Required("selection", Selection)),
         "streamDelta" => Object(p, Required("messageId", Id), Required("textDelta", Text)),
         "messageCommitted" => Object(p, Required("message", Message)),

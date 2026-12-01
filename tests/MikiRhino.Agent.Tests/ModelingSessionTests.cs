@@ -11,7 +11,7 @@ using MikiRhino.Providers.Contracts;
 
 namespace MikiRhino.Agent.Tests;
 
-public sealed class ModelingSessionTests
+public sealed partial class ModelingSessionTests
 {
     private static readonly DocumentSnapshot Snapshot = new(42, "Model.3dm", "mm", 0.01, "Perspective", 4, 0);
     private static readonly ProviderEndpointConfig Endpoint = new(ProviderKind.OpenAiCompatible, "https://first.example/v1", "model");

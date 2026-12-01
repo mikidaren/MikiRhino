@@ -1,3 +1,4 @@
+import presets from '../../../src/MikiRhino.Core/Configuration/ProviderPresets.json';
 import type { Locale, SendRequest } from '../bridge/protocol';
 import { t } from '../i18n';
 import type { TranslationKey } from '../i18n/types';
@@ -29,6 +30,10 @@ export function createSettingsModal(send: SendRequest, dispatch: (action: StoreA
     label.append(caption, control);
     return label;
   }
+  const preset = document.createElement('select');
+  preset.name = 'preset';
+  preset.add(new Option('', 'custom'));
+  for (const item of presets) preset.add(new Option(item.label, item.id));
   const provider = document.createElement('select');
   provider.name = 'providerKind';
   for (const [value] of providers) provider.add(new Option('', value));
@@ -60,6 +65,33 @@ export function createSettingsModal(send: SendRequest, dispatch: (action: StoreA
   const refresh = document.createElement('button');
   refresh.type = 'button';
   refresh.dataset.action = 'refresh-models';
+  const test = document.createElement('button');
+  test.type = 'button'; test.dataset.action = 'test-connection';
+  const testStatus = document.createElement('span');
+  testStatus.setAttribute('role', 'status'); testStatus.className = 'connection-pill';
+  let pending = '';
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  function clearTest() {
+    clearTimeout(timeout); pending = ''; testStatus.textContent = ''; test.disabled = false;
+  }
+  preset.onchange = () => {
+    clearTest();
+    const item = presets.find(p => p.id === preset.value);
+    if (item) { provider.value = item.providerKind; baseUrl.value = item.defaultBaseUrl; model.value = item.suggestedModelId; }
+  };
+  for (const control of [provider, baseUrl, model, password]) control.oninput = () => {
+    clearTest(); if (control !== password) preset.value = 'custom';
+  };
+  test.onclick = () => {
+    clearTest();
+    if (!baseUrl.reportValidity()) return;
+    pending = 'probe-' + crypto.getRandomValues(new Uint32Array(4)).join('-'); test.disabled = true; testStatus.textContent = t('settings.testing');
+    timeout = setTimeout(() => { clearTest(); testStatus.textContent = t('settings.testFailed'); }, 10000);
+    try {
+      if (send({ type: 'testConnection', requestId: pending, payload: { providerKind: provider.value,
+        baseUrl: baseUrl.value.trim(), modelId: model.value.trim(), ...(password.value ? { apiKey: password.value } : {}) } }) === false) throw new Error();
+    } catch { clearTest(); testStatus.textContent = t('settings.testFailed'); }
+  };
   const save = document.createElement('button');
   save.type = 'submit';
   save.className = 'button-primary';
@@ -73,20 +105,23 @@ export function createSettingsModal(send: SendRequest, dispatch: (action: StoreA
   error.setAttribute('role', 'alert');
   error.className = 'error-banner';
   error.hidden = true;
-  form.append(heading, field('settings.provider', provider), field('settings.baseUrl', baseUrl),
+  form.append(heading, field('settings.preset', preset), field('settings.provider', provider), field('settings.baseUrl', baseUrl),
     field('settings.model', model), modelOptions, refresh, field('settings.apiKey', password),
-    keyHelp, keyStatus, field('settings.locale', locale), error, actions);
+    keyHelp, keyStatus, test, testStatus, field('settings.locale', locale), error, actions);
   element.append(form);
   let latestState: AppState | undefined;
   let previousFocus: HTMLElement | null = null;
 
   function loadNonSecretFields(state: AppState) {
+    clearTest();
+    preset.value = presets.find(p => p.defaultBaseUrl === state.settings.baseUrl && p.providerKind === state.settings.providerKind && p.suggestedModelId === state.settings.modelId)?.id ?? 'custom';
     provider.value = state.settings.providerKind;
     baseUrl.value = state.settings.baseUrl;
     model.value = state.settings.modelId;
     locale.value = state.locale;
   }
   function close() {
+    clearTest();
     password.value = '';
     element.hidden = true;
     previousFocus?.focus();
@@ -139,7 +174,16 @@ export function createSettingsModal(send: SendRequest, dispatch: (action: StoreA
     update(state: AppState) {
       if (element.hidden) loadNonSecretFields(state);
       else if (locale.value === latestState?.locale) locale.value = state.locale;
+      if (latestState && latestState.documentId !== state.documentId && !element.hidden) close();
+      if (latestState && (latestState.settings.providerKind !== state.settings.providerKind || latestState.settings.baseUrl !== state.settings.baseUrl)) clearTest();
+      if (pending && state.connectionTest?.requestId === pending) {
+        const result = state.connectionTest; clearTest();
+        testStatus.textContent = result.ok ? result.message + ' · ' + result.latencyMs + ' ms · ' + result.modelCount + ' ' + t('settings.models') : result.message;
+      }
       latestState = state;
+      preset.options[0].textContent = t('settings.custom');
+      for (const [i, item] of presets.entries()) preset.options[i + 1].textContent = state.locale === 'zh-CN' ? item.labelZh : item.label;
+      test.textContent = t('settings.test');
       heading.textContent = t('settings.title');
       for (const [caption, key] of labels) caption.textContent = t(key);
       for (const [index, [, key]] of providers.entries()) provider.options[index]!.textContent = t(key);
@@ -153,6 +197,6 @@ export function createSettingsModal(send: SendRequest, dispatch: (action: StoreA
       if (!error.hidden) error.textContent = t('settings.saveFailed');
       modelOptions.replaceChildren(...state.models.map((item) => new Option(item.displayName, item.id)));
     },
-    dispose() { password.value = ''; element.remove(); },
+    dispose() { clearTest(); password.value = ''; element.remove(); },
   };
 }
