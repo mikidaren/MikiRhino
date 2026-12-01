@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Runtime.InteropServices;
-using Eto.Drawing;
 using Eto.Forms;
 using MikiRhino.Agent.Metering;
 using MikiRhino.Agent.Safety;
@@ -17,7 +16,6 @@ using MikiRhino.Providers.Contracts;
 using MikiRhino.Skills.Catalog;
 using MikiRhino.Skills.Loading;
 using Rhino;
-using Rhino.UI;
 
 namespace MikiRhino.Plugin.UI;
 
@@ -41,9 +39,8 @@ public sealed class MikiRhinoPanel : Panel
     private ModelingSession? _session;
     private SafetyGate? _safety;
     private CancellationTokenSource? _runCancellation;
-    private Dialog? _runDialog;
     private Task? _runTask;
-    private bool _closingDialog;
+    private Guid _runId;
     private bool _busy;
     private bool _invalidated;
     private bool _disposed;
@@ -95,7 +92,12 @@ public sealed class MikiRhinoPanel : Panel
                     await UiThread.Run(() => { RequireHost().ZoomToObjects([Guid.Parse(focus.ObjectId)]); _preview!.Highlight(Guid.Parse(focus.ObjectId)); }).ConfigureAwait(false);
                     break;
                 case PreviewDiffRequest preview:
-                    await UiThread.Run(() => { if (_preview is not null) { if (preview.Enabled) _preview.SetPreview(PreviewItems()); else _preview.Clear(); } }).ConfigureAwait(false);
+                    await UiThread.Run(() =>
+                    {
+                        if (_preview is null || _invalidated) return;
+                        if (preview.Enabled) { _host!.RequirePreviewUnchanged(); _preview.SetPreview(PreviewItems()); }
+                        else _preview.Clear();
+                    }).ConfigureAwait(false);
                     break;
             }
         }
@@ -195,6 +197,7 @@ public sealed class MikiRhinoPanel : Panel
 
     private RhinoCadHost RequireHost()
     {
+        if (_invalidated) throw PluginI18n.Error("panel.newChatRequired", _settings.Locale);
         var document = RhinoDoc.ActiveDoc ?? throw PluginI18n.Error("panel.noDocument", _settings.Locale);
         if (_host is not null && _host.DocumentSerial != document.RuntimeSerialNumber)
             throw PluginI18n.Error("panel.newChatRequired", _settings.Locale);
@@ -213,42 +216,29 @@ public sealed class MikiRhinoPanel : Panel
     private async Task StartRunAsync(SendPromptRequest request)
     {
         await _configurationLock.WaitAsync().ConfigureAwait(false);
-        Dialog dialog;
-        RhinoDoc document;
+        Task run;
         try
         {
-            (dialog, document) = await UiThread.Run(() =>
+            run = await UiThread.Run(() =>
             {
                 RequireIdle();
-                if (_invalidated) throw PluginI18n.Error("panel.newChatRequired", _settings.Locale);
-                RequireHost();
-                var active = RhinoDoc.ActiveDoc!;
+                RequireHost().MonitorPreview(PreviewInvalidated);
                 _diff.Clear();
                 _preview!.ResetDiff();
                 Emit(new DiffUpdatedEvent([], [], []));
-                var window = new Dialog { Title = PluginI18n.Text("panel.runTitle", _settings.Locale), ClientSize = new Size(700, 760), Resizable = true };
-                window.Closing += (_, args) => { if (!_closingDialog) { args.Cancel = true; CancelRun(); } };
-                window.Shown += (_, _) => _runTask = Task.Run(() => RunTurnAsync(request));
+                _runCancellation = new CancellationTokenSource();
+                _runId = Guid.NewGuid();
+                _busy = true;
                 try
                 {
-                    _runTask = null;
-                    _closingDialog = false;
-                    _runCancellation = new CancellationTokenSource();
-                    _busy = true;
-                    Content = null;
-                    window.Content = _view;
-                    _runDialog = window;
                     Emit(new RunStateChangedEvent(true));
-                    return (window, active);
+                    // Only synchronous tools marshal onto Rhino's thread. The docked WebView never moves.
+                    _runTask = Task.Run(() => RunTurnAsync(request));
+                    return _runTask;
                 }
                 catch
                 {
-                    _closingDialog = true;
-                    window.Content = null;
-                    Content = _transportFailed ? TransportDiagnostic() : _view;
-                    window.Dispose();
-                    _runDialog = null;
-                    _runCancellation?.Dispose();
+                    _runCancellation.Dispose();
                     _runCancellation = null;
                     _busy = false;
                     Emit(new RunStateChangedEvent(false, "failed"));
@@ -257,47 +247,21 @@ public sealed class MikiRhinoPanel : Panel
             }).ConfigureAwait(false);
         }
         finally { _configurationLock.Release(); }
-        try
-        {
-            var modal = await UiThread.Run(() => dialog.ShowModalAsync(RhinoEtoApp.MainWindowForDocument(document))).ConfigureAwait(false);
-            await modal.ConfigureAwait(false);
-        }
-        finally
-        {
-            var activeTask = await UiThread.Run(() => { CancelRun(); return _runTask; }).ConfigureAwait(false);
-            try { if (activeTask is not null) await activeTask.ConfigureAwait(false); }
-            finally
-            {
-                await UiThread.Run(() =>
-                {
-                    _closingDialog = true;
-                    dialog.Content = null;
-                    if (!_disposed) Content = _transportFailed ? TransportDiagnostic() : _view;
-                    _runCancellation?.Dispose();
-                    _runCancellation = null;
-                    _busy = false;
-                    dialog.Dispose();
-                    _runDialog = null;
-                    if (activeTask is null || activeTask.IsFaulted) Emit(new RunStateChangedEvent(false, "failed"));
-                }).ConfigureAwait(false);
-            }
-        }
+        await run.ConfigureAwait(false);
     }
 
     private async Task RunTurnAsync(SendPromptRequest request)
     {
-        ITransactionScope? turn = null;
         var pendingText = new ConcurrentQueue<HostToUiEvent>();
         var outcome = "failed";
-        var cleanupSucceeded = false;
         try
         {
             var setup = await UiThread.Run(() =>
             {
                 var host = RequireHost();
+                host.RequirePreviewUnchanged();
                 var document = host.GetSnapshot();
-                turn = host.BeginModelingTurn(PluginI18n.Text("panel.runTitle", _settings.Locale));
-                return (Document: document, Settings: _settings, Session: _session!, Token: _runCancellation!.Token, Prompt: ExpandPrompt(request));
+                return (Document: document, Settings: _settings, Session: _session!, Token: _runCancellation!.Token, RunId: _runId, Prompt: ExpandPrompt(request));
             }).ConfigureAwait(false);
             var events = new ModelingSessionEvents
             {
@@ -307,44 +271,35 @@ public sealed class MikiRhinoPanel : Panel
                     if (message.Role == ChatRole.Tool) return;
                     var text = message.Role == ChatRole.User ? request.Text : string.Concat(message.Content.OfType<TextPart>().Select(part => part.Text));
                     var translated = new MessageCommittedEvent(new BridgeChatMessage(id, message.Role.ToString().ToLowerInvariant(), text));
-                    if (message.Role == ChatRole.Assistant) pendingText.Enqueue(translated); else QueueEvent(translated);
+                    if (message.Role == ChatRole.Assistant) pendingText.Enqueue(translated); else QueueEvent(translated, setup.RunId);
                 },
-                ToolStarted = (id, name) => QueueEvent(new ToolActivityEvent(id, name, "running", "")),
+                ToolStarted = (id, name) => QueueEvent(new ToolActivityEvent(id, name, "running", ""), setup.RunId),
                 ToolCompleted = (id, name, result) =>
                 {
-                    QueueEvent(new ToolActivityEvent(id, name, result.Success ? "done" : "error", PluginI18n.Text(result.Success ? "panel.toolDone" : "panel.toolError", setup.Settings.Locale)));
-                    _ = UpdateDiffAsync(result);
+                    QueueEvent(new ToolActivityEvent(id, name, result.Success ? "done" : "error", PluginI18n.Text(result.Success ? "panel.toolDone" : "panel.toolError", setup.Settings.Locale)), setup.RunId);
+                    _ = UpdateDiffAsync(result, setup.Token);
                 },
-                MetricsUpdated = metrics => QueueEvent(Metrics(metrics))
+                MetricsUpdated = metrics => QueueEvent(Metrics(metrics), setup.RunId)
             };
             var result = await setup.Session.RunAsync(setup.Prompt, setup.Settings.Endpoint, setup.Document,
                 new ModelingRunOptions(ArchitecturalMode: request.ArchitecturalMode, EnablePromptCaching: true, Locale: setup.Settings.Locale), events, setup.Token).ConfigureAwait(false);
             outcome = result.Outcome;
             await UiThread.Run(() =>
             {
-                if (outcome == "completed" && !setup.Token.IsCancellationRequested)
+                if (outcome == "completed" && !setup.Token.IsCancellationRequested && !_invalidated)
                 {
-                    turn!.Complete();
-                    turn.Dispose();
-                    turn = null;
-                    cleanupSucceeded = true;
+                    _host!.RequirePreviewUnchanged();
                     while (pendingText.TryDequeue(out var message)) Emit(message);
                     PublishPlan();
                 }
                 else
                 {
                     outcome = setup.Token.IsCancellationRequested ? "cancelled" : outcome;
-                    turn!.Dispose();
-                    turn = null;
-                    cleanupSucceeded = true;
                     _invalidated = true;
-                    _diff.Clear();
-                    _preview!.Clear();
-                    Emit(new DiffUpdatedEvent([], [], []));
-                    Message(PluginI18n.Text("panel.rolledBack", _settings.Locale), isError: true);
                 }
             }).ConfigureAwait(false);
         }
+        catch (OperationCanceledException) { outcome = "cancelled"; }
         catch (Exception)
         {
             outcome = "failed";
@@ -357,32 +312,26 @@ public sealed class MikiRhinoPanel : Panel
             {
                 try
                 {
-                    if (turn is not null) { turn.Dispose(); cleanupSucceeded = true; }
+                    if (outcome != "completed" || _invalidated)
+                    {
+                        if (outcome == "completed") outcome = "cancelled";
+                        _invalidated = true;
+                        _diff.Clear();
+                        _preview?.Dispose();
+                        // Session has stopped. Never reuse approvals or history derived from stale geometry.
+                        _session?.Clear();
+                        Emit(new DiffUpdatedEvent([], [], []));
+                        Message(PluginI18n.Text("panel.interrupted", _settings.Locale), isError: true);
+                    }
                 }
-                catch (Exception) { Message(PluginI18n.Text("panel.cleanupFailed", _settings.Locale), isError: true); }
                 finally
                 {
-                    try
-                    {
-                        if (!cleanupSucceeded || outcome != "completed")
-                        {
-                            _invalidated = true;
-                            _diff.Clear();
-                            // Disposal releases retained copies even after a programmatic document switch.
-                            _preview?.Dispose();
-                            Emit(new DiffUpdatedEvent([], [], []));
-                        }
-                        foreach (var approval in _approvals.Values) approval.TrySetCanceled();
-                        _approvals.Clear();
-                        Emit(new RunStateChangedEvent(false, outcome));
-                    }
-                    finally
-                    {
-                        _runCancellation?.Dispose();
-                        _runCancellation = null;
-                        _closingDialog = true;
-                        _runDialog?.Close();
-                    }
+                    foreach (var approval in _approvals.Values) approval.TrySetCanceled();
+                    _approvals.Clear();
+                    _runCancellation?.Dispose();
+                    _runCancellation = null;
+                    _busy = false;
+                    Emit(new RunStateChangedEvent(false, outcome));
                 }
             }).ConfigureAwait(false);
         }
@@ -403,6 +352,8 @@ public sealed class MikiRhinoPanel : Panel
         await UiThread.Run(() =>
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (_invalidated) throw PluginI18n.Error("panel.newChatRequired", _settings.Locale);
+            _host!.RequirePreviewUnchanged();
             _approvals.Add(request.ApprovalId, completion);
             Emit(new ApprovalRequestedEvent(request.ApprovalId, request.Kind.ToString(), request.Title, request.Description, request.NonBypassable));
         }).ConfigureAwait(false);
@@ -414,6 +365,12 @@ public sealed class MikiRhinoPanel : Panel
     private Task ResolveApprovalAsync(ResolveApprovalRequest request) => UiThread.Run(() =>
     {
         if (!_approvals.TryGetValue(request.ApprovalId, out var completion)) return;
+        if (_invalidated || _runCancellation?.IsCancellationRequested != false)
+        {
+            completion.TrySetCanceled();
+            return;
+        }
+        _host!.RequirePreviewUnchanged();
         if (request.Approved && request.Mode == "preview")
         {
             _preview?.SetPreview(PreviewItems());
@@ -423,13 +380,13 @@ public sealed class MikiRhinoPanel : Panel
         completion.TrySetResult(request.Approved);
     });
 
-    private async Task UpdateDiffAsync(ToolCallResult result)
+    private async Task UpdateDiffAsync(ToolCallResult result, CancellationToken runToken)
     {
         try
         {
             await UiThread.Run(() =>
             {
-                if (_disposed || !_busy) return;
+                if (_disposed || !_busy || _invalidated || runToken.IsCancellationRequested || _runCancellation?.Token != runToken) return;
                 _diff.Apply(result);
                 BridgeDiffItem[] Items(PreviewKind kind) => _diff.Items.Where(item => item.Kind == kind)
                     .Select(item => new BridgeDiffItem(item.ObjectId.ToString(), item.ObjectId.ToString())).ToArray();
@@ -457,6 +414,8 @@ public sealed class MikiRhinoPanel : Panel
                 RequireIdle();
                 _session?.Clear();
                 _session = null;
+                _runId = Guid.NewGuid();
+                _host?.Dispose();
                 _host = null;
                 _preview?.Dispose();
                 _preview = null;
@@ -476,10 +435,31 @@ public sealed class MikiRhinoPanel : Panel
         if (_busy) throw PluginI18n.Error("panel.busy", _settings.Locale);
     }
     private void CancelRun() => _runCancellation?.Cancel();
+
+    private void PreviewInvalidated()
+    {
+        if (_disposed || _invalidated) return;
+        _invalidated = true;
+        CancelRun();
+        foreach (var approval in _approvals.Values) approval.TrySetCanceled();
+        _approvals.Clear();
+        if (!_busy) _session?.Clear();
+        var invalidatedHost = _host;
+        var invalidatedPreview = _preview;
+        // Do not redraw or dispose geometry from inside a native object mutation callback.
+        Application.Instance.AsyncInvoke(() =>
+        {
+            if (_disposed || !_invalidated || !ReferenceEquals(_host, invalidatedHost)) return;
+            _diff.Clear();
+            invalidatedPreview?.Dispose();
+            Emit(new DiffUpdatedEvent([], [], []));
+            Message(PluginI18n.Text("panel.previewStale", _settings.Locale), isError: true);
+        });
+    }
+
     private void ActiveDocumentChanged(object? sender, DocumentEventArgs args)
     {
-        if (_busy) CancelRun();
-        if (_host is not null && RhinoDoc.ActiveDoc?.RuntimeSerialNumber != _host.DocumentSerial) _invalidated = true;
+        if (_host is not null && RhinoDoc.ActiveDoc?.RuntimeSerialNumber != _host.DocumentSerial) PreviewInvalidated();
         _ = HydrateAfterDocumentChangeAsync();
     }
     private async Task HydrateAfterDocumentChangeAsync()
@@ -488,8 +468,9 @@ public sealed class MikiRhinoPanel : Panel
         catch (Exception) { await ShowErrorAsync("panel.requestFailed").ConfigureAwait(false); }
     }
 
-    private void QueueEvent(HostToUiEvent message) => Application.Instance.AsyncInvoke(() =>
+    private void QueueEvent(HostToUiEvent message, Guid runId) => Application.Instance.AsyncInvoke(() =>
     {
+        if (_disposed || runId != _runId) return;
         try { Emit(message); } catch (Exception) { TransportUnavailable(); }
     });
     private static MetricsUpdatedEvent Metrics(ModelingRunMetrics value) => new(value.InputTokens, value.OutputTokens,
@@ -503,15 +484,16 @@ public sealed class MikiRhinoPanel : Panel
     private Task ShowErrorAsync(string key) => UiThread.Run(() => { if (!_disposed) Message(PluginI18n.Text(key, _settings.Locale), true); });
     private void TransportUnavailable()
     {
+        if (_transportFailed) return;
         _transportFailed = true;
         CancelRun();
         if (!_disposed)
         {
-            if (_runDialog is not null) _runDialog.Content = TransportDiagnostic();
-            else Content = TransportDiagnostic();
+            // Preserve the same docked WebView even when its native transport needs repair.
+            _view.LoadHtml("<!doctype html><html><body><p>" +
+                WebUtility.HtmlEncode(PluginI18n.Text("panel.transportUnavailable", _settings.Locale)) + "</p></body></html>");
         }
     }
-    private Label TransportDiagnostic() => new() { Text = PluginI18n.Text("panel.transportUnavailable", _settings.Locale), Wrap = WrapMode.Word };
 
     private static string EmbeddedHtml()
     {
@@ -530,9 +512,15 @@ public sealed class MikiRhinoPanel : Panel
             CancelRun();
             RhinoDoc.ActiveDocumentChanged -= ActiveDocumentChanged;
             _channel.Dispose();
-            if (_runTask is null || _runTask.IsCompleted) { _preview?.Dispose(); _router.Dispose(); }
-            else _ = _runTask.ContinueWith(_ => Application.Instance.AsyncInvoke(() => { _preview?.Dispose(); _router.Dispose(); }), TaskScheduler.Default);
+            if (_runTask is null || _runTask.IsCompleted) DisposeServices();
+            else _ = _runTask.ContinueWith(_ => Application.Instance.AsyncInvoke(DisposeServices), TaskScheduler.Default);
         }
         base.Dispose(disposing);
+    }
+
+    private void DisposeServices()
+    {
+        try { _preview?.Dispose(); }
+        finally { try { _host?.Dispose(); } finally { _router.Dispose(); } }
     }
 }

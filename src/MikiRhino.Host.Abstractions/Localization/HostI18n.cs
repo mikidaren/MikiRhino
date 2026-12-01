@@ -4,6 +4,16 @@ public static class HostI18n
 {
     private static readonly IReadOnlyDictionary<string, (string En, string Zh)> Messages = new Dictionary<string, (string, string)>
     {
+        ["host.mutation.invalidDocument"] = ("A nonzero document identity is required for mutation tracking.", "变更跟踪需要非零文档标识。"),
+        ["host.mutation.disposed"] = ("Document mutation tracking has ended.", "文档变更跟踪已结束。"),
+        ["host.mutation.activeScope"] = ("Finish the active host mutation before evaluating a preview.", "请先结束宿主变更，再评估预览。"),
+        ["host.mutation.stale"] = ("The document changed after preview evaluation. Evaluate it again before applying changes.", "文档在预览评估后已更改。应用变更前请重新评估。"),
+        ["host.mutation.noPreview"] = ("No evaluated preview is active.", "没有正在使用的已评估预览。"),
+        ["host.pythonSkill.unsafePath"] = ("The Python skill entry must be an existing regular file inside its validated skill directory.", "Python 技能入口必须是已验证技能目录中的现有常规文件。"),
+        ["host.pythonSkill.invalidScript"] = ("The Python skill must contain nonempty UTF-8 text within the script size limit.", "Python 技能必须包含大小限制内的非空 UTF-8 文本。"),
+        ["host.pythonSkill.invalidArguments"] = ("Python skill arguments must be a bounded JSON object with unique property names.", "Python 技能参数必须是大小受限且属性名唯一的 JSON 对象。"),
+        ["host.pythonSkill.readOnlyMutation"] = ("The read-only Python skill attempted to modify the document. Its transaction was rolled back.", "只读 Python 技能尝试修改文档，其事务已回滚。"),
+        ["host.pythonSkill.timeLimit"] = ("Python execution exceeded its synchronous time limit. Its transaction was rolled back.", "Python 执行超过同步时间限制，其事务已回滚。"),
         ["host.transaction.state"] = ("The transaction is not in a valid state for this operation.", "事务状态不允许此操作。"),
         ["host.transaction.cleanup"] = ("The transaction failed and its rollback also failed.", "事务失败，回滚也未成功。"),
         ["host.preview.invalid"] = ("The preview contains an invalid object or operation.", "预览包含无效对象或操作。"),

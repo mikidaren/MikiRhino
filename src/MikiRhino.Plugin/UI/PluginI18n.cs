@@ -6,15 +6,14 @@ internal static class PluginI18n
         new Dictionary<string, (string, string)>(StringComparer.Ordinal)
         {
             ["panel.title"] = ("MikiRhino", "MikiRhino"),
-            ["panel.runTitle"] = ("MikiRhino — modeling turn", "MikiRhino — 建模回合"),
             ["panel.missingBundle"] = ("Build the panel with npm ci && npm run build in ui/, then rebuild the plugin.", "请在 ui/ 中运行 npm ci && npm run build，然后重新构建插件。"),
             ["panel.transportUnavailable"] = ("The native WebView2 message channel is unavailable. Update or repair the Rhino WebView2 installation, then reopen this panel.", "原生 WebView2 消息通道不可用。请更新或修复 Rhino 的 WebView2 安装，然后重新打开面板。"),
             ["panel.requestFailed"] = ("The request could not be completed. Check the selected document and provider settings.", "请求未能完成。请检查当前文档和提供方设置。"),
             ["panel.noDocument"] = ("Open a Rhino document before starting a modeling turn.", "请先打开 Rhino 文档，再开始建模回合。"),
             ["panel.busy"] = ("Stop the current turn before changing settings or starting another conversation.", "请先停止当前回合，再更改设置或开始另一段对话。"),
-            ["panel.newChatRequired"] = ("Start a new chat before continuing after a document change or a rolled-back turn.", "文档切换或回合回滚后，请先新建对话再继续。"),
-            ["panel.rolledBack"] = ("The modeling turn did not complete. Its document edits were rolled back. Start a new chat before continuing.", "建模回合未完成，文档修改已回滚。请先新建对话再继续。"),
-            ["panel.cleanupFailed"] = ("The document transaction could not be finalized safely. Inspect the document and its undo history before starting a new chat.", "文档事务未能安全结束。请检查文档及其撤销历史，然后新建对话。"),
+            ["panel.newChatRequired"] = ("Start a new chat to re-evaluate the document after an external edit, document switch or interrupted turn.", "外部编辑、文档切换或回合中断后，请新建对话重新评估文档。"),
+            ["panel.interrupted"] = ("The turn stopped before completion. Earlier committed CAD batches remain in the document; review them and the undo history, then start a new chat.", "回合在完成前停止。此前已提交的 CAD 批次仍保留在文档中；请检查这些修改及撤销历史，然后新建对话。"),
+            ["panel.previewStale"] = ("The document changed outside this run. The preview and pending approvals are invalid. Earlier committed batches and your manual edits remain; start a new chat to re-evaluate the document.", "文档在本轮操作之外发生变化，预览和待处理审批已失效。此前已提交的批次及您的手工修改均保留；请新建对话重新评估文档。"),
             ["panel.previewCurrent"] = ("The preview shows the currently known object diff. Pending Python code is executed only after Apply; this preview does not execute it.", "预览显示当前已知对象差异。待审批的 Python 代码仅在应用后执行；此预览不会运行代码。"),
             ["panel.settingsSaved"] = ("Provider settings saved. Credentials are bound to this provider and endpoint.", "提供方设置已保存。凭据绑定于此提供方和端点。"),
             ["panel.toolDone"] = ("Tool completed; inspect the result before accepting the turn.", "工具已完成；请检查结果后再接受此回合。"),

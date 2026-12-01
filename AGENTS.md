@@ -21,7 +21,7 @@ This repository is engineered through strict spec-driven development. Every AI c
 | `src/MikiRhino.Host.Abstractions` | `net8.0` | `ICadHost`, `ITransactionScope`, `IPreviewConduit`, `IToolRegistry`, `DocumentSnapshot` (**ZERO `RhinoCommon` dependency**) |
 | `src/MikiRhino.Agent` | `net8.0` | `ModelingSession`, `ProjectWorkflow`, `ModelingContextProjection`, `ModelingRunMeter`, `ChatUsage`, `SafetyGate` |
 | `src/MikiRhino.Skills` | `net8.0` | Open Miki Skills (`SKILL.md`) parser, validator, catalog, slash-command & tool projection |
-| `src/MikiRhino.Plugin` | `net8.0-windows` (`EnableWindowsTargeting=true`) | Composition root, dual-target via `RhinoTarget` (`rh8` default referencing `RhinoCommon 8.11.24254.15001`, which loads natively in both Rhino 8.11+ and Rhino 9; `rh9` referencing `RhinoCommon 9.0.26132.12305-wip`, both with `ExcludeAssets="runtime"`), In-Process Tool Host, Eto Panel & WebView |
+| `src/MikiRhino.Plugin` | `net8.0-windows` (`EnableWindowsTargeting=true`) | Composition root, dual-target via `RhinoTarget` (`rh8` default referencing `RhinoCommon 8.21.25188.17001`; `rh9` referencing `RhinoCommon 9.0.26300.9401`, both with `ExcludeAssets="runtime"`), In-Process Tool Host, docked Eto Panel & WebView. Minimum runtime: Rhino 8.20+ (.NET 8 default) or Rhino 9; default SDK and Yak distribution target Rhino 8.21+ |
 | `ui/` | Node 22 / Vite + TS | Modular embedded panel UI compiled into single-file `dist/index.html`, full i18n (`en` default + `zh-CN`) |
 | `skills/builtin/` | Markdown + Metadata | Built-in architectural skills (`sync`, `drawing`, `audit`) |
 | `tests/` | `net8.0` + Vitest | Unit & contract tests mirroring each project |
@@ -40,7 +40,7 @@ This repository is engineered through strict spec-driven development. Every AI c
 
 1. **NO RhinoAI Reflection / `_MCPStart` Dependency**: Core CAD inspection and modeling MUST execute in-process via `ICadHost` and `RhinoCommon`. Never call `Rhino.AI.RhinoAIHost` via reflection or shell out to `_MCPStart` for core functionality.
 2. **Explicit Document Binding**: Generated or embedded Rhino scripts MUST bind the target document explicitly (`__rhino_doc__` / `RhinoDoc` serial verification). NEVER rely on `scriptcontext.doc` or implicit `rhinoscriptsyntax` document state.
-3. **Atomic Undo Transactions**: Every modifying CAD operation MUST run inside an explicit `ITransactionScope` (`BeginUndoRecord` / `EndUndoRecord`) that guarantees rollback/cleanup on exception or cancellation.
+3. **Atomic Undo Transactions**: Every modifying CAD commit batch MUST run inside an explicit `ITransactionScope` (`BeginUndoRecord` / `EndUndoRecord`) that guarantees rollback/cleanup on exception or cancellation. Never hold an Undo record across a model request or asynchronous approval wait. The panel stays docked; `DocumentMutationGuard` invalidates pending previews after external object edits. Earlier committed batches remain after a later cancellation or stale-preview abort.
 4. **Secret Isolation**: Raw API keys MUST NEVER enter `panel.html` / WebView state, LLM prompts, structured logs, telemetry, or diagnostics. All secrets live behind `ISecretStore`.
 5. **Network & Config Security**:
    - Remote endpoints MUST use `https://`; `http://` is permitted ONLY for loopback (`localhost`, `127.0.0.1`, `::1`).

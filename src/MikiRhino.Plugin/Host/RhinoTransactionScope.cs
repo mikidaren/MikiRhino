@@ -3,30 +3,26 @@ using Rhino;
 
 namespace MikiRhino.Plugin.Host;
 
-/// <summary>One lazily opened undo record shared by all modifying tools in a modal modeling turn.</summary>
+/// <summary>Owns one synchronous CAD commit batch. Never retain this scope across an await or user interaction.</summary>
 public sealed class RhinoTransactionScope : ITransactionScope
 {
     private readonly RhinoDoc _document;
     private readonly uint _expectedSerial;
     private readonly string _locale;
     private readonly Action? _onClosed;
-    private readonly bool _lazy;
     private readonly TransactionLifecycle _lifecycle;
     private uint _record;
     private bool _markerAdded;
-    private int _nested;
-    private string _description = string.Empty;
     private bool _closed;
     private bool _released;
 
     internal RhinoTransactionScope(RhinoDoc document, uint expectedSerial, string locale,
-        bool lazy = false, Action? onClosed = null)
+        Action? onClosed = null)
     {
         _document = document;
         _expectedSerial = expectedSerial;
         _locale = locale;
         _onClosed = onClosed;
-        _lazy = lazy;
         _lifecycle = new TransactionLifecycle(BeginCore, () => Finish(false), () => Finish(true));
     }
 
@@ -42,61 +38,22 @@ public sealed class RhinoTransactionScope : ITransactionScope
         }
     }
 
-    internal ITransactionScope BeginNested(string description)
-    {
-        var entered = false;
-        var nested = new TransactionLifecycle(_ =>
-        {
-            EnsureRecord();
-            _nested++;
-            entered = true;
-        }, () =>
-        {
-            GuardOwnership();
-            _nested--;
-            entered = false;
-        }, () =>
-        {
-            if (entered) { _nested--; entered = false; }
-            // Poison this turn but retain host ownership until the outer caller disposes it.
-            _lifecycle.Dispose();
-        });
-        nested.Begin(description);
-        return nested;
-    }
-
     private void BeginCore(string description)
     {
         RhinoCadHost.RequireDocument(_expectedSerial, _locale);
-        _description = description;
-        if (!_lazy) EnsureRecord();
-    }
-
-    private void EnsureRecord()
-    {
         if (_closed) throw HostMessages.Error("host.undoOwnershipLost", _locale);
-        RhinoCadHost.RequireDocument(_expectedSerial, _locale);
-        if (_record != 0) { GuardOwnership(); return; }
         if (_document.CurrentUndoRecordSerialNumber != 0 || !_document.UndoRecordingEnabled)
             throw HostMessages.Error("host.undoUnavailable", _locale);
-        _record = _document.BeginUndoRecord(_description);
+        _record = _document.BeginUndoRecord(description);
         if (_record == 0) throw HostMessages.Error("host.undoUnavailable", _locale);
         // A marker makes even a failed/no-op script's record nonempty. Rollback must never undo a prior user action.
-        _markerAdded = _document.AddCustomUndoEvent(_description, static (_, _) => { });
+        _markerAdded = _document.AddCustomUndoEvent(description, static (_, _) => { });
         if (!_markerAdded) throw HostMessages.Error("host.undoUnavailable", _locale);
-    }
-
-    private void GuardOwnership()
-    {
-        RhinoCadHost.RequireDocument(_expectedSerial, _locale);
-        if (_record == 0 || _document.CurrentUndoRecordSerialNumber != _record)
-            throw HostMessages.Error("host.undoOwnershipLost", _locale);
     }
 
     private void Finish(bool rollback)
     {
         if (_closed) return;
-        if (_nested != 0) throw HostMessages.Error("host.transactionActive", _locale);
         if (RhinoApp.InvokeRequired) throw HostMessages.Error("host.uiThreadRequired", _locale);
         if (!rollback) RhinoCadHost.RequireDocument(_expectedSerial, _locale);
         try
