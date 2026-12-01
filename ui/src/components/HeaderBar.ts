@@ -1,0 +1,110 @@
+import type { Locale, SendRequest } from '../bridge/protocol';
+import { setLocale, t } from '../i18n';
+import type { AppState, StoreAction } from '../state/store';
+
+const providers = ['OpenAiCompatible', 'Anthropic', 'Gemini', 'MagpieGateway'] as const;
+
+export function createHeaderBar(
+  send: SendRequest,
+  dispatch: (action: StoreAction) => void,
+  openSettings: () => void,
+) {
+  const element = document.createElement('header');
+  element.className = 'header-bar';
+  const brand = document.createElement('div');
+  brand.className = 'header-brand';
+  const title = document.createElement('h1');
+  const subtitle = document.createElement('p');
+  const actions = document.createElement('div');
+  actions.className = 'header-actions';
+  const localeButton = document.createElement('button');
+  const settingsButton = document.createElement('button');
+  const newChatButton = document.createElement('button');
+  for (const button of [localeButton, settingsButton, newChatButton]) button.type = 'button';
+  localeButton.className = 'quiet-button locale-button';
+  settingsButton.className = 'quiet-button';
+  newChatButton.className = 'quiet-button';
+  const selectors = document.createElement('div');
+  selectors.className = 'header-selectors';
+  const providerLabel = document.createElement('label');
+  const providerCaption = document.createElement('span');
+  const provider = document.createElement('select');
+  provider.name = 'header-provider';
+  const modelLabel = document.createElement('label');
+  const modelCaption = document.createElement('span');
+  const model = document.createElement('select');
+  model.name = 'header-model';
+  const context = document.createElement('p');
+  context.className = 'document-context';
+  brand.append(title, subtitle);
+  actions.append(localeButton, settingsButton, newChatButton);
+  providerLabel.append(providerCaption, provider);
+  modelLabel.append(modelCaption, model);
+  selectors.append(providerLabel, modelLabel);
+  element.append(brand, actions, selectors, context);
+  let current: AppState | undefined;
+
+  function save(providerKind: string, modelId: string, locale: Locale) {
+    if (!current) return;
+    send({ type: 'saveSettings', payload: {
+      providerKind, baseUrl: current.settings.baseUrl, modelId, locale,
+    } });
+  }
+
+  settingsButton.addEventListener('click', openSettings);
+  localeButton.addEventListener('click', () => {
+    if (!current) return;
+    const locale = current.locale === 'en' ? 'zh-CN' : 'en';
+    setLocale(locale);
+    dispatch({ type: 'localeChanged', payload: { locale } });
+    save(current.settings.providerKind, current.settings.modelId, locale);
+  });
+  newChatButton.addEventListener('click', () => {
+    if (!current || current.busy) return;
+    send({ type: 'newChat', payload: {} });
+    dispatch({ type: 'chatCleared', payload: {} });
+  });
+  provider.addEventListener('change', () => {
+    if (!current || current.busy) return;
+    const providerKind = provider.value;
+    const modelId = current.models.find(item => item.providerKind === providerKind)?.id ?? '';
+    save(providerKind, modelId, current.locale);
+  });
+  model.addEventListener('change', () => {
+    if (current && !current.busy) save(current.settings.providerKind, model.value, current.locale);
+  });
+
+  return {
+    element,
+    update(state: AppState) {
+      current = state;
+      title.textContent = t('header.title');
+      subtitle.textContent = t('header.subtitle');
+      localeButton.textContent = t(state.locale === 'en' ? 'header.switchToChinese' : 'header.switchToEnglish');
+      localeButton.setAttribute('aria-label', t('header.switchLanguage'));
+      localeButton.lang = state.locale === 'en' ? 'zh-CN' : 'en';
+      settingsButton.textContent = t('header.settings');
+      newChatButton.textContent = t('header.newChat');
+      newChatButton.disabled = state.busy;
+      providerCaption.textContent = t('header.provider');
+      modelCaption.textContent = t('header.model');
+      provider.replaceChildren(...providers.map(kind => new Option(t(`provider.${kind}`), kind)));
+      if (!providers.some(kind => kind === state.settings.providerKind)) {
+        provider.add(new Option(state.settings.providerKind, state.settings.providerKind));
+      }
+      provider.value = state.settings.providerKind;
+      provider.disabled = state.busy;
+      const available = state.models.filter(item => item.providerKind === state.settings.providerKind);
+      model.replaceChildren(new Option(t('header.chooseModel'), ''),
+        ...available.map(item => new Option(item.displayName, item.id)));
+      if (state.settings.modelId && !available.some(item => item.id === state.settings.modelId)) {
+        model.add(new Option(state.settings.modelId, state.settings.modelId));
+      }
+      model.value = state.settings.modelId;
+      model.disabled = state.busy;
+      context.textContent = t('header.document', {
+        name: state.documentName || t('header.noDocument'), units: state.units,
+      });
+    },
+  };
+}
