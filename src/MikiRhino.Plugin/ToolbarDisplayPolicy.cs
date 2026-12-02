@@ -9,7 +9,6 @@ internal static class ToolbarDisplayPolicy
         if (visible.HasValue) return visible.Value;
         if (!hasToolbar()) return false;
 
-        return runScript("_-ShowToolbar \"MikiRhino.Plugin\" \"MikiRhino\" _Enter", false)
-            || runScript("_-Toolbar _Collection \"MikiRhino.Plugin\" _Toolbar \"MikiRhino\" _Show _Enter", false);
+        return runScript("_-ShowToolbar \"MikiRhino\"", false);
     }
 }

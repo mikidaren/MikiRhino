@@ -21,7 +21,7 @@ public sealed class ToolbarDisplayPolicyTests
     }
 
     [Fact]
-    public void MissingGroupShowsExistingToolbarWithPreferredCommand()
+    public void MissingGroupShowsExistingToolbarWithSingleArgumentCommand()
     {
         var groupChecked = false;
         var toolbarChecked = false;
@@ -46,39 +46,46 @@ public sealed class ToolbarDisplayPolicyTests
         Assert.True(toolbarChecked);
         Assert.Collection(scripts, call =>
         {
-            Assert.Equal("_-ShowToolbar \"MikiRhino.Plugin\" \"MikiRhino\" _Enter", call.Script);
+            Assert.Equal("_-ShowToolbar \"MikiRhino\"", call.Script);
             Assert.False(call.Echo);
         });
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void PreferredCommandFailureReturnsFallbackResult(bool fallbackSucceeds)
+    [InlineData(true, true, true)]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, true)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    [InlineData(false, false, false)]
+    [InlineData(null, true, true)]
+    [InlineData(null, true, false)]
+    [InlineData(null, false, true)]
+    [InlineData(null, false, false)]
+    public void EveryPathAvoidsModalToolbarCommands(bool? groupVisible, bool toolbarExists, bool scriptSucceeds)
     {
         var scripts = new List<(string Script, bool Echo)>();
 
         var result = ToolbarDisplayPolicy.TryShow(
-            showGroup: () => null,
-            hasToolbar: () => true,
+            showGroup: () => groupVisible,
+            hasToolbar: () => toolbarExists,
             runScript: (script, echo) =>
             {
                 scripts.Add((script, echo));
-                return scripts.Count == 2 && fallbackSucceeds;
+                Assert.DoesNotContain("_Toolbar", script, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("_-Toolbar", script, StringComparison.OrdinalIgnoreCase);
+                return scriptSucceeds;
             });
 
-        Assert.Equal(fallbackSucceeds, result);
-        Assert.Collection(scripts,
-            call =>
-            {
-                Assert.Equal("_-ShowToolbar \"MikiRhino.Plugin\" \"MikiRhino\" _Enter", call.Script);
-                Assert.False(call.Echo);
-            },
-            call =>
-            {
-                Assert.Equal("_-Toolbar _Collection \"MikiRhino.Plugin\" _Toolbar \"MikiRhino\" _Show _Enter", call.Script);
-                Assert.False(call.Echo);
-            });
+        Assert.Equal(groupVisible ?? (toolbarExists && scriptSucceeds), result);
+        Assert.Equal(groupVisible is null && toolbarExists ? 1 : 0, scripts.Count);
+        Assert.All(scripts, call =>
+        {
+            Assert.Equal("_-ShowToolbar \"MikiRhino\"", call.Script);
+            Assert.False(call.Echo);
+        });
     }
 
     [Fact]
