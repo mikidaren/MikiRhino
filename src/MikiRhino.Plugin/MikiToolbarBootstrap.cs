@@ -6,6 +6,7 @@ namespace MikiRhino.Plugin;
 
 internal static class MikiToolbarBootstrap
 {
+    private static readonly Guid ToolbarId = new("ea14d731-d8e3-4e39-92d3-e5f743e4e901");
     private static SettingsStore? _store;
     private static Task<WorkspaceSettings?>? _settingsLoad;
     private static bool _subscribed;
@@ -72,10 +73,29 @@ internal static class MikiToolbarBootstrap
         var files = RhinoApp.ToolbarFiles;
         var file = files.FindByName("MikiRhino.Plugin", true) ?? files.FindByPath(path)
             ?? (File.Exists(path) ? files.Open(path) : null);
-        var group = file?.GetGroup("MikiRhino");
-        if (group is null) return false;
-        group.Visible = true;
-        return group.Visible;
+        if (file is null) return false;
+
+        return ToolbarDisplayPolicy.TryShow(
+            showGroup: () =>
+            {
+                var group = file.GetGroup("MikiRhino");
+                if (group is null) return null;
+                group.Visible = true;
+                return group.Visible;
+            },
+            hasToolbar: () =>
+            {
+                // Rhino 8 can expose the loaded toolbar without exposing any toolbar groups.
+                for (var index = 0; index < file.ToolbarCount; index++)
+                {
+                    var toolbar = file.GetToolbar(index);
+                    if (toolbar is not null && (toolbar.Id == ToolbarId
+                        || string.Equals(toolbar.Name, "MikiRhino", StringComparison.Ordinal)))
+                        return true;
+                }
+                return false;
+            },
+            runScript: (script, echo) => RhinoApp.RunScript(script, echo));
     }
 
     private static SettingsStore CreateStore() => new(Path.Combine(

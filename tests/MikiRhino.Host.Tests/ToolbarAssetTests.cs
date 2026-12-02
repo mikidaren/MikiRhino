@@ -35,17 +35,49 @@ public sealed class ToolbarAssetTests
     }
 
     [Fact]
+    public void ToolbarGroupIncludesRhino8DockingMetadata()
+    {
+        var group = Assert.Single(ReadToolbar().Element("tool_bar_groups")!.Elements("tool_bar_group"));
+        Assert.Equal("3c5e8464-70ee-4929-b4c1-450f1df5acde", (string?)group.Attribute("guid"));
+        Assert.Equal(Guid.Empty.ToString(), (string?)group.Attribute("dock_bar_guid32"));
+        Assert.Equal("ff99462e-d3dd-4fa2-9d9f-23871f4a9e56", (string?)group.Attribute("active_tool_bar_group"));
+        Assert.Equal("False", (string?)group.Attribute("single_file"));
+        Assert.Equal("False", (string?)group.Attribute("hide_single_tab"));
+        Assert.Equal("120,120", (string?)group.Attribute("point_floating"));
+
+        var dockInfo = Assert.Single(group.Elements("dock_bar_info"));
+        Assert.Equal("100", (string?)dockInfo.Attribute("dpi_scale"));
+        Assert.Equal("False", (string?)dockInfo.Attribute("dock_bar"));
+        Assert.Equal("True", (string?)dockInfo.Attribute("docking"));
+        Assert.Equal("True", (string?)dockInfo.Attribute("horz"));
+        Assert.Equal("True", (string?)dockInfo.Attribute("visible"));
+        Assert.Equal("True", (string?)dockInfo.Attribute("floating"));
+        Assert.Equal("8192", (string?)dockInfo.Attribute("mru_float_style"));
+        Assert.Equal("59465", (string?)dockInfo.Attribute("bar_id"));
+        Assert.Equal("32767", (string?)dockInfo.Attribute("mru_width"));
+        Assert.Equal("-2,-2", (string?)dockInfo.Attribute("point_pos"));
+        Assert.Equal("120,120", (string?)dockInfo.Attribute("float_point"));
+        Assert.Equal("0,0,0,0", (string?)dockInfo.Attribute("rect_mru_dock_pos"));
+        Assert.Equal("59419", (string?)dockInfo.Attribute("dock_location_u"));
+        Assert.Equal("top", (string?)dockInfo.Attribute("dock_location"));
+        Assert.Equal("220,56", (string?)dockInfo.Attribute("float_size"));
+    }
+
+    [Fact]
     public void IdentityGuidsAreUniqueAndAllTypedReferencesResolve()
     {
         var root = ReadToolbar();
         var identityNames = new HashSet<string> { "RhinoUI", "tool_bar_group", "tool_bar_group_item", "tool_bar", "tool_bar_item", "macro_item", "icon" };
         var definitions = root.DescendantsAndSelf().Where(element => identityNames.Contains(element.Name.LocalName)).ToArray();
-        var ids = definitions.Select(Identity).ToArray();
+        var group = Assert.Single(root.Element("tool_bar_groups")!.Elements("tool_bar_group"));
+        Assert.True(Guid.TryParse((string?)group.Attribute("dock_bar_guid64"), out var dockBarId), "The 64-bit dock bar must have a valid GUID.");
+        // The 32-bit zero sentinel and typed references are not new identity definitions.
+        var ids = definitions.Select(Identity).Append(dockBarId).ToArray();
         Assert.All(ids, id => Assert.NotEqual(Guid.Empty, id));
         Assert.Equal(ids.Length, ids.Distinct().Count());
         var toolbar = Assert.Single(root.Element("tool_bars")!.Elements("tool_bar"));
-        var group = Assert.Single(root.Element("tool_bar_groups")!.Elements("tool_bar_group"));
         var groupItem = Assert.Single(group.Elements("tool_bar_group_item"));
+        Assert.Equal(Identity(groupItem), Guid.Parse(group.Attribute("active_tool_bar_group")!.Value));
         Assert.Equal(Identity(toolbar), Guid.Parse(groupItem.Element("tool_bar_id")!.Value));
         var macros = root.Element("macros")!.Elements("macro_item").ToDictionary(Identity);
         var icons = root.Element("icons")!.Elements("icon").ToDictionary(Identity);
