@@ -77,7 +77,11 @@ internal sealed partial class NativeMcpServer
                 _host.BoundDocument();
                 // External object/unit edits invalidate pending approval. Own synchronous
                 // CAD commits retain the host's mutation scope and atomic Undo behavior.
-                _host.MonitorPreview(Stop);
+                _host.MonitorMcpPreview(() =>
+                {
+                    completion.TrySetResult(false);
+                    _preview.Clear();
+                });
                 var approve = new Button { Text = McpI18n.Text("mcp.approve", Locale) };
                 var decline = new Button { Text = McpI18n.Text("mcp.deny", Locale) };
                 approve.Click += (_, _) => completion.TrySetResult(true);

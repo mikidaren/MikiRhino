@@ -226,7 +226,7 @@ public sealed class MikiRhinoSelfTestCommand : Command
                 .Select(value => value.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries)).ToDictionary(parts => parts[0], parts => parts[1], StringComparer.Ordinal);
             var expected = new Dictionary<string, string> { ["default-src"] = "'none'", ["script-src"] = "'unsafe-inline'",
                 ["style-src"] = "'unsafe-inline'", ["img-src"] = "data: blob:", ["connect-src"] = "'none'", ["frame-src"] = "'none'",
-                ["base-uri"] = "'none'", ["form-action"] = "'none'" };
+                ["object-src"] = "'none'", ["base-uri"] = "'none'", ["form-action"] = "'none'" };
             Require(directives.Count == expected.Count && expected.All(entry => directives.GetValueOrDefault(entry.Key) == entry.Value));
         });
 

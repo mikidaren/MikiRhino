@@ -15,6 +15,7 @@ public sealed class RhinoCadHost : ICadHost, IDisposable
     private readonly DocumentMutationGuard _mutations;
     private Action? _previewInvalidated;
     private bool _monitoring;
+    private bool _notifyRepeatedPreviewInvalidations;
     private bool _disposed;
     private Eto.Forms.UITimer? _selectionTimer;
     private Action<SelectionSummary>? _selectionChanged;
@@ -68,6 +69,22 @@ public sealed class RhinoCadHost : ICadHost, IDisposable
         _monitoring = true;
     }
 
+    // Native MCP serializes tool approvals. Every new approval evaluates the current
+    // document, rather than reusing a stale preview from an earlier request. Keep
+    // monitoring after approval to reject edits racing the subsequent transaction.
+    internal void MonitorMcpPreview(Action previewInvalidated)
+    {
+        if (!_monitoring) MonitorPreview(previewInvalidated);
+        else
+        {
+            var document = BoundDocument();
+            _mutations.BeginPreview(_mutations.Revision);
+            _documentBasis = Basis(document);
+            _previewInvalidated = previewInvalidated;
+        }
+        _notifyRepeatedPreviewInvalidations = true;
+    }
+
     public void RequirePreviewUnchanged()
     {
         BoundDocument();
@@ -95,7 +112,10 @@ public sealed class RhinoCadHost : ICadHost, IDisposable
 
     private void ObserveMutation(uint serial)
     {
-        if (!_disposed && _mutations.ObserveMutation(serial)) _previewInvalidated?.Invoke();
+        if (_disposed) return;
+        var firstInvalidation = _mutations.ObserveMutation(serial);
+        if (firstInvalidation || (_notifyRepeatedPreviewInvalidations && serial == DocumentSerial && _mutations.UnexpectedManualMutation))
+            _previewInvalidated?.Invoke();
     }
 
     public DocumentSnapshot GetSnapshot()

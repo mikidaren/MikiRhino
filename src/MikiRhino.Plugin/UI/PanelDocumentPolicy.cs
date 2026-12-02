@@ -21,7 +21,9 @@ internal sealed class PanelNavigationPolicy
 
     internal bool AllowEtoNavigation(string? source)
     {
-        if (!_etoPending || !MatchesHostDocument(source)) return false;
+        // Eto on .NET 8 cannot construct a System.Uri for a large NavigateToString data URL.
+        // Its first null is only a preflight; WebView2 must still validate the original string.
+        if (!_etoPending || (source is not null && !MatchesHostDocument(source))) return false;
         _etoPending = false;
         return true;
     }
@@ -55,13 +57,49 @@ internal sealed class PanelNavigationPolicy
             !value.Equals("charset=utf-8", StringComparison.OrdinalIgnoreCase))) return false;
         try
         {
-            var content = Uri.UnescapeDataString(source[(comma + 1)..]);
+            var content = source[(comma + 1)..];
+            byte[] bytes;
             if (parameters.Any(value => value.Equals("base64", StringComparison.OrdinalIgnoreCase)))
-                content = Encoding.UTF8.GetString(Convert.FromBase64String(content));
-            return string.Equals(content, _html, StringComparison.Ordinal);
+            {
+                if (content.Contains('%')) content = Encoding.ASCII.GetString(DecodePercentEscapes(content));
+                bytes = Convert.FromBase64String(content);
+            }
+            else bytes = DecodePercentEscapes(content);
+            return bytes.AsSpan().SequenceEqual(Encoding.UTF8.GetBytes(_html));
         }
         catch (FormatException) { return false; }
     }
+
+    // Decode percent-encoded UTF-8 directly, with no System.Uri length limit and no
+    // splitting of multibyte characters at arbitrary chunk boundaries.
+    private static byte[] DecodePercentEscapes(string content)
+    {
+        var bytes = Encoding.UTF8.GetBytes(content);
+        if (!content.Contains('%')) return bytes;
+        var written = 0;
+        for (var read = 0; read < bytes.Length; read++)
+        {
+            var value = bytes[read];
+            if (value == (byte)'%')
+            {
+                if (read + 2 >= bytes.Length) throw new FormatException();
+                var high = Hex(bytes[++read]);
+                var low = Hex(bytes[++read]);
+                if (high < 0 || low < 0) throw new FormatException();
+                value = (byte)((high << 4) | low);
+            }
+            bytes[written++] = value;
+        }
+        return bytes[..written];
+    }
+
+    private static int Hex(byte value) => value switch
+    {
+        >= (byte)'0' and <= (byte)'9' => value - '0',
+        >= (byte)'A' and <= (byte)'F' => value - 'A' + 10,
+        >= (byte)'a' and <= (byte)'f' => value - 'a' + 10,
+        _ => -1
+    };
 }
 
 internal sealed class PanelBootstrapState

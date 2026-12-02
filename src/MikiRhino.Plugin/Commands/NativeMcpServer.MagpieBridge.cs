@@ -73,7 +73,7 @@ internal sealed partial class NativeMcpServer
         McpServerHost? server = null;
         try
         {
-            _host.MonitorPreview(Stop);
+            _host.MonitorMcpPreview(_preview.Clear);
             var builtIn = Path.Combine(Path.GetDirectoryName(typeof(NativeMcpServer).Assembly.Location)!, "skills", "builtin");
             var global = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config", "miki-rhino", "skills");
             var project = string.IsNullOrWhiteSpace(document.Path) ? null : Path.Combine(Path.GetDirectoryName(document.Path)!, ".miki-rhino", "skills");
