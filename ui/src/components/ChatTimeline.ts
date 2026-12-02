@@ -48,6 +48,7 @@ function messageView(openImage: (image: string) => void, send: SendRequest) {
     update(message: ChatMessage, state: AppState) {
       element.className = `chat-message message-${message.role}${message.isError ? ' error-banner' : ''}`;
       element.dataset.messageId = message.id;
+      element.hidden = !message.text.trim() && !message.viewportImage && !message.parameterControls && !message.designOptions;
       if (message.isError) element.setAttribute('role', 'alert');
       else element.removeAttribute('role');
       role.textContent = t(message.isError ? 'chat.error' : `chat.${message.role}`);
@@ -111,10 +112,10 @@ function toolView(openImage: (image: string) => void) {
   };
 }
 
-export function createChatTimeline(openImage: (image: string) => void = () => {}, send: SendRequest = () => false) {
+export function createChatTimeline(openImage: (image: string) => void = () => {}, send: SendRequest = () => false, fillPrompt: (text: string) => void = () => {}) {
   const element = document.createElement('section');
   element.className = 'chat-timeline';
-  const heading = document.createElement('h2');
+  const heading = document.createElement('h2'); heading.className = 'visually-hidden';
   const messages = document.createElement('div');
   messages.className = 'chat-messages';
   messages.setAttribute('role', 'log');
@@ -123,11 +124,15 @@ export function createChatTimeline(openImage: (image: string) => void = () => {}
   const empty = document.createElement('div');
   empty.className = 'chat-empty';
   const emptyTitle = document.createElement('h3');
-  const emptyHint = document.createElement('p');
-  empty.append(emptyTitle, emptyHint);
-  const tools = document.createElement('section');
+  const prompts = document.createElement('div'); prompts.className = 'starter-prompts';
+  const promptButtons = (['chat.starterCourtyard', 'chat.starterSite', 'chat.starterGh'] as const).map(key => {
+    const button = document.createElement('button'); button.type = 'button'; button.className = 'starter-prompt';
+    button.addEventListener('click', () => fillPrompt(t(key))); prompts.append(button); return { button, key };
+  });
+  empty.append(emptyTitle, prompts);
+  const tools = document.createElement('details');
   tools.className = 'tool-list';
-  const toolHeading = document.createElement('h3');
+  const toolHeading = document.createElement('summary');
   tools.append(toolHeading);
   const runStatus = document.createElement('p');
   runStatus.className = 'run-status';
@@ -140,10 +145,10 @@ export function createChatTimeline(openImage: (image: string) => void = () => {}
     element,
     update(state: AppState) {
       heading.textContent = t('chat.title');
-      restored.textContent = t('session.restored'); restored.hidden = !state.sessionRestored;
+      restored.textContent = t('session.restored'); restored.hidden = !state.sessionRestored || !state.settings.showDeveloperDetails;
       messages.setAttribute('aria-label', t('chat.title'));
       emptyTitle.textContent = t('chat.emptyTitle');
-      emptyHint.textContent = t('chat.emptyHint');
+      for (const { button, key } of promptButtons) { button.textContent = t(key); button.disabled = state.busy; }
       empty.hidden = state.messages.length > 0;
       const messageIds = new Set(state.messages.map(message => message.id));
       for (const [id, view] of messageViews) {
@@ -157,7 +162,9 @@ export function createChatTimeline(openImage: (image: string) => void = () => {}
           messages.insertBefore(view.element, messages.children[index] ?? null);
         }
       }
-      toolHeading.textContent = t('chat.tools');
+      const errors = state.tools.filter(tool => tool.status === 'error').length;
+      toolHeading.textContent = t(state.tools.some(tool => tool.status === 'running') ? 'chat.stepsRunning' : errors ? 'chat.stepsNeedAttention' : 'chat.stepsCompleted', { count: errors || state.tools.length });
+      tools.dataset.hasErrors = String(errors > 0);
       tools.hidden = state.tools.length === 0;
       const toolIds = new Set(state.tools.map(tool => tool.toolCallId));
       for (const [id, view] of toolViews) {
@@ -175,7 +182,7 @@ export function createChatTimeline(openImage: (image: string) => void = () => {}
         : state.outcome ? t('chat.outcome', {
           outcome: t(outcomeKeys.get(state.outcome) ?? 'outcome.finished'),
         }) : '';
-      runStatus.hidden = !runStatus.textContent;
+      runStatus.hidden = !state.busy && !state.settings.showDeveloperDetails || !runStatus.textContent;
     },
     dispose() {
       for (const view of messageViews.values()) view.dispose();

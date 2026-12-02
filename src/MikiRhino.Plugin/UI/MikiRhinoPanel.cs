@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Net;
 using System.Runtime.InteropServices;
 using Eto.Forms;
 using MikiRhino.Agent.Metering;
@@ -23,9 +22,13 @@ using Rhino;
 namespace MikiRhino.Plugin.UI;
 
 [Guid("2776d34c-963d-4e55-8af1-445f5657658f")]
-public sealed partial class MikiRhinoPanel : Panel
+public sealed partial class MikiRhinoPanel : Panel, Rhino.UI.IPanel
 {
-    private readonly WebView _view = new() { BrowserContextMenuEnabled = false };
+    private readonly WebView? _view;
+    private readonly WebViewInitializationGuard _webViewInitialization;
+    private readonly PanelNavigationPolicy _navigation = new();
+    private readonly PanelBootstrapState _bootstrap = new();
+    private readonly UITimer _bootstrapTimeout = new() { Interval = 12 };
     private readonly ISecretStore _secrets;
     private readonly SettingsStore _settingsStore;
     private readonly SessionHistoryStore _historyStore;
@@ -73,10 +76,23 @@ public sealed partial class MikiRhinoPanel : Panel
         _oauthTokens = new OAuthTokenStore(_secrets);
         _credentials = new ProviderAccessCoordinator(_secrets, _magpieConnection, _oauthTokens);
         _router = new ModelProviderRouter(_credentials);
-        Content = _view;
-        _channel = new NativeWebViewChannel(_view, Receive, TransportUnavailable);
-        _view.OpenNewWindow += (_, args) => args.Cancel = true;
-        _view.DocumentLoading += (_, args) => args.Cancel = args.Uri.AbsoluteUri != "about:blank";
+        _webViewInitialization = new WebViewInitializationGuard(SynchronizationContext.Current ?? new EtoUiSynchronizationContext(),
+            () => Application.Instance.AsyncInvoke(TransportUnavailable));
+        try
+        {
+            var loader = Type.GetType("Eto.Wpf.Forms.Controls.WebView2Loader, Eto.Wpf", throwOnError: false);
+            if (!WebViewInitializationGuard.RuntimeAvailable(loader)) throw PluginI18n.Error("panel.transportUnavailable");
+            _view = _webViewInitialization.Create(() => new WebView { BrowserContextMenuEnabled = false });
+            _view.OpenNewWindow += (_, args) => args.Cancel = true;
+            _view.DocumentLoading += (_, args) => args.Cancel = !_navigation.AllowEtoNavigation(args.Uri?.AbsoluteUri);
+            Content = _view;
+        }
+        catch (Exception) { /* The native fallback below remains usable without WebView2. */ }
+        _channel = new NativeWebViewChannel(_view, _navigation, Receive,
+            () => Application.Instance.AsyncInvoke(NativeWebViewInitialized),
+            () => Application.Instance.AsyncInvoke(TransportUnavailable), PanelBackground);
+        _bootstrapTimeout.Elapsed += (_, _) => { if (!_bootstrap.Ready) TransportUnavailable(); };
+        LoadComplete += (_, _) => { if (!_bootstrap.Ready && !_transportFailed) _bootstrapTimeout.Start(); };
         _initialization = InitializeAsync();
         MikiRhino.Plugin.Commands.NativeMcpServer.StatusChanged += McpBridgeChanged;
         RhinoDoc.ActiveDocumentChanged += ActiveDocumentChanged;
@@ -84,7 +100,8 @@ public sealed partial class MikiRhinoPanel : Panel
         RhinoDoc.CloseDocument += DocumentClosing;
         RhinoApp.Idle += ReconcileSavedDocuments;
         Rhino.Commands.Command.UndoRedo += UndoHistoryChanged;
-        _view.LoadHtml(EmbeddedHtml());
+        // The initialized callback replays this initial document once, after Eto
+        // has run its queued initialization work. No pre-core LoadHtml can be lost.
     }
 
     private async Task InitializeAsync()
@@ -92,8 +109,17 @@ public sealed partial class MikiRhinoPanel : Panel
         var settings = await _settingsStore.LoadAsync().ConfigureAwait(false);
         // Profile names supplied by files are never allowed to bind one endpoint's key to another.
         var endpoint = BoundEndpoint(settings.Endpoint.Kind, settings.Endpoint.BaseUrl, settings.Endpoint.ModelId);
-        await UiThread.Run(() => _settings = settings with { Endpoint = endpoint }).ConfigureAwait(false);
+        await UiThread.Run(() => { _settings = settings with { Endpoint = endpoint }; _channel.UpdateBackground(); }).ConfigureAwait(false);
+        await SynchronizeMagpieAsync(publish: false).ConfigureAwait(false);
     }
+
+    void Rhino.UI.IPanel.PanelShown(uint documentSerialNumber, Rhino.UI.ShowPanelReason reason)
+    {
+        if (!_disposed) _ = TrackNativeRequest(RefreshMagpieOnActivationAsync());
+    }
+
+    void Rhino.UI.IPanel.PanelHidden(uint documentSerialNumber, Rhino.UI.ShowPanelReason reason) { }
+    void Rhino.UI.IPanel.PanelClosing(uint documentSerialNumber, bool onCloseDocument) { }
 
     private async void Receive(string json)
     {
@@ -118,6 +144,8 @@ public sealed partial class MikiRhinoPanel : Panel
             var documentGeneration = Volatile.Read(ref _constraintDocumentGeneration);
             var (requestId, request) = UiBridgeCodec.ParseRequest(json);
             json = string.Empty;
+            if (request is ReadyRequest)
+                await UiThread.Run(() => { _bootstrap.MarkReady(); _navigation.MarkReady(); _bootstrapTimeout.Stop(); _webViewInitialization.Complete(); }).ConfigureAwait(false);
             await _initialization.ConfigureAwait(false);
             if (_disposed) return;
             switch (request)
@@ -138,8 +166,8 @@ public sealed partial class MikiRhinoPanel : Panel
                 case TestConnectionRequest probe: _connectionTestTask = TestConnectionAsync(requestId, probe); await _connectionTestTask.ConfigureAwait(false); break;
                 case UpdateConstraintsRequest constraints: await UpdateConstraintsAsync(constraints, documentGeneration).ConfigureAwait(false); break;
                 case ReadyRequest:
+                    await SynchronizeMagpieAsync(publish: false).ConfigureAwait(false);
                     await HydrateAsync().ConfigureAwait(false);
-                    await ProbeMagpieGatewayAsync(null, null).ConfigureAwait(false);
                     break;
                 case StopRunRequest: await UiThread.Run(CancelRun).ConfigureAwait(false); break;
                 case ResolveApprovalRequest approval: await ResolveApprovalAsync(approval).ConfigureAwait(false); break;
@@ -227,10 +255,13 @@ public sealed partial class MikiRhinoPanel : Panel
             var previousAutoStart = await UiThread.Run(() => _settings.AutoStartMcpBridge).ConfigureAwait(false);
             var settings = await UiThread.Run(() => _settings with { Endpoint = next, Locale = request.Locale,
                 AutoStartMcpBridge = request.AutoStartMcpBridge ?? _settings.AutoStartMcpBridge,
+                ShowDeveloperDetails = request.ShowDeveloperDetails ?? _settings.ShowDeveloperDetails,
+                ArchitecturalMode = request.ArchitecturalMode ?? _settings.ArchitecturalMode,
                 OAuthEnabled = suppliedKey ? false : _settings.OAuthEnabled,
                 Theme = request.Theme ?? _settings.Theme }).ConfigureAwait(false);
+            settings = await CaptureMagpieSelectionAsync(settings).ConfigureAwait(false);
             await _settingsStore.SaveAsync(settings).ConfigureAwait(false);
-            await UiThread.Run(() => { _connectionProbe?.Cancel(); _summaryProfiles.Add(_settings.Endpoint.ProfileId); _settings = settings; _models = []; }).ConfigureAwait(false);
+            await UiThread.Run(() => { _connectionProbe?.Cancel(); _summaryProfiles.Add(_settings.Endpoint.ProfileId); _settings = settings; _models = []; _channel.UpdateBackground(); }).ConfigureAwait(false);
             if (request.AutoStartMcpBridge is { } autoStart && autoStart != previousAutoStart)
                 await UiThread.Run(() => MikiRhino.Plugin.Commands.NativeMcpServer.SetAutoStart(autoStart)).ConfigureAwait(false);
             if (kind == ProviderKind.MagpieGateway) await ProbeMagpieGatewayAsync(null, settings.Endpoint.BaseUrl, true).ConfigureAwait(false);
@@ -247,7 +278,7 @@ public sealed partial class MikiRhinoPanel : Panel
             // Appearance can change during a run; it never changes the active endpoint or safety mode.
             var settings = await UiThread.Run(() => _settings with { Theme = theme }).ConfigureAwait(false);
             await _settingsStore.SaveAsync(settings).ConfigureAwait(false);
-            await UiThread.Run(() => _settings = settings).ConfigureAwait(false);
+            await UiThread.Run(() => { _settings = settings; _channel.UpdateBackground(); }).ConfigureAwait(false);
             await HydrateAsync().ConfigureAwait(false);
         }
         finally { _configurationLock.Release(); }
@@ -303,12 +334,12 @@ public sealed partial class MikiRhinoPanel : Panel
         if (followingMagpie)
         {
             var connection = (await _magpieConnection.ReadAsync().ConfigureAwait(false)).Connection;
-            if (connection is not null) displayEndpoint = BoundEndpoint(ProviderKind.MagpieGateway, connection.BaseUrl, connection.Model);
+            if (connection is not null) displayEndpoint = ProviderAccessCoordinator.ResolveMagpieFileEndpoint(settings, connection);
         }
         await UiThread.Run(() =>
         {
             var document = RhinoDoc.ActiveDoc;
-            if (_disposed || (document?.RuntimeSerialNumber ?? 0) != serial) return;
+            if (_disposed || !ReferenceEquals(_settings.Endpoint, settings.Endpoint) || (document?.RuntimeSerialNumber ?? 0) != serial) return;
             BindSelectionHost(document);
             if (_host is null || _host.DocumentSerial != serial) ReloadSkills(document);
             var skills = SkillMetadata();
@@ -317,7 +348,8 @@ public sealed partial class MikiRhinoPanel : Panel
             _lastHydratedDocument = serial;
             Emit(new HydratedEvent(settings.Locale, new SettingsSummary(hasKey, settings.Endpoint.Kind.ToString(),
                 displayEndpoint.BaseUrl, displayEndpoint.ModelId, AutoStartMcpBridge: settings.AutoStartMcpBridge,
-                OAuthProfile: oauth.Profile, OAuthStatus: oauth.Status, MagpieFollowing: followingMagpie), _models, skills, settings.Yolo,
+                OAuthProfile: oauth.Profile, OAuthStatus: oauth.Status, MagpieFollowing: followingMagpie,
+                ShowDeveloperDetails: settings.ShowDeveloperDetails, ArchitecturalMode: settings.ArchitecturalMode), _models, skills, settings.Yolo,
                 document?.Name ?? PluginI18n.Text("panel.documentUnavailable", settings.Locale),
                 document?.ModelUnitSystem.ToString() ?? PluginI18n.Text("panel.unitsUnavailable", settings.Locale),
                 CanUndoLastTurn(), serial.ToString(System.Globalization.CultureInfo.InvariantCulture), summary,
@@ -386,6 +418,7 @@ public sealed partial class MikiRhinoPanel : Panel
 
     private async Task StartRunAsync(SendPromptRequest request)
     {
+        await SynchronizeMagpieAsync().ConfigureAwait(false);
         var requestedSerial = await EnsureHistoryAsync().ConfigureAwait(false);
         await _configurationLock.WaitAsync().ConfigureAwait(false);
         Task run;
@@ -933,24 +966,66 @@ public sealed partial class MikiRhinoPanel : Panel
     private Task ShowErrorAsync(string key) => UiThread.Run(() => { if (!_disposed) Message(PluginI18n.Text(key, _settings.Locale), true); });
     private void TransportUnavailable()
     {
-        if (_transportFailed) return;
+        if (_transportFailed || _disposed) return;
         _transportFailed = true;
+        _bootstrapTimeout.Stop();
         CancelRun();
         if (!_disposed)
         {
-            // Preserve the same docked WebView even when its native transport needs repair.
-            _view.LoadHtml("<!doctype html><html><body><p>" +
-                WebUtility.HtmlEncode(PluginI18n.Text("panel.transportUnavailable", _settings.Locale)) + "</p></body></html>");
+            // A failed browser cannot render its own error page. Keep the panel docked
+            // and use native controls, including when WebView construction itself failed.
+            Content = new Panel
+            {
+                Padding = new Eto.Drawing.Padding(20),
+                Content = new Label
+                {
+                    Text = PluginI18n.Text("panel.transportUnavailable", "en") + "\n\n" + PluginI18n.Text("panel.transportUnavailable", "zh-CN"),
+                    Wrap = WrapMode.Word
+                }
+            };
         }
     }
 
-    internal static string EmbeddedHtml()
+    private void NativeWebViewInitialized()
     {
-        using var resource = typeof(MikiRhinoPanel).Assembly.GetManifestResourceStream("MikiRhino.Plugin.Panel.html");
-        var html = resource is null ? "<!doctype html><html><head></head><body>" + WebUtility.HtmlEncode(PluginI18n.Text("panel.missingBundle")) + "</body></html>"
-            : new StreamReader(resource).ReadToEnd();
-        const string policy = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'\">";
-        return html.Replace("<head>", "<head>" + policy, StringComparison.Ordinal);
+        if (_disposed || _transportFailed) return;
+        _channel.UpdateBackground();
+        if (_bootstrap.TryInitializationRetry()) LoadPanelDocument();
+    }
+
+    private void LoadPanelDocument()
+    {
+        if (_disposed || _transportFailed || _view is null) return;
+        try
+        {
+            var html = EmbeddedHtml();
+            _channel.BeginDocument(html);
+            _view.LoadHtml(html);
+        }
+        catch (InvalidOperationException) when (!_channel.IsReady) { /* The initialization callback retries once. */ }
+        catch (Exception) { TransportUnavailable(); }
+    }
+
+    private System.Drawing.Color PanelBackground()
+    {
+        var dark = _settings.Theme == "dark";
+        if (_settings.Theme == "system")
+        {
+            try
+            {
+                dark = Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1) is 0;
+            }
+            catch (Exception) { dark = false; }
+        }
+        return dark ? System.Drawing.Color.FromArgb(13, 17, 20) : System.Drawing.Color.FromArgb(242, 245, 249);
+    }
+
+    internal static string EmbeddedHtml() => EmbeddedPanelDocument.Read(typeof(MikiRhinoPanel).Assembly);
+
+    private sealed class EtoUiSynchronizationContext : SynchronizationContext
+    {
+        public override void Post(SendOrPostCallback callback, object? state) => Application.Instance.AsyncInvoke(() => callback(state));
+        public override void Send(SendOrPostCallback callback, object? state) => Application.Instance.Invoke(() => callback(state));
     }
 
     protected override void Dispose(bool disposing)
@@ -958,7 +1033,11 @@ public sealed partial class MikiRhinoPanel : Panel
         if (disposing && !_disposed)
         {
             _disposed = true;
+            _webViewInitialization.Detach();
+            _bootstrapTimeout.Stop();
+            _bootstrapTimeout.Dispose();
             MikiRhino.Plugin.Commands.NativeMcpServer.StatusChanged -= McpBridgeChanged;
+            _magpieDiscoveryLifetime.Cancel();
             _magpieProbe?.Cancel();
             _connectionProbe?.Cancel();
             _oauthLoginCancellation?.Cancel();
@@ -973,7 +1052,9 @@ public sealed partial class MikiRhinoPanel : Panel
             _pendingSummarySaves.Clear();
             Rhino.Commands.Command.UndoRedo -= UndoHistoryChanged;
             _channel.Dispose();
+            if (!ReferenceEquals(Content, _view)) _view?.Dispose();
             var pending = _parameterTasks.Keys.Concat(_optionTasks.Keys).Concat(_workbenchTasks.Keys).Concat(_runTask is null ? [] : new[] { _runTask })
+                .Append(_initialization)
                 .Concat(_oauthLoginTask is null ? [] : new[] { _oauthLoginTask })
                 .Concat(_nativeRequests.Keys)
                 .Where(task => !task.IsCompleted).ToArray();
@@ -986,6 +1067,6 @@ public sealed partial class MikiRhinoPanel : Panel
     private void DisposeServices()
     {
         try { _preview?.Dispose(); }
-        finally { try { _host?.Dispose(); } finally { _router.Dispose(); _oauthFlow.Dispose(); _oauthTokens.Dispose(); } }
+        finally { try { _host?.Dispose(); } finally { _router.Dispose(); _oauthFlow.Dispose(); _oauthTokens.Dispose(); _magpieDiscoveryLifetime.Dispose(); } }
     }
 }

@@ -41,6 +41,8 @@ describe('Magpie bridge settings and closed contracts', () => {
     const modal = createSettingsModal(request => { requests.push(request); }, store.dispatch);
     const off = store.subscribe(modal.update); modal.update(store.getState()); modal.open();
     const auto = modal.element.querySelector<HTMLInputElement>('[name=autoStartMcpBridge]')!;
+    expect(auto.checked).toBe(true);
+    store.dispatch({ type: 'mcpBridgeStatusUpdated', payload: { running: false, autoStart: false } });
     expect(auto.checked).toBe(false); auto.checked = true; auto.dispatchEvent(new Event('change'));
     expect(requests).toEqual([{ type: 'setMcpBridgeAutoStart', payload: { autoStart: true } }]);
     expect(auto.disabled).toBe(true);
@@ -64,8 +66,8 @@ describe('Magpie bridge settings and closed contracts', () => {
     const state = createInitialState(); state.settings.providerKind = 'MagpieGateway'; state.settings.baseUrl = 'http://127.0.0.1:8787/v1';
     const modal = createSettingsModal(() => false, () => undefined); modal.update(state); modal.open();
     const auto = modal.element.querySelector<HTMLInputElement>('[name=autoStartMcpBridge]')!;
-    auto.checked = true; auto.dispatchEvent(new Event('change'));
-    expect(auto.disabled).toBe(false); expect(auto.checked).toBe(false);
+    auto.checked = false; auto.dispatchEvent(new Event('change'));
+    expect(auto.disabled).toBe(false); expect(auto.checked).toBe(true);
     expect(modal.element.textContent).toContain(en['magpie.changeFailed']);
     modal.dispose();
     const waiting = createSettingsModal(() => undefined, () => undefined); waiting.update(state); waiting.open();

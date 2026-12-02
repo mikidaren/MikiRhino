@@ -23,11 +23,12 @@ const profile: OAuthProfile = { providerId: 'company', authorizationEndpoint: 'h
   tokenEndpoint: 'https://auth.example/token', clientId: 'public-client', scope: 'openid models', apiBaseUrl: 'https://api.example/v1' };
 
 describe('provider matrix and connection paths', () => {
-  it('offers sixteen grouped cards plus a custom endpoint and applies the requested defaults', () => {
+  it('offers sixteen compact platform chips plus a custom endpoint and applies the requested defaults', () => {
     const { modal, field } = setup();
     expect(providerPresets).toHaveLength(16);
-    expect(modal.element.querySelectorAll('.provider-card')).toHaveLength(16);
-    expect([...modal.element.querySelectorAll('[data-category]')].map(row => row.getAttribute('data-category'))).toEqual(['recommended', 'global', 'china', 'local']);
+    expect(modal.element.querySelectorAll('.provider-chip:not([data-preset="custom"])')).toHaveLength(16);
+    expect(modal.element.querySelector('.provider-catalog')!.closest('details')).toBeNull();
+    expect(modal.element.querySelector('.provider-badge,.provider-card code')).toBeNull();
     for (const id of ['opencode-go', 'deepseek', 'magpie-gateway', 'openai']) {
       modal.element.querySelector<HTMLButtonElement>(`[data-preset="${id}"]`)!.click();
       const preset = providerPresets.find(row => row.id === id)!;

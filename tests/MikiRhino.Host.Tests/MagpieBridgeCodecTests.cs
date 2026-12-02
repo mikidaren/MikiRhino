@@ -60,7 +60,7 @@ public sealed class MagpieBridgeCodecTests
         {
             var path = Path.Combine(dir.FullName, "settings.json");
             var settings = new SettingsStore(path);
-            Assert.False((await settings.LoadAsync()).AutoStartMcpBridge);
+            Assert.True((await settings.LoadAsync()).AutoStartMcpBridge);
             await settings.SaveAsync(new WorkspaceSettings { AutoStartMcpBridge = true });
             Assert.True((await settings.LoadAsync()).AutoStartMcpBridge);
             Assert.DoesNotContain("token", await File.ReadAllTextAsync(path), StringComparison.OrdinalIgnoreCase);

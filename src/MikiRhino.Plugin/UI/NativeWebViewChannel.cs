@@ -14,29 +14,52 @@ internal sealed class NativeWebViewChannel : IDisposable
     private readonly List<(object Source, EventInfo Event, Delegate Handler)> _subscriptions = [];
     private readonly Action<string> _receive;
     private readonly Action _unavailable;
+    private readonly Action _initialized;
+    private readonly PanelNavigationPolicy _navigation;
+    private readonly Func<System.Drawing.Color> _background;
+    private object? _native;
     private object? _core;
+    private ulong? _navigationId;
     private bool _disposed;
     private bool _failed;
 
-    internal NativeWebViewChannel(WebView view, Action<string> receive, Action unavailable)
+    internal NativeWebViewChannel(WebView? view, PanelNavigationPolicy navigation, Action<string> receive,
+        Action initialized, Action unavailable, Func<System.Drawing.Color> background)
     {
         _receive = receive;
         _unavailable = unavailable;
+        _initialized = initialized;
+        _navigation = navigation;
+        _background = background;
         try
         {
-            var native = view.ControlObject;
-            if (native is null || !IsNativeWebView(native.GetType())) throw PluginI18n.Error("panel.transportUnavailable");
+            var native = NativeWebViewResolver.Find(view?.ControlObject) ?? throw PluginI18n.Error("panel.transportUnavailable");
+            _native = native;
+            UpdateBackground();
             Subscribe(native, "CoreWebView2InitializationCompleted", (_, args) =>
             {
                 if (Read(args, "IsSuccess") is not true) { Fail(); return; }
                 Attach(native);
             });
             if (Read(native, "CoreWebView2") is not null) Attach(native);
+            // Eto owns initialization and its configured WebView2 environment. Do
+            // not race it with EnsureCoreWebView2Async using different arguments.
         }
         catch (Exception) { Fail(); }
     }
 
     internal bool IsReady => _core is not null && !_failed && !_disposed;
+
+    internal void BeginDocument(string html)
+    {
+        _navigationId = null;
+        _navigation.BeginLoad(html);
+    }
+
+    internal void UpdateBackground()
+    {
+        if (_native is not null && !_disposed) SetOptional(_native, "DefaultBackgroundColor", _background());
+    }
 
     internal void Send(string json)
     {
@@ -62,12 +85,23 @@ internal sealed class NativeWebViewChannel : IDisposable
             SetOptional(settings, "IsGeneralAutofillEnabled", false);
             Subscribe(core, "WebMessageReceived", (_, args) =>
             {
-                if (_failed || _disposed || Read(args, "Source") is not string source || source != "about:blank") return;
+                // NavigateToString may report data:text/html at navigation start but
+                // about:blank as the committed document. Bind to the core's actual
+                // top-level Source as well as the exact host-approved document.
+                if (_failed || _disposed || !_navigation.IsTrustedMessageSource(Read(args, "Source") as string, Read(core, "Source") as string)) return;
                 if (Read(args, "WebMessageAsJson") is string json && UiBridgeCodec.IsWithinMessageLimit(json)) _receive(json);
             });
             Subscribe(core, "NavigationStarting", (_, args) =>
             {
-                if (Read(args, "Uri") is not string uri || uri != "about:blank") Set(args, "Cancel", true);
+                if (Read(args, "Cancel") is true) return;
+                var allowed = _navigation.AllowNativeNavigation(Read(args, "Uri") as string,
+                    Read(args, "IsRedirected") is true, Read(args, "IsUserInitiated") is true);
+                if (!allowed) Set(args, "Cancel", true);
+                else _navigationId = Read(args, "NavigationId") as ulong?;
+            });
+            Subscribe(core, "NavigationCompleted", (_, args) =>
+            {
+                if (_navigationId is { } id && Read(args, "NavigationId") is ulong completed && id == completed && Read(args, "IsSuccess") is not true) Fail();
             });
             Subscribe(core, "FrameNavigationStarting", (_, args) => Set(args, "Cancel", true));
             Subscribe(core, "NewWindowRequested", (_, args) => Set(args, "Handled", true));
@@ -78,6 +112,8 @@ internal sealed class NativeWebViewChannel : IDisposable
                 property.SetValue(args, Enum.Parse(property.PropertyType, "Deny"));
             });
             _core = core;
+            UpdateBackground();
+            _initialized();
         }
         catch (Exception) { Fail(); }
     }
@@ -96,13 +132,6 @@ internal sealed class NativeWebViewChannel : IDisposable
             typeof(Callback).GetMethod(nameof(Callback.Invoke))!);
         eventInfo.AddEventHandler(source, handler);
         _subscriptions.Add((source, eventInfo, handler));
-    }
-
-    private static bool IsNativeWebView(Type type)
-    {
-        for (Type? candidate = type; candidate is not null; candidate = candidate.BaseType)
-            if (candidate.FullName is "Microsoft.Web.WebView2.Wpf.WebView2" or "Microsoft.Web.WebView2.WinForms.WebView2") return true;
-        return false;
     }
 
     private static object? Read(object source, string name) =>
@@ -131,6 +160,7 @@ internal sealed class NativeWebViewChannel : IDisposable
         foreach (var (source, eventInfo, handler) in _subscriptions) eventInfo.RemoveEventHandler(source, handler);
         _subscriptions.Clear();
         _core = null;
+        _native = null;
     }
 
     private sealed class Callback(Action<object?, object> action)

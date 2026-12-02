@@ -29,6 +29,12 @@ function Test-ToolbarPayload([string] $Root) {
         Assert-PackageTest (Test-Path -LiteralPath (Join-Path $Root $name) -PathType Leaf) "The plugin and toolbar must be adjacent at the package root: $name."
     }
     $toolbar = Join-Path $Root 'MikiRhino.Plugin.rui'
+    [xml] $toolbarXml = Get-Content -Raw -Encoding UTF8 -LiteralPath $toolbar
+    $buttons = @($toolbarXml.RhinoUI.tool_bars.tool_bar.tool_bar_item)
+    $macros = @($toolbarXml.RhinoUI.macros.macro_item)
+    Assert-PackageTest ($buttons.Count -eq 1 -and $macros.Count -eq 1) 'The default toolbar must expose exactly one main button.'
+    Assert-PackageTest ($macros[0].script -ceq '! _MikiRhino') 'The only toolbar macro must toggle MikiRhino.'
+    Assert-PackageTest ($toolbarXml.OuterXml -notmatch 'MCP Start|MCP Stop|Self Test') 'Developer commands must not appear in the default toolbar.'
     $hash = (Get-FileHash -LiteralPath $toolbar -Algorithm SHA256).Hash.ToLowerInvariant()
     $source = Join-Path $PSScriptRoot '../src/MikiRhino.Plugin/Resources/MikiRhino.Plugin.rui'
     Assert-PackageTest ($hash -ceq (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash.ToLowerInvariant()) 'The packaged toolbar must preserve the source RUI bytes.'

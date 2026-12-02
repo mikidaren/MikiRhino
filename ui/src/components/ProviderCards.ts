@@ -1,41 +1,27 @@
-import { providerPresets, openProviderDocs } from '../bridge/providerPresets';
-import type { Locale, SendRequest } from '../bridge/protocol';
+import { providerPresets } from '../bridge/providerPresets';
+import type { Locale } from '../bridge/protocol';
 import { t } from '../i18n';
 
-export function createProviderCards(send: SendRequest, select: (id: string) => void, failed: () => void) {
-  const element = document.createElement('details'); element.className = 'provider-catalog';
-  const summary = document.createElement('summary'); element.append(summary);
-  const groups = (['recommended', 'global', 'china', 'local'] as const).map(category => {
-    const group = document.createElement('fieldset'); group.className = 'provider-group'; group.dataset.category = category;
-    const legend = document.createElement('legend'); group.append(legend); element.append(group);
-    return { category, group, legend };
+const shortNames: Record<string, [string, string]> = {
+  'magpie-gateway': ['Magpie', 'Magpie'], openai: ['OpenAI', 'OpenAI'], anthropic: ['Claude', 'Claude'],
+};
+
+export function createProviderCards(select: (id: string) => void) {
+  const element = document.createElement('div'); element.className = 'provider-catalog'; element.setAttribute('role', 'group');
+  const buttons = providerPresets.map(preset => {
+    const button = document.createElement('button'); button.type = 'button'; button.className = 'provider-chip'; button.dataset.preset = preset.id;
+    button.onclick = () => select(preset.id); element.append(button); return { preset, button };
   });
-  const cards = providerPresets.map(preset => {
-    const card = document.createElement('article'); card.className = 'provider-card';
-    const choose = document.createElement('button'); choose.type = 'button'; choose.dataset.preset = preset.id;
-    const label = document.createElement('strong'); const badge = document.createElement('span'); badge.className = 'provider-badge';
-    const model = document.createElement('code'); model.textContent = preset.suggestedModelId;
-    choose.append(label, badge, model); choose.onclick = () => select(preset.id); card.append(choose);
-    const docs = document.createElement('button'); docs.type = 'button'; docs.className = 'provider-docs'; docs.dataset.docs = preset.id;
-    if (preset.docsUrl) {
-      docs.onclick = () => { try { if (!openProviderDocs(send, preset.docsUrl!)) failed(); } catch { failed(); } };
-      card.append(docs);
-    }
-    groups.find(group => group.category === (preset.category ?? 'global'))!.group.append(card);
-    return { preset, choose, label, badge, docs };
-  });
-  const custom = document.createElement('button'); custom.type = 'button'; custom.dataset.preset = 'custom';
+  const custom = document.createElement('button'); custom.type = 'button'; custom.className = 'provider-chip'; custom.dataset.preset = 'custom';
   custom.onclick = () => select('custom'); element.append(custom);
   return {
     element,
     update(locale: Locale, selected: string) {
-      summary.textContent = t('providers.title'); custom.textContent = t('providers.custom'); custom.setAttribute('aria-pressed', String(selected === 'custom'));
-      for (const { category, legend } of groups) legend.textContent = t(`providers.${category}`);
-      for (const { preset, choose, label, badge, docs } of cards) {
-        const name = locale === 'zh-CN' ? preset.labelZh : preset.label;
-        label.textContent = name; badge.textContent = (locale === 'zh-CN' ? preset.badgeZh : preset.badge) ?? '';
-        badge.hidden = !badge.textContent; choose.setAttribute('aria-pressed', String(preset.id === selected));
-        docs.textContent = t('providers.getKey'); docs.setAttribute('aria-label', t('providers.getKeyFor', { name }));
+      element.setAttribute('aria-label', t('settings.chooseProvider'));
+      custom.textContent = t('settings.custom'); custom.setAttribute('aria-pressed', String(selected === 'custom'));
+      for (const { preset, button } of buttons) {
+        button.textContent = shortNames[preset.id]?.[locale === 'zh-CN' ? 1 : 0] ?? (locale === 'zh-CN' ? preset.labelZh : preset.label);
+        button.setAttribute('aria-pressed', String(preset.id === selected));
       }
     },
   };

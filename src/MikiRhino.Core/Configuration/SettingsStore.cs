@@ -129,6 +129,8 @@ public sealed class SettingsStore
     {
         if (settings?.Endpoint is null || settings.Locale is not ("en" or "zh-CN"))
             throw I18nCatalog.Error("settings.invalid");
+        if (settings.MagpieModelSourceFingerprint is { } source && (source.Length != 64 || !source.All(Uri.IsHexDigit)))
+            throw I18nCatalog.Error("settings.invalid");
         settings.OAuthProfile?.Validate();
         if (settings.OAuthApiBaseUrl is { } apiUrl &&
             Security.EndpointValidator.ValidateAndNormalize(ProviderKind.OpenAiCompatible, apiUrl, false).Scheme != Uri.UriSchemeHttps)

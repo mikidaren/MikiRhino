@@ -27,7 +27,8 @@ public sealed record FocusObjectRequest(string ObjectId) : UiToHostRequest;
 public sealed record FocusSelectionRequest(string DocumentId) : UiToHostRequest;
 public sealed record ClearSelectionRequest(string DocumentId) : UiToHostRequest;
 public sealed record PreviewDiffRequest(bool Enabled) : UiToHostRequest;
-public sealed record SaveSettingsRequest(string ProviderKind, string BaseUrl, string ModelId, string Locale, string? ApiKey = null, bool? AutoStartMcpBridge = null, string? Theme = null) : UiToHostRequest
+public sealed record SaveSettingsRequest(string ProviderKind, string BaseUrl, string ModelId, string Locale, string? ApiKey = null, bool? AutoStartMcpBridge = null, string? Theme = null,
+    bool? ShowDeveloperDetails = null, bool? ArchitecturalMode = null) : UiToHostRequest
 {
     public override string ToString() => nameof(SaveSettingsRequest) + " { ApiKey = [REDACTED] }";
 }
@@ -44,7 +45,8 @@ public sealed record MarkupCapturedEvent(string ViewportName, string CameraSumma
 
 public sealed record SettingsSummary(bool HasApiKey, string ProviderKind, string BaseUrl, string ModelId, string? MaskedKeyHint = null, bool AutoStartMcpBridge = false,
     [property: JsonPropertyName("oauthProfile")] OAuthProfileSummary? OAuthProfile = null,
-    [property: JsonPropertyName("oauthStatus")] OAuthStatusSummary? OAuthStatus = null, bool? MagpieFollowing = null);
+    [property: JsonPropertyName("oauthStatus")] OAuthStatusSummary? OAuthStatus = null, bool? MagpieFollowing = null,
+    bool? ShowDeveloperDetails = null, bool? ArchitecturalMode = null);
 public sealed record BridgeModelDescriptor(string Id, string DisplayName, string ProviderKind, string? Group = null, string? Strategy = null);
 public sealed record BridgeSkillMetadata(string Id, string SlashCommand, string Name, string NameZh, string Description, string DescriptionZh,
     string Scope = "BuiltIn", string Category = "general", bool Enabled = true, bool AlwaysOn = false);
@@ -206,7 +208,7 @@ public static partial class UiBridgeCodec
         "resolveApproval" => Object(p, Required("approvalId", Id), Required("approved", Boolean), Optional("mode", x => Choice(x, "preview", "apply"))),
         "focusObject" => Object(p, Required("objectId", GuidText)),
         "previewDiff" => Object(p, Required("enabled", Boolean)),
-        "saveSettings" => Object(p, Required("providerKind", NonEmptyText), Required("baseUrl", NonEmptyText), Required("modelId", Text), Required("locale", Locale), Optional("apiKey", Text), Optional("autoStartMcpBridge", Boolean), Optional("theme", Theme)),
+        "saveSettings" => Object(p, Required("providerKind", NonEmptyText), Required("baseUrl", NonEmptyText), Required("modelId", Text), Required("locale", Locale), Optional("apiKey", Text), Optional("autoStartMcpBridge", Boolean), Optional("theme", Theme), Optional("showDeveloperDetails", Boolean), Optional("architecturalMode", Boolean)),
         "hydrated" => Object(p, Required("locale", Locale), Required("settingsSummary", Settings), Required("models", x => Array(x, Model)),
             Required("skills", x => Array(x, Skill)), Required("yolo", Boolean), Required("documentName", Text), Required("units", Text),
             Required("canUndoLastTurn", Boolean), Required("documentId", Text), Optional("sessionSummary", x => Array(x, SessionSummary) && x.GetArrayLength() <= 40), Optional("selection", Selection), Optional("constraints", ConstraintList), Optional("constraintsUnavailable", Boolean), Optional("mcpBridge", McpStatus), Optional("theme", Theme)),
@@ -247,7 +249,7 @@ public static partial class UiBridgeCodec
         Optional("kind", x => Choice(x, "slider", "toggle")));
 
     private static bool Settings(JsonElement p) => Object(p, Required("hasApiKey", Boolean), Required("providerKind", Text), Required("baseUrl", Text), Required("modelId", Text), Optional("maskedKeyHint", Text), Optional("autoStartMcpBridge", Boolean),
-        Optional("oauthProfile", OAuthProfile), Optional("oauthStatus", OAuthStatus), Optional("magpieFollowing", Boolean));
+        Optional("oauthProfile", OAuthProfile), Optional("oauthStatus", OAuthStatus), Optional("magpieFollowing", Boolean), Optional("showDeveloperDetails", Boolean), Optional("architecturalMode", Boolean));
     private static bool Model(JsonElement p) => Object(p, Required("id", Text), Required("displayName", Text), Required("providerKind", Text), Optional("group", x => BoundedText(x, 256)), Optional("strategy", x => BoundedText(x, 256)));
     private static bool Skill(JsonElement p) => Object(p, Required("id", Id), Required("slashCommand", Text), Required("name", Text), Required("nameZh", Text), Required("description", Text), Required("descriptionZh", Text), Required("scope", x => Choice(x, "BuiltIn", "UserGlobal", "ProjectLocal")),
         Optional("category", x => NonEmptyText(x) && BoundedText(x, 64)), Optional("enabled", Boolean), Optional("alwaysOn", Boolean));

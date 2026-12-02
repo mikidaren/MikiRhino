@@ -33,7 +33,7 @@ With Rhino installed and a matching package downloaded:
    & 'C:\Program Files\Rhino 8\System\Yak.exe' install 'C:\Downloads\miki-rhino-0.2.0-rh8_21-win.yak'
    ```
 
-3. Open a document and click the **MikiRhino** icon in the toolbar shown on first launch. The four buttons toggle the panel, start/stop the MCP bridge, and run Self Test in an empty document (temporary test geometry is rolled back). If you close the toolbar, it stays closed on later launches; run **`MikiRhinoToolbar`** to show it again. In **Provider settings**, follow an existing Magpie connection, select one of 16 platform cards and test your key, or sign in with a configured public OAuth client. Save, select a solid and try **`/audit`**. See [connection and OAuth setup](docs/AUTHENTICATION.md).
+3. Open a document and click the single **MikiRhino** toolbar button to show or hide the panel. An available local Magpie connection is selected automatically; describe what you want to build. To use another platform, click the model pill, choose a platform, enter its key and select a model. **Settings → Advanced** contains custom endpoints, OAuth, MCP and developer details. If you close the toolbar, it stays closed on later launches; run **`MikiRhinoToolbar`** to restore it. See [connection settings](docs/AUTHENTICATION.md).
 
 Yak supports [installing a local `.yak` file](https://developer.rhino3d.com/en/guides/yak/yak-cli-reference/#install). You can also use Rhino's PackageManager once the package is published to your Yak feed.
 

@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Security.Cryptography;
+using System.Text;
 using MikiRhino.Core.Configuration;
 using MikiRhino.Core.Localization;
 using MikiRhino.Core.Security;
@@ -13,6 +15,49 @@ public sealed class ProviderAccessCoordinator(ISecretStore persistent, MagpieCon
     private const string RuntimePrefix = "runtime-";
     private readonly ConcurrentDictionary<string, Func<CancellationToken, Task<string?>>> readers = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, byte> redactions = new(StringComparer.Ordinal);
+    private ProviderEndpointConfig? discoveredGateway;
+
+    public bool HasDiscoveredGateway(ProviderEndpointConfig endpoint) => endpoint.Kind == ProviderKind.MagpieGateway &&
+        Volatile.Read(ref discoveredGateway) is { } gateway && gateway.BaseUrl.TrimEnd('/') == endpoint.BaseUrl.TrimEnd('/');
+
+    public async Task<WorkspaceSettings> CaptureMagpieModelSelectionAsync(WorkspaceSettings settings,
+        WorkspaceSettings? previous = null, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        var endpoint = settings.Endpoint;
+        if (endpoint.Kind != ProviderKind.MagpieGateway) return settings with { MagpieModelSourceFingerprint = null };
+        // Saving appearance or language must not re-anchor an older choice to a newly changed Magpie route.
+        if (previous?.Endpoint.Kind == ProviderKind.MagpieGateway && previous.Endpoint.BaseUrl == endpoint.BaseUrl &&
+            previous.Endpoint.ModelId == endpoint.ModelId) return settings with { MagpieModelSourceFingerprint = previous.MagpieModelSourceFingerprint };
+        string? source = null;
+        var file = await magpie.ReadAsync(ct).ConfigureAwait(false);
+        if (file.Connection is { } connection && connection.BaseUrl.TrimEnd('/') == endpoint.BaseUrl.TrimEnd('/'))
+            source = MagpieSelectionSource(connection.BaseUrl, connection.Model);
+        else if (file.Status == MagpieConnectionReadStatus.Missing && Volatile.Read(ref discoveredGateway) is { } gateway &&
+            gateway.BaseUrl.TrimEnd('/') == endpoint.BaseUrl.TrimEnd('/')) source = MagpieSelectionSource(gateway.BaseUrl);
+        return settings with { MagpieModelSourceFingerprint = source };
+    }
+
+    internal static string MagpieSelectionSource(string baseUrl, string? sourceModel = null) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes((sourceModel is null ? "gateway\n" : "file\n") +
+            baseUrl.TrimEnd('/') + "\n" + sourceModel)));
+
+    internal static bool HasMagpieSelection(WorkspaceSettings settings, string baseUrl, string source) =>
+        settings.Endpoint.Kind == ProviderKind.MagpieGateway && settings.Endpoint.BaseUrl.TrimEnd('/') == baseUrl.TrimEnd('/') &&
+        !string.IsNullOrWhiteSpace(settings.Endpoint.ModelId) && settings.MagpieModelSourceFingerprint == source;
+
+    public static ProviderEndpointConfig ResolveMagpieFileEndpoint(WorkspaceSettings settings, MagpieConnection connection) =>
+        new(ProviderKind.MagpieGateway, connection.BaseUrl,
+            HasMagpieSelection(settings, connection.BaseUrl, MagpieSelectionSource(connection.BaseUrl, connection.Model))
+                ? settings.Endpoint.ModelId : connection.Model, allowMissingKeyForLoopback: true);
+
+    public void UseDiscoveredGateway(MagpieAutoDiscoveryResult result)
+    {
+        // A later connection file becomes authoritative and retires an earlier anonymous fallback.
+        var endpoint = result.Endpoint;
+        Volatile.Write(ref discoveredGateway, !result.UsesConnectionFile && result.Models.Count > 0 &&
+            LocalBridgeEndpoint.Validate(endpoint.BaseUrl).Scheme == Uri.UriSchemeHttp ? endpoint : null);
+    }
 
     public async Task<ProviderAccessLease> ResolveAsync(WorkspaceSettings settings, CancellationToken ct = default)
     {
@@ -29,10 +74,14 @@ public sealed class ProviderAccessCoordinator(ISecretStore persistent, MagpieCon
                 return Bind(endpoint, _ => Task.FromResult<string?>(manual), false);
             }
             var result = await magpie.ReadAsync(ct).ConfigureAwait(false);
+            var discovered = Volatile.Read(ref discoveredGateway);
+            if (result.Status == MagpieConnectionReadStatus.Missing && discovered is not null &&
+                endpoint.BaseUrl == discovered.BaseUrl && !string.IsNullOrWhiteSpace(endpoint.ModelId))
+                return Bind(endpoint, _ => Task.FromResult<string?>(null), true);
             var connection = result.Connection ?? throw I18nCatalog.Error(result.ErrorKey ?? "magpie.connectionInvalid");
+            Volatile.Write(ref discoveredGateway, null);
             Remember(connection.ApiKey);
-            return Bind(new ProviderEndpointConfig(ProviderKind.MagpieGateway, connection.BaseUrl, connection.Model,
-                allowMissingKeyForLoopback: true), _ => Task.FromResult<string?>(connection.ApiKey), true);
+            return Bind(ResolveMagpieFileEndpoint(settings, connection), _ => Task.FromResult<string?>(connection.ApiKey), true);
         }
         if (UsesOAuth(settings, endpoint))
         {

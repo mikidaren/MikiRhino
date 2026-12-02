@@ -6,7 +6,8 @@ using MikiRhino.Providers.Http;
 namespace MikiRhino.Providers.Discovery;
 
 public sealed record MagpieDiscoveredModel(string Id, string? Group = null, string? Strategy = null);
-public sealed record MagpieGatewayProbeResult(bool Reachable, string NormalizedBaseUrl, IReadOnlyList<MagpieDiscoveredModel> Models, string? ErrorKey);
+public sealed record MagpieGatewayProbeResult(bool Reachable, string NormalizedBaseUrl, IReadOnlyList<MagpieDiscoveredModel> Models, string? ErrorKey,
+    bool IdentifiesMagpie = false);
 
 public static class MagpieGatewayDiscovery
 {
@@ -42,6 +43,9 @@ public static class MagpieGatewayDiscovery
             if (!document.RootElement.TryGetProperty("data", out var models) || models.ValueKind != JsonValueKind.Array || models.GetArrayLength() > 4096)
                 return Failed("magpie.invalidResponse");
             var result = new List<MagpieDiscoveredModel>();
+            var identifiesMagpie = response.Headers.Server.Any(value => MagpieName(value.Product?.Name)) ||
+                new[] { "service", "name", "provider" }.Any(name => document.RootElement.TryGetProperty(name, out var value) &&
+                    value.ValueKind == JsonValueKind.String && MagpieName(value.GetString()));
             var ids = new HashSet<string>(StringComparer.Ordinal);
             foreach (var model in models.EnumerateArray())
             {
@@ -51,8 +55,9 @@ public static class MagpieGatewayDiscovery
                 if (ContainsCredential(id.GetString(), apiKey) || ContainsCredential(group, apiKey) || ContainsCredential(strategy, apiKey))
                     return Failed("magpie.invalidResponse");
                 result.Add(new(id.GetString()!, group, strategy));
+                identifiesMagpie |= model.TryGetProperty("owned_by", out var owner) && owner.ValueKind == JsonValueKind.String && MagpieName(owner.GetString());
             }
-            return new(true, normalized, result.AsReadOnly(), null);
+            return new(true, normalized, result.AsReadOnly(), null, identifiesMagpie);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw new OperationCanceledException(ct); }
         catch (OperationCanceledException) { return Failed("magpie.timeout"); }
@@ -79,6 +84,8 @@ public static class MagpieGatewayDiscovery
 
     private static bool Text(JsonElement value, int max) => value.ValueKind == JsonValueKind.String &&
         value.GetString()!.Length <= max && !value.GetString()!.Any(char.IsControl);
+    private static bool MagpieName(string? value) => value?.Equals("magpie", StringComparison.OrdinalIgnoreCase) == true ||
+        value?.StartsWith("magpie/", StringComparison.OrdinalIgnoreCase) == true || value?.StartsWith("magpie-", StringComparison.OrdinalIgnoreCase) == true;
     private static bool ContainsCredential(string? value, string? apiKey) => !string.IsNullOrEmpty(apiKey) &&
         value?.Contains(apiKey, StringComparison.Ordinal) == true;
     private static bool Metadata(JsonElement model, string name, out string? value)
