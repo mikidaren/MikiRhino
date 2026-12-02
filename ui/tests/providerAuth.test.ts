@@ -26,7 +26,11 @@ describe('provider matrix and connection paths', () => {
   it('offers sixteen compact platform chips plus a custom endpoint and applies the requested defaults', () => {
     const { modal, field } = setup();
     expect(providerPresets).toHaveLength(16);
-    expect(modal.element.querySelectorAll('.provider-chip:not([data-preset="custom"])')).toHaveLength(16);
+    expect(modal.element.querySelectorAll('.provider-chip[data-preset]:not([data-preset="custom"])')).toHaveLength(16);
+    expect(modal.element.querySelectorAll('.provider-chip[data-preset]:not([hidden])')).toHaveLength(8);
+    const more = modal.element.querySelector<HTMLButtonElement>('[data-action="more-providers"]')!;
+    expect(more.getAttribute('aria-expanded')).toBe('false'); more.click();
+    expect(modal.element.querySelectorAll('.provider-chip[data-preset]:not([hidden])')).toHaveLength(17);
     expect(modal.element.querySelector('.provider-catalog')!.closest('details')).toBeNull();
     expect(modal.element.querySelector('.provider-badge,.provider-card code')).toBeNull();
     for (const id of ['opencode-go', 'deepseek', 'magpie-gateway', 'openai']) {

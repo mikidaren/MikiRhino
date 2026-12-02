@@ -24,7 +24,11 @@ describe('minimal architect workspace', () => {
     expect(root.querySelector('.connection-status,.header-selectors,.document-context,.composer-hint')).toBeNull();
     expect(root.querySelector('.header-bar [name="header-provider"],.header-bar [data-action="cycle-theme"],.header-bar .locale-button')).toBeNull();
     expect(root.querySelector('.header-brand p')).toBeNull();
-    expect(root.querySelector('[data-action="choose-model"]')).not.toBeNull();
+    expect(root.querySelector('.header-bar [data-action="choose-model"], .header-bar select, .message-role')).toBeNull();
+    expect(root.querySelector('.composer-controls > :first-child')?.getAttribute('data-action')).toBe('choose-model');
+    expect(root.querySelector('.header-brand svg path')?.getAttribute('d')).toBe('M13 33V16L24 26L35 16V33');
+    expect(root.querySelector('.chat-empty svg path')?.getAttribute('d')).toBe('M13 33V16L24 26L35 16V33');
+    expect(root.querySelector('.header-brand svg')?.getAttribute('width')).toBe('20');
     for (const selector of ['.meter-footer', '.constraints-pinboard', '.diff-panel', '.plan-panel']) {
       const control = root.querySelector(selector); if (control) expect(visible(control)).toBe(false);
     }
@@ -37,23 +41,34 @@ describe('minimal architect workspace', () => {
   it('opens model selection from the capsule and keeps undo conditional', () => {
     const send = vi.fn(); const open = vi.fn(); const store = createStore();
     const header = createHeaderBar(send, store.dispatch, open); header.update(store.getState());
-    header.element.querySelector<HTMLButtonElement>('[data-action="choose-model"]')!.click(); expect(open).toHaveBeenCalledOnce();
-    header.update({ ...store.getState(), settings: { ...store.getState().settings, modelId: 'default-without-a-key' } });
-    expect(header.element.querySelector('[data-action="choose-model"]')!.textContent).toBe('Connect a model');
+    const composer = createComposer(send, store.dispatch, open); cleanup.push(composer.dispose); composer.update(store.getState());
+    expect(header.element.querySelector('[data-action="choose-model"]')).toBeNull();
+    composer.element.querySelector<HTMLButtonElement>('[data-action="choose-model"]')!.click(); expect(open).toHaveBeenCalledOnce();
+    composer.update({ ...store.getState(), settings: { ...store.getState().settings, modelId: 'default-without-a-key' } });
+    expect(composer.element.querySelector('[data-action="choose-model"]')!.textContent).toBe('Connect a model');
+    expect(composer.element.querySelector('[data-action="choose-model"]')!.getAttribute('data-connected')).toBe('false');
     const undo = header.element.querySelector<HTMLButtonElement>('[data-action="undo-last-turn"]')!;
     expect(undo.hidden).toBe(true); header.update({ ...store.getState(), canUndoLastTurn: true }); expect(undo.hidden).toBe(false);
-    header.update({ ...store.getState(), settings: { ...store.getState().settings, providerKind: 'MagpieGateway', modelId: 'claude-sonnet', magpieFollowing: true } });
-    expect(header.element.querySelector('[data-action="choose-model"]')!.textContent).toBe('Magpie · claude-sonnet');
+    const connected = { ...store.getState(), models: [{ providerKind: 'MagpieGateway' as const, id: 'claude-sonnet', displayName: 'Claude Sonnet' }], settings: { ...store.getState().settings, providerKind: 'MagpieGateway' as const, modelId: 'claude-sonnet', magpieFollowing: true } };
+    composer.update(connected);
+    expect(composer.element.querySelector('[data-action="choose-model"]')!.textContent).toBe('Magpie · claude-sonnet');
+    expect(composer.element.querySelector('[data-action="choose-model"]')!.getAttribute('data-connected')).toBe('true');
+    composer.update({ ...connected, magpieGateway: { reachable: false, normalizedBaseUrl: connected.settings.baseUrl, models: [], errorKey: 'magpie.unreachable' } });
+    expect(composer.element.querySelector('[data-action="choose-model"]')!.getAttribute('data-connected')).toBe('false');
   });
 
   it('keeps tool details behind a single closed summary and preserves explicit expansion', () => {
     const view = createChatTimeline(); cleanup.push(view.dispose);
-    const state = createInitialState(); state.tools = [
+    const state = createInitialState();
+    state.messages = [{ id: 'u', role: 'user', text: 'Build a wall' }, { id: 'a', role: 'assistant', text: 'Wall created' }];
+    state.tools = [
       { toolCallId: 'one', name: 'private-operation-name', status: 'done', summary: 'Raw operation detail' },
       { toolCallId: 'two', name: 'other-operation', status: 'done', summary: 'Other detail' },
     ]; view.update(state);
     const group = view.element.querySelector<HTMLDetailsElement>('details.tool-list')!;
     expect(group).not.toBeNull(); expect(group.open).toBe(false); expect(group.querySelector('summary')!.textContent).toContain('2');
+    expect(group.nextElementSibling?.classList.contains('message-assistant')).toBe(true);
+    expect(view.element.querySelector('.message-role')).toBeNull();
     expect(group.querySelector('summary')!.textContent).not.toContain('private-operation-name');
     group.open = true; view.update(state); expect(group.open).toBe(true);
     expect(group.textContent).toContain('Raw operation detail');
@@ -61,11 +76,12 @@ describe('minimal architect workspace', () => {
     expect(group.querySelector('summary')!.textContent).toBe('Needs attention · 1');
   });
 
-  it('keeps architectural mode enabled without a main-screen checkbox and uses only four composer actions', () => {
+  it('keeps architectural mode enabled without a main-screen checkbox and uses four composer actions and the model capsule', () => {
     const store = createStore(); const send = vi.fn<(request: UiToHostRequest) => void>();
     const view = createComposer(send, store.dispatch); cleanup.push(view.dispose); view.update(store.getState());
     expect(view.element.querySelector('[name="architecturalMode"],.composer-hint')).toBeNull();
-    expect([...view.element.querySelectorAll('.composer-controls > *')].filter(visible)).toHaveLength(4);
+    expect([...view.element.querySelectorAll('.composer-controls > *')].filter(visible)).toHaveLength(5);
+    expect(view.element.querySelector('textarea')!.rows).toBe(2);
     view.element.querySelector<HTMLTextAreaElement>('textarea')!.value = 'Build a courtyard';
     view.element.dispatchEvent(new Event('submit', { cancelable: true }));
     expect(send).toHaveBeenCalledWith(expect.objectContaining({ type: 'sendPrompt', payload: expect.objectContaining({ architecturalMode: true }) }));
@@ -107,6 +123,8 @@ describe('two-level settings', () => {
     expect(modal.element.querySelector('[data-role="automatic-magpie"]')!.textContent).toContain('Automatically connected to Magpie');
     const models = modal.element.querySelector<HTMLSelectElement>('[name="modelChoice"]')!;
     expect(models.value).toBe('local-model'); expect(visible(models)).toBe(true);
+    expect(models.closest('.automatic-magpie-card')).not.toBeNull();
+    expect(modal.element.querySelector('.settings-titlebar [data-action="cancel"]')?.textContent).toBe('×');
     expect(visible(modal.element.querySelector('[name="apiKey"]')!)).toBe(false);
     expect(visible(modal.element.querySelector('[name="baseUrl"]')!)).toBe(false);
   });

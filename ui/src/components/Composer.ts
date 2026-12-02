@@ -1,5 +1,6 @@
 import type { SelectionSummary, SendRequest, SkillMetadata } from '../bridge/protocol';
 import { t } from '../i18n';
+import { providerPresets } from '../bridge/providerPresets';
 import { setIcon } from './icon';
 import type { TranslationKey } from '../i18n';
 import type { AppState, MarkupDraft, StoreAction } from '../state/store';
@@ -12,7 +13,7 @@ export function filterSlashCommands(skills: readonly SkillMetadata[], text: stri
   return skills.filter((skill) => skill.enabled !== false && skill.slashCommand.toLowerCase().startsWith(prefix));
 }
 
-export function createComposer(send: SendRequest, dispatch: (action: StoreAction) => void) {
+export function createComposer(send: SendRequest, dispatch: (action: StoreAction) => void, openSettings: () => void = () => {}) {
   const element = document.createElement('form');
   element.className = 'composer';
   const chip = document.createElement('div');
@@ -42,7 +43,7 @@ export function createComposer(send: SendRequest, dispatch: (action: StoreAction
   attachment.append(attachmentImage, attachmentLabel, removeAttachment);
   const input = document.createElement('textarea');
   input.name = 'prompt';
-  input.rows = 3;
+  input.rows = 2;
   input.setAttribute('role', 'combobox');
   input.setAttribute('aria-autocomplete', 'list');
   input.setAttribute('aria-haspopup', 'listbox');
@@ -54,6 +55,8 @@ export function createComposer(send: SendRequest, dispatch: (action: StoreAction
   input.setAttribute('aria-controls', palette.id);
   const controls = document.createElement('div');
   controls.className = 'composer-controls';
+  const model = document.createElement('button'); model.type = 'button'; model.className = 'model-capsule'; model.dataset.action = 'choose-model';
+  const modelLabel = document.createElement('span'); model.append(modelLabel); model.addEventListener('click', openSettings);
   const skillsButton = document.createElement('button'); skillsButton.type = 'button'; skillsButton.dataset.action = 'open-skills'; skillsButton.textContent = '/';
   skillsButton.className = 'icon-button';
   const parametric = document.createElement('button');
@@ -76,7 +79,7 @@ export function createComposer(send: SendRequest, dispatch: (action: StoreAction
   for (const button of [parametric, capture, cancelCapture, submit, stop]) button.classList.add('icon-button');
   setIcon(parametric, 'parametric'); setIcon(capture, 'markup'); setIcon(submit, 'send'); setIcon(stop, 'stop');
   cancelCapture.textContent = '×';
-  controls.append(capture, skillsButton, parametric, cancelCapture, submit, stop);
+  controls.append(model, skillsButton, capture, cancelCapture, parametric, submit, stop);
   element.append(chip, attachment, palette, input, controls, error);
 
   let skills: readonly SkillMetadata[] = [];
@@ -242,6 +245,18 @@ export function createComposer(send: SendRequest, dispatch: (action: StoreAction
       dismissed = true; renderPalette(); input.focus(); input.setSelectionRange(input.value.length, input.value.length);
     },
     update(state: AppState) {
+      const preset = providerPresets.find(item => item.providerKind === state.settings.providerKind && item.defaultBaseUrl === state.settings.baseUrl);
+      const name = state.settings.providerKind === 'Anthropic' ? 'Claude' : state.settings.providerKind === 'Gemini' ? 'Gemini' : 'OpenAI';
+      const provider = state.settings.providerKind === 'MagpieGateway' ? 'Magpie' : preset ? state.locale === 'zh-CN' ? preset.labelZh : preset.label : name;
+      const listed = state.models.some(item => item.providerKind === state.settings.providerKind && item.id === state.settings.modelId);
+      const probe = state.magpieGateway;
+      const activeProbe = probe && probe.normalizedBaseUrl.replace(/\/$/u, '') === state.settings.baseUrl.replace(/\/$/u, '') ? probe : undefined;
+      const magpie = state.settings.providerKind === 'MagpieGateway';
+      const connected = magpie ? activeProbe?.reachable !== false && (listed || activeProbe?.reachable === true && activeProbe.models.length > 0) : listed || state.settings.oauthStatus?.signedIn === true;
+      const configured = magpie ? connected : connected || state.settings.hasApiKey || preset?.requiresApiKey === false;
+      model.dataset.connected = String(connected);
+      modelLabel.textContent = configured && state.settings.modelId ? `${provider} · ${state.settings.modelId}` : t('header.connectModel');
+      model.title = modelLabel.textContent; model.setAttribute('aria-label', modelLabel.textContent);
       skills = state.skills.filter(skill => skill.enabled !== false);
       locale = state.locale;
       busy = state.busy;
@@ -260,7 +275,7 @@ export function createComposer(send: SendRequest, dispatch: (action: StoreAction
       capturePending = state.markupCapturePendingDocumentId === documentId;
       renderSelection();
       capture.title = t(capturePending ? 'markup.capturing' : 'markup.capture'); capture.setAttribute('aria-label', capture.title);
-      capture.disabled = busy || capturePending || !documentId;
+      capture.disabled = busy || capturePending || !documentId; capture.hidden = capturePending;
       cancelCapture.title = t('markup.cancelCapture'); cancelCapture.setAttribute('aria-label', cancelCapture.title); cancelCapture.hidden = !capturePending;
       attachment.hidden = !markupDraft;
       attachment.setAttribute('aria-label', t('markup.attachment'));
