@@ -55,6 +55,42 @@ public sealed class MagpieAutoDiscoveryTests : IDisposable
     }
 
     [Fact]
+    public async Task DesktopPort3425TakesPriorityWhenBothKnownGatewaysAreUsable()
+    {
+        using var handler = new FakeHttpMessageHandler(request => request.RequestUri!.Port switch
+        {
+            3425 => FakeHttpMessageHandler.Json("{\"data\":[{\"id\":\"desktop/first\"},{\"id\":\"desktop/second\"}]}"),
+            8787 => FakeHttpMessageHandler.Json("{\"data\":[{\"id\":\"legacy\"}]}"),
+            _ => new(HttpStatusCode.NotFound)
+        });
+        using var http = new HttpMessageInvoker(handler);
+        var result = await Discovery(http).DiscoverAsync(new WorkspaceSettings());
+        Assert.NotNull(result);
+        Assert.Equal("http://127.0.0.1:3425/v1", result.Endpoint.BaseUrl);
+        Assert.Equal("desktop/first", result.Endpoint.ModelId);
+        Assert.Equal(2, result.Models.Count);
+    }
+
+    [Theory]
+    [InlineData(3425)]
+    [InlineData(8787)]
+    public async Task KnownGatewayDoesNotWaitForUnresponsiveOtherPorts(int port)
+    {
+        using var handler = new FakeHttpMessageHandler(async (request, token) =>
+        {
+            if (request.RequestUri!.Port == port)
+                return FakeHttpMessageHandler.Json("{\"data\":[{\"id\":\"available\"}]}");
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            return new(HttpStatusCode.NotFound);
+        });
+        using var http = new HttpMessageInvoker(handler);
+        var result = await Discovery(http).DiscoverAsync(new WorkspaceSettings()).WaitAsync(TimeSpan.FromSeconds(1));
+        Assert.NotNull(result);
+        Assert.Equal($"http://127.0.0.1:{port}/v1", result.Endpoint.BaseUrl);
+        Assert.Equal("available", result.Endpoint.ModelId);
+    }
+
+    [Fact]
     public async Task ValidManualProviderAndLocalNoKeyChoiceRemainSelected()
     {
         await Write("http://127.0.0.1:8787/v1", "route", "native-only-sentinel");
@@ -75,6 +111,7 @@ public sealed class MagpieAutoDiscoveryTests : IDisposable
     {
         using var handler = new FakeHttpMessageHandler(request => request.RequestUri!.Port switch
         {
+            3425 => new(HttpStatusCode.NotFound),
             8787 => FakeHttpMessageHandler.Json("{\"data\":[]}"),
             8080 => FakeHttpMessageHandler.Json("{\"data\":[{\"id\":\"unrelated-server\"}]}"),
             8000 => new(HttpStatusCode.TemporaryRedirect),
@@ -97,7 +134,7 @@ public sealed class MagpieAutoDiscoveryTests : IDisposable
         Assert.Null(await Discovery(http).DiscoverAsync(new WorkspaceSettings()).WaitAsync(TimeSpan.FromSeconds(3)));
         Assert.InRange(timer.Elapsed.TotalMilliseconds, 900, 1800);
         pending.SetResult(new HttpResponseMessage(HttpStatusCode.NotFound));
-        Assert.Equal(4, handler.Calls);
+        Assert.Equal(5, handler.Calls);
         using var cancelled = new CancellationTokenSource();
         cancelled.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Discovery(http).DiscoverAsync(new WorkspaceSettings(), cancelled.Token));

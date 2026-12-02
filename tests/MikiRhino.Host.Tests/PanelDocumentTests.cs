@@ -40,7 +40,6 @@ public sealed class PanelDocumentTests
     [InlineData("data:text/html,<script>attack()</script>")]
     [InlineData("data:text/plain,hello")]
     [InlineData("data:text/html;base64,invalid!")]
-    [InlineData(null)]
     public void ExternalAndUncontrolledDataDocumentsAreRejectedEvenDuringBootstrap(string? source)
     {
         var policy = new PanelNavigationPolicy();
@@ -50,6 +49,51 @@ public sealed class PanelDocumentTests
         Assert.False(policy.IsTrustedMessageSource(source));
         Assert.True(policy.AllowNativeNavigation("about:blank"));
         Assert.False(policy.IsTrustedMessageSource(source));
+    }
+
+    [Fact]
+    public void Net8OversizedBase64HtmlAllowsNullEtoPreflightButRequiresExactNativeBytes()
+    {
+        var html = "<html><body>" + new string('x', 250_000) + "庭院</body></html>";
+        var source = "data:text/html;charset=utf-8;base64," + Convert.ToBase64String(Encoding.UTF8.GetBytes(html));
+        Assert.True(source.Length > 330_000);
+        var policy = new PanelNavigationPolicy();
+        Assert.False(policy.AllowEtoNavigation(null));
+        policy.BeginLoad(html);
+        Assert.True(policy.AllowEtoNavigation(null));
+        Assert.False(policy.AllowEtoNavigation(null));
+        Assert.False(policy.AllowEtoNavigation("https://example.com"));
+        Assert.False(policy.AllowNativeNavigation(null));
+        Assert.False(policy.IsTrustedMessageSource(null));
+        Assert.False(policy.AllowNativeNavigation("https://example.com"));
+        Assert.False(policy.AllowNativeNavigation(source, redirected: true));
+        Assert.False(policy.AllowNativeNavigation(source, userInitiated: true));
+        var wrong = "data:text/html;charset=utf-8;base64," + Convert.ToBase64String(Encoding.UTF8.GetBytes(html + "!"));
+        Assert.False(policy.AllowNativeNavigation(wrong));
+        Assert.True(policy.AllowNativeNavigation(source));
+        Assert.True(policy.IsTrustedMessageSource(source));
+        Assert.False(policy.AllowNativeNavigation(source));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LongPercentEscapedUtf8AndBase64PayloadsRemainExact(bool base64)
+    {
+        const string fragment = "庭院%<🌿>";
+        var html = string.Concat(Enumerable.Repeat(fragment, 40_000));
+        var payload = base64
+            ? Convert.ToBase64String(Encoding.UTF8.GetBytes(html)).Replace("=", "%3D", StringComparison.Ordinal)
+            : string.Concat(Enumerable.Repeat(Uri.EscapeDataString(fragment), 40_000));
+        // Force at least one percent escape even if the base64 length has no padding.
+        if (base64) payload = "%" + ((int)payload[0]).ToString("X2") + payload[1..];
+        var source = (base64 ? "data:text/html;charset=utf-8;base64," : "data:text/html;charset=utf-8,") + payload;
+        Assert.True(source.Length > 65_519);
+        var policy = new PanelNavigationPolicy();
+        policy.BeginLoad(html);
+        Assert.True(policy.AllowEtoNavigation(null));
+        Assert.False(policy.AllowNativeNavigation(source + "%ZZ"));
+        Assert.True(policy.AllowNativeNavigation(source));
     }
 
     [Fact]
@@ -111,6 +155,7 @@ public sealed class PanelDocumentTests
         Assert.Contains("style-src 'unsafe-inline'", html);
         Assert.Contains("connect-src 'none'", html);
         Assert.Contains("frame-src 'none'", html);
+        Assert.Contains("object-src 'none'", html);
         Assert.Contains("form-action 'none'", html);
         Assert.True(html.IndexOf("Content-Security-Policy", StringComparison.Ordinal) < html.IndexOf("<script", StringComparison.Ordinal));
     }

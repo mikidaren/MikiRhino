@@ -10,7 +10,9 @@ public sealed record MagpieAutoDiscoveryResult(ProviderEndpointConfig Endpoint,
 public sealed class MagpieAutoDiscovery(MagpieConnectionReader reader, ISecretStore secrets, HttpMessageInvoker? http = null)
 {
     public static TimeSpan MaximumDuration { get; } = TimeSpan.FromMilliseconds(1400);
-    private static readonly string[] Candidates = [MagpieGatewayDiscovery.DefaultBaseUrl,
+    private const string DesktopBaseUrl = "http://127.0.0.1:3425/v1";
+    private static readonly TimeSpan PreferenceWindow = TimeSpan.FromMilliseconds(50);
+    private static readonly string[] Candidates = [DesktopBaseUrl, MagpieGatewayDiscovery.DefaultBaseUrl,
         "http://127.0.0.1:8080/v1", "http://127.0.0.1:8000/v1", "http://127.0.0.1:3000/v1"];
 
     public async Task<MagpieAutoDiscoveryResult?> DiscoverAsync(WorkspaceSettings settings,
@@ -33,30 +35,48 @@ public sealed class MagpieAutoDiscovery(MagpieConnectionReader reader, ISecretSt
             }
             // Invalid/unsafe files may hold required credentials; never downgrade to anonymous access.
             if (file.Status != MagpieConnectionReadStatus.Missing || !probeGateway) return null;
-            var pending = Candidates.Select(Probe).ToList();
+            var probes = Candidates.Select(Probe).ToArray();
+            var pending = probes.ToList();
+            using var preference = CancellationTokenSource.CreateLinkedTokenSource(token);
+            MagpieGatewayProbeResult? best = null;
+            var bestIndex = probes.Length;
             try
             {
-                while (pending.Count > 0)
+                try
                 {
-                    var completed = await Task.WhenAny(pending).WaitAsync(token).ConfigureAwait(false);
-                    pending.Remove(completed);
-                    var result = await completed.ConfigureAwait(false);
-                    if (result is null) continue;
-                    var source = ProviderAccessCoordinator.MagpieSelectionSource(result.NormalizedBaseUrl);
-                    var keepSelection = ProviderAccessCoordinator.HasMagpieSelection(settings, result.NormalizedBaseUrl, source) &&
-                        result.Models.Any(model => model.Id == settings.Endpoint.ModelId);
-                    return new(new(ProviderKind.MagpieGateway, result.NormalizedBaseUrl, keepSelection ? settings.Endpoint.ModelId : result.Models[0].Id,
-                        allowMissingKeyForLoopback: true), result.Models, false, keepSelection ? source : null);
+                    while (pending.Count > 0)
+                    {
+                        var completed = await Task.WhenAny(pending).WaitAsync(best is null ? token : preference.Token).ConfigureAwait(false);
+                        pending.Remove(completed);
+                        var result = await completed.ConfigureAwait(false);
+                        if (result is null) continue;
+                        var index = Array.IndexOf(probes, completed);
+                        if (index >= bestIndex) continue;
+                        // A usable lower-priority result gets only a short preference window
+                        // for higher-priority probes, never the full dead-port timeout.
+                        if (best is null) preference.CancelAfter(PreferenceWindow);
+                        best = result;
+                        bestIndex = index;
+                        if (index == 0) break;
+                        pending.RemoveAll(task => Array.IndexOf(probes, task) > bestIndex);
+                    }
                 }
+                catch (OperationCanceledException) when (best is not null && !ct.IsCancellationRequested) { }
+                ct.ThrowIfCancellationRequested();
+                if (best is null) return null;
+                var source = ProviderAccessCoordinator.MagpieSelectionSource(best.NormalizedBaseUrl);
+                var keepSelection = ProviderAccessCoordinator.HasMagpieSelection(settings, best.NormalizedBaseUrl, source) &&
+                    best.Models.Any(model => model.Id == settings.Endpoint.ModelId);
+                return new(new(ProviderKind.MagpieGateway, best.NormalizedBaseUrl, keepSelection ? settings.Endpoint.ModelId : best.Models[0].Id,
+                    allowMissingKeyForLoopback: true), best.Models, false, keepSelection ? source : null);
             }
             finally
             {
                 deadline.Cancel();
-                foreach (var task in pending)
+                foreach (var task in probes)
                     _ = task.ContinueWith(done => { _ = done.Exception; }, CancellationToken.None,
                         TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
             }
-            return null;
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return null; }
 
@@ -64,7 +84,7 @@ public sealed class MagpieAutoDiscovery(MagpieConnectionReader reader, ISecretSt
         {
             var result = await MagpieGatewayDiscovery.ProbeAsync(url, http, token).ConfigureAwait(false);
             return result.Reachable && result.Models.Count > 0 &&
-                (url == MagpieGatewayDiscovery.DefaultBaseUrl || result.IdentifiesMagpie) ? result : null;
+                (url == DesktopBaseUrl || url == MagpieGatewayDiscovery.DefaultBaseUrl || result.IdentifiesMagpie) ? result : null;
         }
     }
 
