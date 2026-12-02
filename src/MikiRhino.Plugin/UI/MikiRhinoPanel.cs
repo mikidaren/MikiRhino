@@ -82,9 +82,13 @@ public sealed partial class MikiRhinoPanel : Panel, Rhino.UI.IPanel
         {
             var loader = Type.GetType("Eto.Wpf.Forms.Controls.WebView2Loader, Eto.Wpf", throwOnError: false);
             if (!WebViewInitializationGuard.RuntimeAvailable(loader)) throw PluginI18n.Error("panel.transportUnavailable");
+            // Do not subscribe to Eto WebView.DocumentLoading or WebView.OpenNewWindow.
+            // On Rhino 8 (.NET 8), Eto.Wpf.WebView2Handler constructs new System.Uri(e.Uri)
+            // ahead of our CoreWebView2.NavigationStarting handler. Oversized data:text/html
+            // URIs throw UriFormatException, aborting multicast dispatch before NativeWebViewChannel.
+            // NativeWebViewChannel enforces navigation and new-window security directly at the
+            // CoreWebView2 layer using raw strings (no System.Uri conversion).
             _view = _webViewInitialization.Create(() => new WebView { BrowserContextMenuEnabled = false });
-            _view.OpenNewWindow += (_, args) => args.Cancel = true;
-            _view.DocumentLoading += (_, args) => args.Cancel = !_navigation.AllowEtoNavigation(args.Uri?.AbsoluteUri);
             Content = _view;
         }
         catch (Exception) { /* The native fallback below remains usable without WebView2. */ }
