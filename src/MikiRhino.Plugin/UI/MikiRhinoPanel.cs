@@ -100,8 +100,8 @@ public sealed partial class MikiRhinoPanel : Panel, Rhino.UI.IPanel
         RhinoDoc.CloseDocument += DocumentClosing;
         RhinoApp.Idle += ReconcileSavedDocuments;
         Rhino.Commands.Command.UndoRedo += UndoHistoryChanged;
-        // The initialized callback replays this initial document once, after Eto
-        // has run its queued initialization work. No pre-core LoadHtml can be lost.
+        // Load the initial document once the native core is ready, bypassing
+        // Eto's delayed LoadHtml queue.
     }
 
     private async Task InitializeAsync()
@@ -995,14 +995,12 @@ public sealed partial class MikiRhinoPanel : Panel, Rhino.UI.IPanel
 
     private void LoadPanelDocument()
     {
-        if (_disposed || _transportFailed || _view is null) return;
+        if (_disposed || _transportFailed || _view is null || !_channel.IsReady) return;
         try
         {
             var html = EmbeddedHtml();
-            _channel.BeginDocument(html);
-            _view.LoadHtml(html);
+            _channel.NavigateToHtml(html);
         }
-        catch (InvalidOperationException) when (!_channel.IsReady) { /* The initialization callback retries once. */ }
         catch (Exception) { TransportUnavailable(); }
     }
 
