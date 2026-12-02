@@ -77,13 +77,16 @@ export function createPlanAndApprovalCard(send: SendRequest, dispatch: (action: 
     element,
     update(state: AppState) {
       current = state;
+      const developer = state.settings.showDeveloperDetails === true;
+      element.hidden = !developer && state.approvals.length === 0;
+      heading.hidden = yoloLabel.hidden = yoloHint.hidden = !developer;
       heading.textContent = t('plan.title');
       yolo.checked = state.yolo;
       yoloText.textContent = t('plan.yolo');
       yoloHint.textContent = t('plan.yoloHint');
       empty.textContent = t('plan.empty');
-      empty.hidden = state.plan.length > 0;
-      steps.hidden = state.plan.length === 0;
+      empty.hidden = !developer || state.plan.length > 0;
+      steps.hidden = !developer || state.plan.length === 0;
       steps.replaceChildren(...state.plan.map(step => {
         const item = document.createElement('li');
         item.className = 'plan-step';

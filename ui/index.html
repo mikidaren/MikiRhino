@@ -5,9 +5,26 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="dark light" />
     <title>MikiRhino</title>
+    <style>html,body{margin:0;background:#f2f5f9;color:#14191f;font-family:system-ui,sans-serif}.panel-load-error{margin:16px;padding:12px;border-radius:12px;line-height:1.6} @media(prefers-color-scheme:dark){html,body{background:#0d1114;color:#eef2f0}}</style>
+    <script>
+      (function () {
+        function showError() {
+          var root = document.getElementById('app');
+          if (!root) { document.addEventListener('DOMContentLoaded', showError, { once: true }); return; }
+          if (root.querySelector('[data-panel-error]')) return;
+          var message = document.createElement('p');
+          message.className = 'panel-load-error'; message.dataset.panelError = 'true'; message.setAttribute('role', 'alert');
+          message.textContent = 'MikiRhino could not load. Reopen the panel. / 面板加载失败，请重新打开。';
+          root.prepend(message);
+        }
+        window.onerror = function () { showError(); return true; };
+        window.addEventListener('unhandledrejection', function (event) { event.preventDefault(); showError(); });
+      })();
+    </script>
   </head>
   <body>
     <div id="app"></div>
+    <noscript>MikiRhino requires JavaScript. / MikiRhino 需要启用 JavaScript。</noscript>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

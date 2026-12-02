@@ -2,7 +2,7 @@
 
 ## Choose a connection
 
-Settings starts with three ChatGPT/OpenAI entry paths. **Follow Magpie** uses the gateway and model or routing group already selected in Magpie. **Browser OAuth** uses a public client registered by you or your organization. **OpenAI API key** opens the official console in your system browser.
+The panel automatically uses the gateway and model or routing group selected in Magpie when no valid manually configured connection takes precedence. Settings shows the connected model and compact platform choices. Custom endpoints, browser OAuth, MCP controls and developer details are under the initially closed **Advanced** section.
 
 The platform cards cover Magpie, OpenAI, OpenCode Go, OpenCode Zen, DeepSeek, Anthropic, Gemini, OpenRouter, Qwen China and international, Kimi, GLM, SiliconFlow, Ark, Ollama and LM Studio. Remote services require their own account permissions. The supplied model IDs are editable suggestions; Test connection retrieves that endpoint's current first model-catalog page. Refresh models uses the saved connection. Local Ollama and LM Studio do not require a key.
 
@@ -12,17 +12,21 @@ The exact requested OpenCode compatibility URLs (`/zen/go/v1` and `/zen/v1`) are
 
 ## Follow Magpie
 
-Restart Rhino after installing MikiRhino. Startup creates only `~/.config/miki-rhino`, allowing the [Magpie-Rhino agent](https://github.com/mikidaren/Magpie-Rhino) to discover the installation. Connect that agent in Magpie, then choose Follow Magpie in MikiRhino.
+Restart Rhino after installing MikiRhino. Startup creates `~/.config/miki-rhino`, allowing the [Magpie-Rhino agent](https://github.com/mikidaren/Magpie-Rhino) to discover the installation. The local MCP bridge starts automatically when a document is available. An explicit saved decision to disable automatic startup is preserved. Developer commands `MikiRhinoMcpStart`, `MikiRhinoMcpStop` and `MikiRhinoSelfTest` remain available from Rhino's command line.
+
+MikiRhino automatically reads Magpie's connection file during panel initialization and the ready handshake. If the file does not exist, it probes the default gateway at `http://127.0.0.1:8787/v1` and common loopback ports in the background, within a shared 1.4-second deadline. A gateway must return a usable model list; alternate ports must also identify Magpie. The first available model is selected automatically. Failed discovery leaves the panel usable for choosing another platform.
 
 Magpie owns `~/.config/miki-rhino/magpie-connection.json`. MikiRhino reads it before each turn and model refresh. The whole endpoint/key/model tuple is captured together for a turn. Model strings such as `group/architecture`, `auto/least-cost` and provider-prefixed IDs are preserved. A manual Magpie key explicitly selects manual connection mode; Follow Magpie clears that override for the selected endpoint.
 
-The connection file must be a regular file of at most 64 KiB, reached through directories without symbolic links or reparse points. The reader checks path components before and after access. It is not an atomic platform-specific no-follow traversal against simultaneous malicious directory replacement. The request endpoint must be HTTP with literal host `127.0.0.1`, `localhost` or `[::1]`. `gatewayUrl` is metadata, not a fallback request destination. Missing, disconnected or invalid connections produce a reconnect message; no remote fallback is attempted.
+Choosing another model in MikiRhino remains effective until Magpie changes its source model or gateway address. A credential rotation alone preserves that model choice. **Follow Magpie** resumes the model selected in Magpie. Reopening the panel also discovers a gateway started after Rhino; an already discovered connection only needs a lightweight file check before ordinary messages.
+
+The connection file must be a regular file of at most 64 KiB, reached through directories without symbolic links or reparse points. The reader checks path components before and after access. It is not an atomic platform-specific no-follow traversal against simultaneous malicious directory replacement. The request endpoint must be HTTP with literal host `127.0.0.1`, `localhost` or `[::1]`. `gatewayUrl` is metadata, not a fallback request destination. An invalid or disconnected file never falls back to an anonymous gateway; no remote fallback is attempted.
 
 The Magpie key is used only by native C# requests and never copied into settings, WebView events or diagnostics. The panel receives connection status, the normalized local URL and model/routing-group names. Metadata reflecting a credential is rejected.
 
 ## Configure browser OAuth
 
-Open **Advanced OAuth configuration** and supply a provider label, authorization endpoint, token endpoint, your registered public Client ID, scopes and the API base URL. The API base defaults to `https://api.openai.com/v1`; custom providers must expose an OpenAI-compatible API. All configured endpoints require HTTPS. No third-party client ID or client secret is bundled.
+Open **Settings → Advanced → OAuth** and supply a provider label, authorization endpoint, token endpoint, your registered public Client ID, scopes and the API base URL. The API base defaults to `https://api.openai.com/v1`; custom providers must expose an OpenAI-compatible API. All configured endpoints require HTTPS. No third-party client ID or client secret is bundled.
 
 Register this native callback pattern with your authorization server:
 
@@ -44,8 +48,8 @@ Automated tests exercise real loopback mock authorization, callback/state/PKCE v
 
 ## 中文操作要点
 
-已有 Magpie 登录时，先在 Magpie 连接 **Magpie-Rhino**，再在 Rhino 设置中点击 **跟随 Magpie**。网关、凭据和完整模型／路由组会在每轮请求前重新读取。
+已有 Magpie 连接时，打开面板会自动接入。连接文件尚未生成时，面板会在后台探测本机 Magpie 网关并选择可用模型。网关、凭据和完整模型／路由组会在每轮请求前重新读取。已保存的其他平台凭据会保留。
 
-直接接入平台时，选择平台卡片，打开官方控制台获取 Key，粘贴后测试并选择实时模型，再保存。测试后输入框会立即清空，Key 仅在原生内存暂存五分钟；无需再次粘贴。切换平台或取消会清除暂存。
+直接接入平台时，点击顶部模型按钮，选择平台并填写 Key、选择模型后保存。自定义地址、OAuth、MCP 启停、统计与诊断选项都在默认折叠的「高级设置」中。
 
 浏览器 OAuth 需要自有或组织注册的公共客户端，支持上述环回回调及目标 API 权限。高级配置保存后即可启动登录；退出登录会清除系统加密存储中的授权。账号标签是配置名称，不是未经核实的用户身份。

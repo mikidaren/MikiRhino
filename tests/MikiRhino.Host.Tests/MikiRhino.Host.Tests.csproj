@@ -19,6 +19,11 @@
     <Compile Include="../../src/MikiRhino.Plugin/UI/ParameterRequestQueue.cs" Link="UI/ParameterRequestQueue.cs" />
     <Compile Include="../../src/MikiRhino.Plugin/ToolbarInitialization.cs" Link="ToolbarInitialization.cs" />
     <Compile Include="../../src/MikiRhino.Plugin/ToolbarDisplayPolicy.cs" Link="ToolbarDisplayPolicy.cs" />
+    <Compile Include="../../src/MikiRhino.Plugin/UI/PanelDocumentPolicy.cs" Link="UI/PanelDocumentPolicy.cs" />
+    <Compile Include="../../src/MikiRhino.Plugin/UI/NativeWebViewResolver.cs" Link="UI/NativeWebViewResolver.cs" />
+    <Compile Include="../../src/MikiRhino.Plugin/UI/NativeWebViewChannel.cs" Link="UI/NativeWebViewChannel.cs" />
+    <Compile Include="../../src/MikiRhino.Plugin/UI/PluginI18n.cs" Link="UI/PluginI18n.cs" />
+    <Compile Include="../../src/MikiRhino.Plugin/UI/WebViewInitializationGuard.cs" Link="UI/WebViewInitializationGuard.cs" />
   </ItemGroup>
   <Target Name="CopyPluginAssetsForTests" AfterTargets="Build">
     <MSBuild Projects="../../src/MikiRhino.Plugin/MikiRhino.Plugin.csproj" Targets="GetTargetPath" Properties="Configuration=$(Configuration)">

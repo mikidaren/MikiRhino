@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { createThemeEngine } from '../src/styles/themeEngine';
-import { createHeaderBar } from '../src/components/HeaderBar';
 import { createSettingsModal } from '../src/components/SettingsModal';
 import { createMockBridge, decodeHostEvent } from '../src/bridge/hostBridge';
 import type { HostToUiEvent, UiToHostRequest } from '../src/bridge/protocol';
@@ -70,32 +69,32 @@ describe('adaptive theme lifecycle', () => {
 });
 
 describe('persisted theme controls', () => {
-  it('cycles immediately through all modes while busy, preserves the chat, and localizes its accessible name', () => {
+  it('switches appearance in settings while busy, preserves the chat and localizes the segmented controls', () => {
     const store = createStore({ ...createInitialState(), busy: true, messages: [{ id: 'm', role: 'user', text: 'Keep this draft' }] });
     const send = vi.fn((request: UiToHostRequest) => {
       if (request.type === 'setThemePreference') expect(store.getState().theme).toBe(request.payload.theme);
     });
-    const header = createHeaderBar(send, store.dispatch, vi.fn());
-    cleanup.push(store.subscribe(header.update)); header.update(store.getState()); document.body.append(header.element);
-    const button = header.element.querySelector<HTMLButtonElement>('[data-action="cycle-theme"]')!;
-    expect(button.getAttribute('aria-label')).toBe('Theme: System. Switch to Light Frost.');
+    const modal = createSettingsModal(send, store.dispatch);
+    cleanup.push(modal.dispose, store.subscribe(modal.update)); modal.update(store.getState()); document.body.append(modal.element); modal.open();
     for (const theme of ['light', 'dark', 'system'] as const) {
-      button.click(); expect(store.getState().theme).toBe(theme);
+      const button = modal.element.querySelector<HTMLButtonElement>(`[data-preference="theme"][data-value="${theme}"]`)!;
+      button.click(); expect(store.getState().theme).toBe(theme); expect(button.getAttribute('aria-pressed')).toBe('true');
       expect(send).toHaveBeenLastCalledWith({ type: 'setThemePreference', payload: { theme } });
     }
     expect(store.getState().messages[0]?.text).toBe('Keep this draft');
     store.dispatch({ type: 'chatCleared', payload: {} }); expect(store.getState().theme).toBe('system');
-    setLocale('zh-CN'); header.update({ ...store.getState(), theme: 'dark' });
-    expect(button.textContent).toBe('深色液态玻璃');
-    expect(button.getAttribute('aria-label')).toBe('当前主题：深色液态玻璃。切换为跟随系统。');
+    setLocale('zh-CN'); modal.update({ ...store.getState(), theme: 'dark' });
+    const dark = modal.element.querySelector<HTMLButtonElement>('[data-preference="theme"][data-value="dark"]')!;
+    expect(dark.textContent).toBe('深色'); expect(dark.parentElement!.getAttribute('aria-label')).toBe('外观');
   });
 
-  it.each([false, 'throw'])('restores the last preference when quick-switch transport fails (%s)', failure => {
+  it.each([false, 'throw'])('restores the last preference when settings theme transport fails (%s)', failure => {
     const store = createStore({ ...createInitialState(), theme: 'dark' });
-    const header = createHeaderBar(() => { if (failure === 'throw') throw new Error(); return false; }, store.dispatch, vi.fn());
-    cleanup.push(store.subscribe(header.update)); header.update(store.getState());
-    header.element.querySelector<HTMLButtonElement>('[data-action="cycle-theme"]')!.click();
+    const modal = createSettingsModal(() => { if (failure === 'throw') throw new Error(); return false; }, store.dispatch);
+    cleanup.push(modal.dispose, store.subscribe(modal.update)); modal.update(store.getState()); modal.open();
+    modal.element.querySelector<HTMLButtonElement>('[data-preference="theme"][data-value="light"]')!.click();
     expect(store.getState().theme).toBe('dark');
+    expect(modal.element.querySelector('[data-preference="theme"][data-value="dark"]')!.getAttribute('aria-pressed')).toBe('true');
   });
 
   it('saves the selector through saveSettings, keeps unsaved choices across updates, and allows cancellation', () => {

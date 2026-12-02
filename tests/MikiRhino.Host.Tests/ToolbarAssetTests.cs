@@ -7,12 +7,12 @@ namespace MikiRhino.Host.Tests;
 
 public sealed class ToolbarAssetTests
 {
-    private static readonly string[] Commands = ["! _MikiRhino", "! _MikiRhinoMcpStart", "! _MikiRhinoMcpStop", "! _MikiRhinoSelfTest"];
-    private static readonly string[] IconNames = ["miki-panel", "mcp-start", "mcp-stop", "self-test"];
+    private static readonly string[] Commands = ["! _MikiRhino"];
+    private static readonly string[] IconNames = ["miki-panel"];
     private static readonly Lazy<Assembly> PluginAssembly = new(() => Assembly.Load(File.ReadAllBytes(AssetPath("MikiRhino.Plugin.rhp"))));
 
     [Fact]
-    public void ToolbarContainsFourNativeCommandsWithEnglishAndChineseTooltips()
+    public void ToolbarContainsOnlyTheMainButtonWithEnglishAndChineseTooltips()
     {
         var root = ReadToolbar();
         Assert.Equal("5", (string?)root.Attribute("major_ver"));
@@ -21,9 +21,11 @@ public sealed class ToolbarAssetTests
         Assert.Equal("MikiRhino", toolbar.Element("text")!.Element("locale_1033")!.Value);
         var macros = root.Element("macros")!.Elements("macro_item").ToArray();
         Assert.Equal(Commands, macros.Select(macro => macro.Element("script")!.Value));
-        Assert.Equal(new[] { "MikiRhino", "MCP Start", "MCP Stop", "Self Test" },
+        Assert.Equal(new[] { "MikiRhino" },
             macros.Select(macro => macro.Element("button_text")!.Element("locale_1033")!.Value));
-        Assert.Equal(4, toolbar.Elements("tool_bar_item").Count());
+        Assert.Single(toolbar.Elements("tool_bar_item"));
+        foreach (var developerButton in new[] { "MCP Start", "MCP Stop", "Self Test" })
+            Assert.DoesNotContain(developerButton, root.ToString(), StringComparison.Ordinal);
         foreach (var macro in macros)
         {
             foreach (var field in new[] { "text", "tooltip", "button_text" })
@@ -81,8 +83,8 @@ public sealed class ToolbarAssetTests
         Assert.Equal(Identity(toolbar), Guid.Parse(groupItem.Element("tool_bar_id")!.Value));
         var macros = root.Element("macros")!.Elements("macro_item").ToDictionary(Identity);
         var icons = root.Element("icons")!.Elements("icon").ToDictionary(Identity);
-        Assert.Equal(4, macros.Count);
-        Assert.Equal(4, icons.Count);
+        Assert.Single(macros);
+        Assert.Single(icons);
         var macroReferences = toolbar.Elements("tool_bar_item").Select(item => Guid.Parse(item.Element("left_macro_id")!.Value)).ToArray();
         Assert.Equal(macros.Keys.Order(), macroReferences.Order());
         var imageReferences = macros.Values.Select(macro => Guid.Parse(macro.Attribute("bitmap_id")!.Value)).ToArray();
@@ -135,7 +137,7 @@ public sealed class ToolbarAssetTests
             var entries = table.Elements("bitmap_item").ToArray();
             // Size variants share the SVG's logical image GUID, as in Rhino's native RUI format.
             Assert.Equal(iconIds, entries.Select(Identity).Order());
-            Assert.Equal(new[] { 0, 1, 2, 3 }, entries.Select(item => (int)item.Attribute("index")!).Order());
+            Assert.Equal(new[] { 0 }, entries.Select(item => (int)item.Attribute("index")!).Order());
             var png = Convert.FromBase64String(table.Element("bitmap")!.Value);
             AssertPng(png, size * 250, size);
         }

@@ -218,10 +218,12 @@ export function decodeHostEvent(input: unknown): HostToUiEvent | null {
         typeof summary.hasApiKey === 'boolean' &&
         (summary.maskedKeyHint === undefined || typeof summary.maskedKeyHint === 'string') &&
         (summary.autoStartMcpBridge === undefined || typeof summary.autoStartMcpBridge === 'boolean') &&
+        (summary.showDeveloperDetails === undefined || typeof summary.showDeveloperDetails === 'boolean') &&
+        (summary.architecturalMode === undefined || typeof summary.architecturalMode === 'boolean') &&
         (summary.oauthProfile === undefined || isOAuthProfile(summary.oauthProfile)) &&
         (summary.oauthStatus === undefined || isOAuthStatus(summary.oauthStatus)) &&
         (summary.magpieFollowing === undefined || typeof summary.magpieFollowing === 'boolean') &&
-        only(summary, 'providerKind', 'baseUrl', 'modelId', 'hasApiKey', 'maskedKeyHint', 'autoStartMcpBridge', 'oauthProfile', 'oauthStatus', 'magpieFollowing') &&
+        only(summary, 'providerKind', 'baseUrl', 'modelId', 'hasApiKey', 'maskedKeyHint', 'autoStartMcpBridge', 'showDeveloperDetails', 'architecturalMode', 'oauthProfile', 'oauthStatus', 'magpieFollowing') &&
         rows(payload.models, (row) => only(row, 'id', 'displayName', 'providerKind', 'group', 'strategy') && strings(row, 'id', 'displayName', 'providerKind') &&
           (row.group === undefined || boundedText(row.group, 256, true)) && (row.strategy === undefined || boundedText(row.strategy, 256, true))) &&
         rows(payload.skills, skillMetadata);
@@ -285,7 +287,10 @@ export function createHostBridge(receive: Receiver, browser: Window = window): H
   const webview = target.chrome?.webview;
   const webkit = target.webkit?.messageHandlers?.mikiRhino;
   const eto = target.mikiRhinoHost;
-  if (!webview && !webkit && !eto) return createMockBridge(receive);
+  if (!webview && !webkit && !eto) {
+    if (import.meta.env.DEV) return createMockBridge(receive);
+    throw new Error('MikiRhino native connection unavailable');
+  }
   let sequence = 0;
   let disposed = false;
   const accept = (input: unknown): void => {
@@ -335,7 +340,7 @@ const mockSkills: SkillMetadata[] = [
 
 /** A deterministic demonstration host. Credentials are only reduced to a presence flag. */
 export function createMockBridge(receive: Receiver): HostBridge {
-  let locale: Locale = 'en';
+  let locale: Locale = /^zh\b/i.test(navigator.language) ? 'zh-CN' : 'en';
   let theme: ThemePreference = 'system';
   let mockConstraints: DesignConstraint[] = [];
   const disabledSkills = new Set<string>();
@@ -400,7 +405,9 @@ export function createMockBridge(receive: Receiver): HostBridge {
           emit({ type: 'constraintsUpdated', payload: { documentId: 'mock-doc', constraints: mockConstraints } }); break;
         case 'saveSettings':
           settings = { providerKind: request.payload.providerKind, baseUrl: request.payload.baseUrl,
-            modelId: request.payload.modelId, hasApiKey: Boolean(request.payload.apiKey) || settings.hasApiKey };
+            modelId: request.payload.modelId, hasApiKey: Boolean(request.payload.apiKey) || settings.hasApiKey,
+            showDeveloperDetails: request.payload.showDeveloperDetails ?? settings.showDeveloperDetails ?? false,
+            architecturalMode: request.payload.architecturalMode ?? settings.architecturalMode ?? true };
           locale = request.payload.locale;
           theme = request.payload.theme ?? theme;
           hydrate();

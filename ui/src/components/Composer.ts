@@ -1,5 +1,6 @@
 import type { SelectionSummary, SendRequest, SkillMetadata } from '../bridge/protocol';
 import { t } from '../i18n';
+import { setIcon } from './icon';
 import type { TranslationKey } from '../i18n';
 import type { AppState, MarkupDraft, StoreAction } from '../state/store';
 
@@ -53,14 +54,8 @@ export function createComposer(send: SendRequest, dispatch: (action: StoreAction
   input.setAttribute('aria-controls', palette.id);
   const controls = document.createElement('div');
   controls.className = 'composer-controls';
-  const architectureLabel = document.createElement('label');
-  architectureLabel.className = 'checkbox-label';
-  const architecture = document.createElement('input');
-  architecture.type = 'checkbox';
-  architecture.name = 'architecturalMode';
-  architecture.checked = true;
-  const architectureText = document.createElement('span');
-  architectureLabel.append(architecture, architectureText);
+  const skillsButton = document.createElement('button'); skillsButton.type = 'button'; skillsButton.dataset.action = 'open-skills'; skillsButton.textContent = '/';
+  skillsButton.className = 'icon-button';
   const parametric = document.createElement('button');
   parametric.type = 'button'; parametric.className = 'parametric-toggle'; parametric.dataset.action = 'toggle-parametric';
   parametric.setAttribute('aria-pressed', 'false');
@@ -74,14 +69,15 @@ export function createComposer(send: SendRequest, dispatch: (action: StoreAction
   stop.dataset.action = 'stop';
   stop.className = 'button-danger';
   stop.hidden = true;
-  const hint = document.createElement('small');
-  hint.className = 'composer-hint';
   const error = document.createElement('p');
   error.className = 'error-banner';
   error.setAttribute('role', 'alert');
   error.hidden = true;
-  controls.append(architectureLabel, parametric, capture, cancelCapture, submit, stop);
-  element.append(chip, attachment, palette, input, controls, hint, error);
+  for (const button of [parametric, capture, cancelCapture, submit, stop]) button.classList.add('icon-button');
+  setIcon(parametric, 'parametric'); setIcon(capture, 'markup'); setIcon(submit, 'send'); setIcon(stop, 'stop');
+  cancelCapture.textContent = '×';
+  controls.append(capture, skillsButton, parametric, cancelCapture, submit, stop);
+  element.append(chip, attachment, palette, input, controls, error);
 
   let skills: readonly SkillMetadata[] = [];
   let locale = 'en';
@@ -96,6 +92,9 @@ export function createComposer(send: SendRequest, dispatch: (action: StoreAction
   let markupDraft: MarkupDraft | null = null;
   let capturePending = false;
   let parametricMode = false;
+  let architecturalMode = true;
+  let skillsOpen = false;
+  skillsButton.addEventListener('click', () => dispatch({ type: 'skillsDrawerChanged', payload: { open: !skillsOpen } }));
 
   parametric.addEventListener('click', () => {
     if (!busy) dispatch({ type: 'parametricModeChanged', payload: { enabled: !parametricMode } });
@@ -192,7 +191,7 @@ export function createComposer(send: SendRequest, dispatch: (action: StoreAction
       if (send({ type: 'sendPrompt', payload: {
         text,
         ...(skill ? { slashCommand: skill.slashCommand } : {}),
-        architecturalMode: architecture.checked,
+        architecturalMode,
         ...(parametricMode ? { parametricMode: true } : {}),
         includeSelection, ...(documentId ? { documentId } : {}),
         ...(draft ? { annotatedViewportImage: draft.annotatedViewportImage, cameraSummary: draft.cameraSummary,
@@ -235,6 +234,7 @@ export function createComposer(send: SendRequest, dispatch: (action: StoreAction
   return {
     element,
     focusPrompt() { input.focus(); },
+    fillPrompt(text: string) { if (busy) return; input.value = text; dismissed = false; renderPalette(); input.focus(); },
     insertSkill(skill: SkillMetadata) {
       if (busy || skill.enabled === false) return;
       const remainder = input.value.replace(/^\/\S*\s*/, '').trimStart();
@@ -246,7 +246,11 @@ export function createComposer(send: SendRequest, dispatch: (action: StoreAction
       locale = state.locale;
       busy = state.busy;
       parametricMode = state.parametricMode;
-      parametric.textContent = t('composer.parametricMode');
+      architecturalMode = state.settings.architecturalMode !== false;
+      skillsOpen = state.skillsDrawerOpen;
+      skillsButton.title = t('skills.title'); skillsButton.setAttribute('aria-label', t('skills.title'));
+      skillsButton.setAttribute('aria-expanded', String(skillsOpen));
+      parametric.setAttribute('aria-label', t('composer.parametricMode'));
       parametric.title = t('composer.parametricModeHint');
       parametric.setAttribute('aria-pressed', String(parametricMode)); parametric.disabled = busy;
       selection = state.selection;
@@ -255,9 +259,9 @@ export function createComposer(send: SendRequest, dispatch: (action: StoreAction
       markupDraft = state.markupDraft?.documentId === documentId ? state.markupDraft : null;
       capturePending = state.markupCapturePendingDocumentId === documentId;
       renderSelection();
-      capture.textContent = t(capturePending ? 'markup.capturing' : 'markup.capture');
+      capture.title = t(capturePending ? 'markup.capturing' : 'markup.capture'); capture.setAttribute('aria-label', capture.title);
       capture.disabled = busy || capturePending || !documentId;
-      cancelCapture.textContent = t('markup.cancelCapture'); cancelCapture.hidden = !capturePending;
+      cancelCapture.title = t('markup.cancelCapture'); cancelCapture.setAttribute('aria-label', cancelCapture.title); cancelCapture.hidden = !capturePending;
       attachment.hidden = !markupDraft;
       attachment.setAttribute('aria-label', t('markup.attachment'));
       attachmentImage.alt = t('markup.attachment');
@@ -268,13 +272,11 @@ export function createComposer(send: SendRequest, dispatch: (action: StoreAction
       input.placeholder = t('composer.prompt');
       input.setAttribute('aria-label', t('composer.prompt'));
       palette.setAttribute('aria-label', t('composer.slashCommands'));
-      architectureText.textContent = t('composer.architecturalMode');
-      submit.textContent = t('composer.send');
+      submit.title = t('composer.send'); submit.setAttribute('aria-label', submit.title);
       submit.disabled = busy || state.constraintsUnavailable;
       submit.hidden = busy;
-      stop.textContent = t('composer.stop');
+      stop.title = t('composer.stop'); stop.setAttribute('aria-label', stop.title);
       stop.hidden = !busy;
-      hint.textContent = t('composer.hint');
       if (!error.hidden) error.textContent = t(errorKey);
       renderPalette();
     },

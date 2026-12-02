@@ -49,6 +49,8 @@ export function createSettingsModal(send: SendRequest, dispatch: (action: StoreA
   const model = document.createElement('input');
   model.name = 'modelId';
   model.autocomplete = 'off';
+  const modelChoice = document.createElement('select'); modelChoice.name = 'modelChoice';
+  modelChoice.addEventListener('change', () => { model.value = modelChoice.value; });
   const modelOptions = document.createElement('datalist');
   const magpie = createMagpieBridgeSettings(send, () => ({ providerKind: provider.value, baseUrl: baseUrl.value.trim() }));
   modelOptions.id = `${heading.id}-models`;
@@ -67,6 +69,11 @@ export function createSettingsModal(send: SendRequest, dispatch: (action: StoreA
   locale.name = 'locale';
   locale.add(new Option('', 'en'));
   locale.add(new Option('', 'zh-CN'));
+  const developer = document.createElement('input'); developer.type = 'checkbox'; developer.name = 'showDeveloperDetails';
+  const architecturalMode = document.createElement('input'); architecturalMode.type = 'checkbox'; architecturalMode.name = 'architecturalMode';
+  const advanced = document.createElement('details'); advanced.className = 'settings-advanced';
+  const advancedSummary = document.createElement('summary'); labels.push([advancedSummary, 'settings.advanced']); advanced.append(advancedSummary);
+  baseUrl.addEventListener('invalid', () => { advanced.open = true; });
   const theme = document.createElement('select');
   theme.name = 'theme';
   for (const value of ['system', 'light', 'dark']) theme.add(new Option('', value));
@@ -103,7 +110,7 @@ export function createSettingsModal(send: SendRequest, dispatch: (action: StoreA
     testedModels = [];
     const item = presets.find(p => p.id === preset.value);
     if (item) { provider.value = item.providerKind; baseUrl.value = item.defaultBaseUrl; model.value = item.suggestedModelId; }
-    else provider.value = 'OpenAiCompatible';
+    else { provider.value = 'OpenAiCompatible'; advanced.open = true; baseUrl.focus(); }
     magpie.endpointChanged();
     if (item?.providerKind === 'MagpieGateway') magpie.probe();
     updateProviderUi();
@@ -146,7 +153,7 @@ export function createSettingsModal(send: SendRequest, dispatch: (action: StoreA
   error.className = 'error-banner';
   error.hidden = true;
   const failed = () => { error.textContent = t('settings.saveFailed'); error.hidden = false; };
-  const cards = createProviderCards(send, selectPreset, failed);
+  const cards = createProviderCards(selectPreset);
   const choices = createConnectionChoices(send, selectPreset, () => password.focus(), heading.id, () => { clearTest(); discardTestCredential(); password.value = ''; });
   const selectedDocs = document.createElement('button'); selectedDocs.type = 'button'; selectedDocs.dataset.action = 'get-provider-key';
   selectedDocs.onclick = () => {
@@ -155,9 +162,43 @@ export function createSettingsModal(send: SendRequest, dispatch: (action: StoreA
   };
   const presetField = field('settings.preset', preset); presetField.hidden = true;
   const connectionActions = document.createElement('div'); connectionActions.className = 'settings-connection-actions'; connectionActions.append(test, testStatus);
-  form.append(heading, choices.element, cards.element, presetField, field('settings.provider', provider), field('settings.baseUrl', baseUrl),
-    field('settings.model', model), modelOptions, refresh, field('settings.apiKey', password),
-    keyHelp, keyStatus, selectedDocs, connectionActions, magpie.element, field('settings.locale', locale), field('theme.label', theme), error, actions);
+  const automaticMagpie = document.createElement('p'); automaticMagpie.className = 'automatic-magpie'; automaticMagpie.dataset.role = 'automatic-magpie'; automaticMagpie.setAttribute('role', 'status');
+  const keyField = field('settings.apiKey', password); keyField.classList.add('api-key-field'); keyField.append(selectedDocs);
+  const modelField = field('settings.modelsLabel', modelChoice);
+  const developerField = field('settings.developerDetails', developer); developerField.classList.add('toggle-field');
+  const developerHelp = document.createElement('small'); labels.push([developerHelp, 'settings.developerHelp']); developerField.append(developerHelp);
+  const architectureField = field('composer.architecturalMode', architecturalMode); architectureField.classList.add('toggle-field');
+  const preferences = document.createElement('section'); preferences.className = 'settings-preferences';
+  function segmented(key: TranslationKey, select: HTMLSelectElement, options: [string, TranslationKey][]) {
+    const group = document.createElement('div'); group.className = 'preference-row';
+    const caption = document.createElement('span'); labels.push([caption, key]);
+    const buttons = document.createElement('div'); buttons.className = 'segmented-control'; buttons.setAttribute('role', 'group');
+    const controls = options.map(([value, label]) => {
+      const button = document.createElement('button'); button.type = 'button'; button.dataset.preference = select.name; button.dataset.value = value;
+      labels.push([button, label]); button.onclick = () => {
+        if (select === theme) {
+          const previous = latestState?.theme ?? 'system'; const preference = value as ThemePreference;
+          dispatch({ type: 'themeChanged', payload: { theme: preference } });
+          try { if (send({ type: 'setThemePreference', payload: { theme: preference } }) === false) throw new Error(); }
+          catch { dispatch({ type: 'themeChanged', payload: { theme: previous } }); return; }
+        }
+        select.value = value; updateSegments();
+      }; buttons.append(button); return button;
+    });
+    select.hidden = true; group.append(caption, buttons, select); preferences.append(group);
+    return { buttons, controls, select, key };
+  }
+  const segments = [segmented('settings.appearance', theme, [['system', 'settings.themeSystem'], ['light', 'settings.themeLight'], ['dark', 'settings.themeDark']]),
+    segmented('settings.locale', locale, [['zh-CN', 'settings.chinese'], ['en', 'settings.english']])];
+  function updateSegments() {
+    for (const segment of segments) {
+      segment.buttons.setAttribute('aria-label', t(segment.key));
+      for (const button of segment.controls) button.setAttribute('aria-pressed', String(button.dataset.value === segment.select.value));
+    }
+  }
+  advanced.append(field('settings.provider', provider), field('settings.baseUrl', baseUrl), field('settings.customModel', model),
+    modelOptions, refresh, connectionActions, keyHelp, keyStatus, choices.element, magpie.element, developerField, architectureField);
+  form.append(heading, automaticMagpie, cards.element, presetField, keyField, modelField, preferences, advanced, error, actions);
   element.append(form);
   let latestState: AppState | undefined;
   let previousFocus: HTMLElement | null = null;
@@ -169,10 +210,27 @@ export function createSettingsModal(send: SendRequest, dispatch: (action: StoreA
     selectedDocs.textContent = t('providers.getKey');
     password.disabled = item?.requiresApiKey === false;
     keyHelp.textContent = t(password.disabled ? 'providers.noKey' : 'settings.apiKeyHelp');
+    keyField.hidden = password.disabled;
+    const following = latestState?.settings.providerKind === 'MagpieGateway' && latestState.settings.magpieFollowing === true;
+    const hasModels = latestState?.models.some(row => row.providerKind === 'MagpieGateway') === true;
+    const probe = latestState?.magpieGateway;
+    const activeProbe = probe?.normalizedBaseUrl.replace(/\/$/u, '') === latestState?.settings.baseUrl.replace(/\/$/u, '') ? probe : null;
+    const connected = activeProbe?.reachable === false ? false : hasModels || activeProbe?.reachable === true && activeProbe.models.length > 0;
+    automaticMagpie.hidden = !(following && connected && provider.value === 'MagpieGateway' && baseUrl.value.trim() === latestState?.settings.baseUrl);
+    automaticMagpie.textContent = t('settings.autoMagpie');
+    if (!automaticMagpie.hidden && modelField.nextElementSibling !== cards.element) form.insertBefore(modelField, cards.element);
+    else if (automaticMagpie.hidden && modelField.nextElementSibling !== preferences) form.insertBefore(modelField, preferences);
     if (password.disabled) password.value = '';
     const discovered = magpie.models();
-    modelOptions.replaceChildren(...(testedModels.length ? testedModels : discovered.length ? discovered.map(row => ({ ...row, displayName: row.id })) : latestState?.models ?? [])
-      .map(item => new Option([item.displayName, item.group, item.strategy].filter(Boolean).join(' · '), item.id)));
+    const currentEndpoint = provider.value === latestState?.settings.providerKind && baseUrl.value.trim() === latestState.settings.baseUrl;
+    const available = testedModels.length ? testedModels : discovered.length ? discovered.map(row => ({ ...row, displayName: row.id })) : currentEndpoint ? latestState?.models ?? [] : [];
+    const options = available.filter(item => !('providerKind' in item) || item.providerKind === provider.value)
+      .map(item => new Option([item.displayName, item.group, item.strategy].filter(Boolean).join(' · '), item.id));
+    modelOptions.replaceChildren(...options);
+    modelChoice.replaceChildren(new Option(t('header.chooseModel'), ''), ...options.map(option => option.cloneNode(true)));
+    if (model.value && !options.some(option => option.value === model.value)) modelChoice.add(new Option(model.value, model.value));
+    modelChoice.value = model.value;
+    updateSegments();
   }
 
   function loadNonSecretFields(state: AppState) {
@@ -183,6 +241,7 @@ export function createSettingsModal(send: SendRequest, dispatch: (action: StoreA
     model.value = state.settings.modelId;
     locale.value = state.locale;
     theme.value = state.theme;
+    developer.checked = state.settings.showDeveloperDetails === true; architecturalMode.checked = state.settings.architecturalMode !== false;
     testedModels = [];
     choices.load(state);
   }
@@ -205,14 +264,19 @@ export function createSettingsModal(send: SendRequest, dispatch: (action: StoreA
       const selectedLocale: Locale = locale.value === 'zh-CN' ? 'zh-CN' : 'en';
       const selectedTheme: ThemePreference = theme.value === 'light' || theme.value === 'dark' ? theme.value : 'system';
       const themeChanged = selectedTheme !== latestState?.theme;
+      const developerChanged = developer.checked !== (latestState?.settings.showDeveloperDetails ?? false);
+      const architectureChanged = architecturalMode.checked !== (latestState?.settings.architecturalMode ?? true);
       if (send({ type: 'saveSettings', payload: {
         providerKind: provider.value, baseUrl: baseUrl.value.trim(), modelId: model.value.trim(),
         ...(password.value ? { apiKey: password.value } : {}), locale: selectedLocale,
         ...(themeChanged ? { theme: selectedTheme } : {}),
+        ...(developerChanged ? { showDeveloperDetails: developer.checked } : {}),
+        ...(architectureChanged ? { architecturalMode: architecturalMode.checked } : {}),
       } }) === false) throw new Error();
       password.value = '';
       dispatch({ type: 'localeChanged', payload: { locale: selectedLocale } });
       if (themeChanged) dispatch({ type: 'themeChanged', payload: { theme: selectedTheme } });
+      if (developerChanged || architectureChanged) dispatch({ type: 'uiPreferencesChanged', payload: { showDeveloperDetails: developer.checked, architecturalMode: architecturalMode.checked } });
       close(false);
     } catch {
       error.textContent = t('settings.saveFailed');
@@ -242,19 +306,20 @@ export function createSettingsModal(send: SendRequest, dispatch: (action: StoreA
 
   return {
     element,
-    open() {
+    open(showAdvanced = false) {
       if (latestState) loadNonSecretFields(latestState);
       updateProviderUi();
       password.value = '';
       error.hidden = true;
       previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       element.hidden = false;
-      form.querySelector<HTMLButtonElement>('[data-action="follow-magpie"]')!.focus();
+      advanced.open = showAdvanced;
+      (showAdvanced ? advancedSummary : automaticMagpie.hidden ? cards.element.querySelector<HTMLButtonElement>('[aria-pressed="true"]') : modelChoice)?.focus();
     },
     close,
     update(state: AppState) {
       if (element.hidden) loadNonSecretFields(state);
-      else if (state.settings.magpieFollowing && !latestState?.settings.magpieFollowing ||
+      else if (state.settings.magpieFollowing && (state.settings.modelId !== latestState?.settings.modelId || state.settings.baseUrl !== latestState?.settings.baseUrl || !latestState?.settings.magpieFollowing) ||
           state.settings.oauthStatus?.signedIn && !latestState?.settings.oauthStatus?.signedIn) {
         loadNonSecretFields(state);
         password.value = '';

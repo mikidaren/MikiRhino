@@ -24,7 +24,7 @@ internal static class PluginI18n
             ["panel.title"] = ("MikiRhino", "MikiRhino"),
             ["toolbar.initializeFailed"] = ("MikiRhino toolbar setup could not be completed. Run MikiRhinoToolbar to retry.", "MikiRhino 工具栏设置未能完成，请运行 MikiRhinoToolbar 重试。"),
             ["panel.missingBundle"] = ("Build the panel with npm ci && npm run build in ui/, then rebuild the plugin.", "请在 ui/ 中运行 npm ci && npm run build，然后重新构建插件。"),
-            ["panel.transportUnavailable"] = ("The native WebView2 message channel is unavailable. Update or repair the Rhino WebView2 installation, then reopen this panel.", "原生 WebView2 消息通道不可用。请更新或修复 Rhino 的 WebView2 安装，然后重新打开面板。"),
+            ["panel.transportUnavailable"] = ("MikiRhino could not open its panel. Install or repair Microsoft Edge WebView2 Runtime, then restart Rhino.", "MikiRhino 面板未能打开。请安装或修复 Microsoft Edge WebView2 Runtime，然后重启 Rhino。"),
             ["panel.requestFailed"] = ("The request could not be completed. Check the selected document and provider settings.", "请求未能完成。请检查当前文档和提供方设置。"),
             ["panel.noDocument"] = ("Open a Rhino document before starting a modeling turn.", "请先打开 Rhino 文档，再开始建模回合。"),
             ["panel.busy"] = ("Stop the current turn before changing settings or starting another conversation.", "请先停止当前回合，再更改设置或开始另一段对话。"),

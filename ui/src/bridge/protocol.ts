@@ -13,6 +13,8 @@ export interface SettingsSummary {
   baseUrl: string;
   modelId: string;
   autoStartMcpBridge?: boolean;
+  showDeveloperDetails?: boolean;
+  architecturalMode?: boolean;
   oauthProfile?: OAuthProfile;
   oauthStatus?: OAuthStatus;
   magpieFollowing?: boolean;
@@ -219,7 +221,7 @@ export type UiToHostRequest =
   | { type: 'focusSelection'; payload: { documentId: string } }
   | { type: 'clearSelection'; payload: { documentId: string } }
   | { type: 'previewDiff'; payload: { enabled: boolean } }
-  | { type: 'saveSettings'; payload: { providerKind: string; baseUrl: string; modelId: string; apiKey?: string; locale: Locale; autoStartMcpBridge?: boolean; theme?: ThemePreference } }
+  | { type: 'saveSettings'; payload: { providerKind: string; baseUrl: string; modelId: string; apiKey?: string; locale: Locale; autoStartMcpBridge?: boolean; theme?: ThemePreference; showDeveloperDetails?: boolean; architecturalMode?: boolean } }
   | { type: 'undoLastTurn'; payload: Record<string, never> }
   | { type: 'reloadSkills'; payload: Record<string, never> }
   | { type: 'setSkillEnabled'; payload: { skillId: string; enabled: boolean } }

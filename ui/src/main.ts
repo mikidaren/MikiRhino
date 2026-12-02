@@ -1,4 +1,5 @@
 import './styles/theme.css';
+import { installErrorFallback } from './errorFallback';
 import { createThemeEngine } from './styles/themeEngine';
 import { createHostBridge } from './bridge/hostBridge';
 import type { SendRequest } from './bridge/protocol';
@@ -19,6 +20,7 @@ import { createViewportMarkupModal } from './components/ViewportMarkupModal';
 import { createGhWorkbenchView } from './components/GhWorkbenchView';
 
 export function mountApp(root: HTMLElement): () => void {
+  const restoreErrorHandlers = installErrorFallback(root);
   const store = createStore();
   const theme = createThemeEngine();
   const bridge = createHostBridge((event) => store.dispatch(event));
@@ -34,7 +36,7 @@ export function mountApp(root: HTMLElement): () => void {
   };
   const settings = createSettingsModal(send, store.dispatch);
   const header = createHeaderBar(send, store.dispatch, () => settings.open());
-  const timeline = createChatTimeline(image => store.dispatch({ type: 'lightboxChanged', payload: { image } }), send);
+  const timeline = createChatTimeline(image => store.dispatch({ type: 'lightboxChanged', payload: { image } }), send, text => composer.fillPrompt(text));
   const lightbox = createLightboxModal(store.dispatch);
   const plan = createPlanAndApprovalCard(send, store.dispatch);
   const diff = createDiffInspector(send);
@@ -61,17 +63,18 @@ export function mountApp(root: HTMLElement): () => void {
   const conversation = document.createElement('section');
   conversation.className = 'conversation';
   conversation.id = 'panel-chat'; conversation.setAttribute('role', 'tabpanel'); conversation.setAttribute('aria-labelledby', 'tab-chat');
-  conversation.append(timeline.element, pinboard.element, composer.element);
+  const constraintWarning = document.createElement('div'); constraintWarning.className = 'constraint-warning'; constraintWarning.setAttribute('role', 'alert');
+  const constraintMessage = document.createElement('span');
+  const reviewConstraints = document.createElement('button'); reviewConstraints.type = 'button'; reviewConstraints.addEventListener('click', () => settings.open(true));
+  constraintWarning.append(constraintMessage, reviewConstraints);
+  conversation.append(timeline.element, constraintWarning, pinboard.element, composer.element);
   const inspector = document.createElement('aside');
   inspector.className = 'inspector';
   inspector.append(plan.element, diff.element);
   workspace.append(conversation, workbench.element, inspector);
-  const connection = document.createElement('div');
-  connection.className = 'connection-status';
-  connection.dataset.mock = String(bridge.isMock);
   const app = document.createElement('div');
   app.className = 'app-shell';
-  app.append(header.element, connection, workspace, meter.element, settings.element, skills.element, lightbox.element, markup.element);
+  app.append(header.element, workspace, meter.element, settings.element, skills.element, lightbox.element, markup.element);
   root.replaceChildren(app);
   const views = [header, timeline, plan, diff, meter, composer, pinboard, settings, skills, lightbox, workbench];
   let inspectedDocument = ''; let wasWorkbench = false; let needsInspection = false;
@@ -88,8 +91,15 @@ export function mountApp(root: HTMLElement): () => void {
     wasWorkbench = showingWorkbench;
     workspace.dataset.tab = state.activeTab; workspace.classList.toggle('has-approvals', state.approvals.length > 0);
     conversation.hidden = showingWorkbench;
-    connection.textContent = t(bridge.isMock ? 'app.mockMode' : 'app.connectedMode');
     for (const view of views) view.update(state);
+    const developer = state.settings.showDeveloperDetails === true;
+    workspace.classList.toggle('show-developer-details', developer);
+    inspector.hidden = !developer && state.approvals.length === 0;
+    diff.element.hidden = !developer;
+    meter.element.hidden = !developer;
+    pinboard.element.hidden = !developer;
+    constraintWarning.hidden = !state.constraintsUnavailable || developer;
+    constraintMessage.textContent = t('constraints.shortUnavailable'); reviewConstraints.textContent = t('header.settings');
     const capture = state.markupCapture;
     if (capture?.captureId !== activeCapture?.captureId || capture?.documentId !== activeCapture?.documentId) {
       activeCapture = capture;
@@ -106,6 +116,7 @@ export function mountApp(root: HTMLElement): () => void {
   send({ type: 'ready', payload: {} });
   return () => {
     unsubscribe();
+    restoreErrorHandlers();
     theme.dispose();
     bridge.dispose();
     markup.dispose(); activeCapture = null;

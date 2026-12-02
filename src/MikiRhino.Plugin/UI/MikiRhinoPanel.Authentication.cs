@@ -156,7 +156,7 @@ public sealed partial class MikiRhinoPanel
             if (!probe.Reachable) throw I18nCatalog.Error(probe.ErrorKey ?? "magpie.unreachable");
             var endpoint = BoundEndpoint(ProviderKind.MagpieGateway, connection.BaseUrl, connection.Model);
             await _secrets.DeleteSecretAsync(endpoint.ProfileId).ConfigureAwait(false);
-            var settings = await UiThread.Run(() => _settings with { Endpoint = endpoint }).ConfigureAwait(false);
+            var settings = await UiThread.Run(() => _settings with { Endpoint = endpoint, MagpieModelSourceFingerprint = null }).ConfigureAwait(false);
             await _settingsStore.SaveAsync(settings).ConfigureAwait(false);
             await UiThread.Run(() => { _settings = settings; DiscardCredentialDraft(); _models = []; }).ConfigureAwait(false);
             await ProbeMagpieGatewayAsync(null, endpoint.BaseUrl, true).ConfigureAwait(false);

@@ -73,6 +73,7 @@ export type StoreAction = HostToUiEvent
   | { type: 'promptSubmitted'; payload: { markupCaptureId?: string } }
   | { type: 'localeChanged'; payload: { locale: Locale } }
   | { type: 'themeChanged'; payload: { theme: ThemePreference } }
+  | { type: 'uiPreferencesChanged'; payload: { showDeveloperDetails: boolean; architecturalMode: boolean } }
   | { type: 'approvalResolved'; payload: { approvalId: string } }
   | { type: 'executionModeChanged'; payload: { yolo: boolean } }
   | { type: 'skillsDrawerChanged'; payload: { open: boolean } }
@@ -82,9 +83,9 @@ export type StoreAction = HostToUiEvent
 
 export function createInitialState(): AppState {
   return {
-    locale: 'en',
-    mcpBridge: { running: false, autoStart: false }, magpieGateway: null, theme: 'system',
-    settings: { hasApiKey: false, providerKind: 'OpenAiCompatible', baseUrl: 'https://api.openai.com/v1', modelId: '' },
+    locale: typeof navigator !== 'undefined' && /^zh\b/i.test(navigator.language) ? 'zh-CN' : 'en',
+    mcpBridge: { running: false, autoStart: true }, magpieGateway: null, theme: 'system',
+    settings: { hasApiKey: false, providerKind: 'OpenAiCompatible', baseUrl: 'https://api.openai.com/v1', modelId: '', showDeveloperDetails: false, architecturalMode: true },
     models: [], skills: [], yolo: false, documentName: '', units: '',
     messages: [], tools: [], approvals: [], plan: [],
     diff: { created: [], modified: [], deleted: [] },
@@ -115,6 +116,8 @@ function copySettings(value: SettingsSummary): SettingsSummary {
     hasApiKey: value.hasApiKey, providerKind: value.providerKind, baseUrl: value.baseUrl, modelId: value.modelId,
   };
   if (value.maskedKeyHint !== undefined) result.maskedKeyHint = value.maskedKeyHint;
+  if (typeof value.showDeveloperDetails === 'boolean') result.showDeveloperDetails = value.showDeveloperDetails;
+  if (typeof value.architecturalMode === 'boolean') result.architecturalMode = value.architecturalMode;
   if (value.autoStartMcpBridge !== undefined) result.autoStartMcpBridge = value.autoStartMcpBridge;
   if (isOAuthProfile(value.oauthProfile)) result.oauthProfile = { ...value.oauthProfile };
   if (isOAuthStatus(value.oauthStatus)) result.oauthStatus = { ...value.oauthStatus };
@@ -236,7 +239,7 @@ export function reducer(state: AppState, action: StoreAction): AppState {
       const restored = payload.sessionSummary?.map((entry, index) => ({ id: `restored-${index}`, role: entry.role, text: entry.text }));
       return {
         ...base, ...(restored ? { messages: restored, sessionRestored: restored.length > 0 } : {}), locale: payload.locale, settings: copySettings(payload.settingsSummary),
-        mcpBridge: payload.mcpBridge ? copyMcpBridgeStatus(payload.mcpBridge) : { ...state.mcpBridge, autoStart: payload.settingsSummary.autoStartMcpBridge ?? false },
+        mcpBridge: payload.mcpBridge ? copyMcpBridgeStatus(payload.mcpBridge) : { ...state.mcpBridge, autoStart: payload.settingsSummary.autoStartMcpBridge ?? true },
         magpieGateway: state.magpieGateway,
         theme: payload.theme ?? 'system',
         models: payload.models.map(model => ({ id: model.id, displayName: model.displayName, providerKind: model.providerKind,
@@ -391,6 +394,8 @@ export function reducer(state: AppState, action: StoreAction): AppState {
       return { ...state, locale: action.payload.locale };
     case 'themeChanged':
       return { ...state, theme: action.payload.theme };
+    case 'uiPreferencesChanged':
+      return { ...state, settings: { ...state.settings, ...action.payload } };
     case 'executionModeChanged':
       return { ...state, yolo: action.payload.yolo };
     case 'chatCleared':

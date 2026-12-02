@@ -43,7 +43,7 @@ describe('Parametric Mode', () => {
 
   it('localizes the pill and explanation without losing the draft and disables it during a run', () => {
     const f = fixture(); f.input.value = 'draft'; setLocale('zh-CN'); f.store.dispatch({ type: 'localeChanged', payload: { locale: 'zh-CN' } });
-    expect(f.toggle.textContent).toBe('参数化'); expect(f.toggle.title).toContain('Grasshopper'); expect(f.input.value).toBe('draft');
+    expect(f.toggle.getAttribute('aria-label')).toBe('参数化'); expect(f.toggle.querySelector('svg')).not.toBeNull(); expect(f.toggle.title).toContain('Grasshopper'); expect(f.input.value).toBe('draft');
     f.store.dispatch({ type: 'runStateChanged', payload: { busy: true, canUndoLastTurn: false } });
     expect(f.toggle.disabled).toBe(true); f.toggle.click(); expect(f.store.getState().parametricMode).toBe(false);
     f.store.dispatch({ type: 'runStateChanged', payload: { busy: false, canUndoLastTurn: false } });

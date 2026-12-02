@@ -39,7 +39,7 @@ public sealed class SettingsStoreTests : IDisposable
         var json = await File.ReadAllTextAsync(FilePath);
         Assert.DoesNotContain("api-key-sentinel", json);
         using var document = JsonDocument.Parse(json);
-        Assert.Equal(new[] { "Endpoint", "Locale", "Theme", "Yolo", "DisabledSkillIds" }, document.RootElement.EnumerateObject().Select(p => p.Name));
+        Assert.Equal(new[] { "Endpoint", "AutoStartMcpBridge", "ShowDeveloperDetails", "ArchitecturalMode", "Locale", "Theme", "Yolo", "DisabledSkillIds" }, document.RootElement.EnumerateObject().Select(p => p.Name));
         Assert.Equal(new[] { "Kind", "BaseUrl", "ModelId", "ProfileId", "AllowMissingKeyForLoopback", "Headers" },
             document.RootElement.GetProperty("Endpoint").EnumerateObject().Select(p => p.Name));
         Assert.Single(Directory.GetFiles(directory));
@@ -57,11 +57,56 @@ public sealed class SettingsStoreTests : IDisposable
         Assert.False(File.Exists(FilePath));
     }
 
+    [Fact]
+    public async Task DeveloperDetailsAreOffAndArchitectureChoiceSurvivesRoundTrip()
+    {
+        var store = new SettingsStore(FilePath);
+        var settings = await store.LoadAsync();
+        Assert.False(settings.ShowDeveloperDetails);
+        Assert.True(settings.ArchitecturalMode);
+        await store.SaveAsync(settings with { ShowDeveloperDetails = true, ArchitecturalMode = false });
+        var loaded = await store.LoadAsync();
+        Assert.True(loaded.ShowDeveloperDetails);
+        Assert.False(loaded.ArchitecturalMode);
+    }
+
+    [Theory]
+    [InlineData("zh-HK", "zh-CN")]
+    [InlineData("en-GB", "en")]
+    public async Task InitialLocaleFollowsSystemAndSavedChoiceRemainsAuthoritative(string system, string expected)
+    {
+        var previous = System.Globalization.CultureInfo.CurrentUICulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(system);
+            var store = new SettingsStore(FilePath);
+            Assert.Equal(expected, (await store.LoadAsync()).Locale);
+            await store.SaveAsync(new WorkspaceSettings { Locale = "en" });
+            Assert.Equal("en", (await store.LoadAsync()).Locale);
+        }
+        finally { System.Globalization.CultureInfo.CurrentUICulture = previous; }
+    }
+
+    [Fact]
+    public async Task NewInstallStartsBridgeAndPreservesExplicitFalseAcrossSaves()
+    {
+        var store = new SettingsStore(FilePath);
+        Assert.True((await store.LoadAsync()).AutoStartMcpBridge);
+        await File.WriteAllTextAsync(FilePath, "{\"AutoStartMcpBridge\":false}");
+        var disabled = await store.LoadAsync();
+        Assert.False(disabled.AutoStartMcpBridge);
+        await store.SaveAsync(disabled with { Theme = "dark" });
+        Assert.False((await store.LoadAsync()).AutoStartMcpBridge);
+        using var json = JsonDocument.Parse(await File.ReadAllTextAsync(FilePath));
+        Assert.False(json.RootElement.GetProperty("AutoStartMcpBridge").GetBoolean());
+    }
+
     [Theory]
     [InlineData("{broken")]
     [InlineData("null")]
     [InlineData("{\"Endpoint\":null}")]
     [InlineData("{\"ApiKey\":\"api-key-sentinel\"}")]
+    [InlineData("{\"MagpieModelSourceFingerprint\":\"api-key-sentinel\"}")]
     [InlineData("{\"Endpoint\":{\"Kind\":0,\"BaseUrl\":\"https://example.com?key=api-key-sentinel\"}}")]
     [InlineData("{\"Endpoint\":{\"Kind\":0,\"BaseUrl\":\"https://example.com\",\"Headers\":{\"Authorization\":\"api-key-sentinel\"}}}")]
     public async Task RejectsMalformedOrCredentialBearingSettingsWithoutLeakingContent(string json)

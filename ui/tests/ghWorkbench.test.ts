@@ -94,20 +94,23 @@ describe('workbench bridge and document binding', () => {
     f.store.dispatch(updated()); expect(f.store.getState().ghWorkbench).toBeNull();
   });
 
-  it('uses roving keyboard tabs and red/amber warning counts', () => {
+  it('uses compact roving keyboard tabs while keeping health details in the workbench', () => {
     const f = fixture(); const header = createHeaderBar(f.send, f.store.dispatch, () => {});
     const unsubscribe = f.store.subscribe(header.update); cleanup.push(unsubscribe); document.body.append(header.element); header.update(f.store.getState());
     const workbench = header.element.querySelector<HTMLButtonElement>('[data-tab="workbench"]')!;
     const chat = header.element.querySelector<HTMLButtonElement>('[data-tab="chat"]')!;
     expect(workbench.getAttribute('aria-selected')).toBe('true'); expect(chat.tabIndex).toBe(-1);
-    expect(header.element.querySelector('.gh-health-badge')?.textContent).toBe('2');
-    expect(header.element.querySelector('.gh-health-badge')?.getAttribute('data-health')).toBe('error');
+    expect(header.element.querySelector('.gh-health-badge')).toBeNull();
+    expect(workbench.textContent).toBe('GH');
+    expect(f.store.getState().ghWorkbench?.metrics).toMatchObject({ errorCount: 1, warningCount: 1 });
     workbench.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
     expect(f.store.getState().activeTab).toBe('chat'); expect(document.activeElement).toBe(chat);
     chat.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true })); expect(f.store.getState().activeTab).toBe('workbench');
     const state = snapshot(); state.metrics!.errorCount = 0; f.store.dispatch(updated(state));
-    expect(header.element.querySelector('.gh-health-badge')?.getAttribute('data-health')).toBe('warning');
-    state.metrics!.warningCount = 0; f.store.dispatch(updated(state)); expect(header.element.querySelector<HTMLElement>('.gh-health-badge')!.hidden).toBe(true);
+    expect(f.store.getState().ghWorkbench?.metrics).toMatchObject({ errorCount: 0, warningCount: 1 });
+    state.metrics!.warningCount = 0; f.store.dispatch(updated(state));
+    expect(f.store.getState().ghWorkbench?.metrics).toMatchObject({ errorCount: 0, warningCount: 0 });
+    expect(header.element.querySelector('.gh-health-badge')).toBeNull();
   });
 });
 

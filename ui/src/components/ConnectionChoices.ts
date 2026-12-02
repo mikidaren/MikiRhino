@@ -11,17 +11,17 @@ export function createConnectionChoices(send: SendRequest, select: (id: string) 
     const item = document.createElement(tag); strings.push([item, key]); return item;
   }
   function button(key: TranslationKey, action: string) { const item = node('button', key); item.type = 'button'; item.dataset.action = action; return item; }
-  const title = node('h3', 'auth.title'); const intro = node('p', 'auth.intro');
+  const title = node('h3', 'auth.advanced');
   const magpie = document.createElement('article'); magpie.className = 'connection-choice connection-recommended';
   const follow = button('auth.followMagpie', 'follow-magpie');
   const guide = button('auth.magpieGuide', 'magpie-guide');
   const magpieStatus = document.createElement('p'); magpieStatus.dataset.role = 'magpie-follow-status'; magpieStatus.setAttribute('role', 'status');
   const magpieDetails = document.createElement('p'); magpieDetails.className = 'connection-details'; magpieDetails.dataset.role = 'magpie-follow-details';
-  magpie.append(node('h4', 'auth.magpieTitle'), node('p', 'auth.magpieHelp'), follow, magpieStatus, magpieDetails, guide);
+  magpie.append(follow, magpieStatus, magpieDetails, guide);
   const oauth = document.createElement('article'); oauth.className = 'connection-choice';
   const login = button('auth.login', 'oauth-login'); const logout = button('auth.logout', 'oauth-logout');
   const oauthStatus = document.createElement('p'); oauthStatus.dataset.role = 'oauth-status'; oauthStatus.setAttribute('role', 'status');
-  const advanced = document.createElement('details'); advanced.className = 'oauth-advanced'; advanced.append(node('summary', 'auth.advanced'));
+  const advanced = document.createElement('section'); advanced.className = 'oauth-advanced'; advanced.append(node('h4', 'auth.advanced'));
   const fields = {} as Record<keyof OAuthProfile, HTMLInputElement>;
   for (const name of ['providerId', 'authorizationEndpoint', 'tokenEndpoint', 'clientId', 'scope', 'apiBaseUrl'] as const) {
     const input = document.createElement('input'); input.name = name; input.autocomplete = 'off'; input.spellcheck = false;
@@ -32,12 +32,12 @@ export function createConnectionChoices(send: SendRequest, select: (id: string) 
     const label = node('label', `auth.${name}`); label.append(input); fields[name] = input; advanced.append(label);
   }
   const saveProfile = button('auth.saveProfile', 'save-oauth-profile'); advanced.append(node('p', 'auth.profileHelp'), saveProfile);
-  oauth.append(node('h4', 'auth.oauthTitle'), node('p', 'auth.oauthHelp'), login, logout, oauthStatus, advanced);
+  oauth.append(login, logout, oauthStatus, advanced);
   const api = document.createElement('article'); api.className = 'connection-choice';
   const apiKey = button('auth.useKey', 'use-openai-key'); const getKey = button('providers.getKey', 'get-openai-key');
-  api.append(node('h4', 'auth.apiTitle'), node('p', 'auth.apiHelp'), getKey, apiKey);
+  api.append(getKey, apiKey);
   const error = document.createElement('p'); error.className = 'error-banner'; error.setAttribute('role', 'status'); error.hidden = true;
-  element.append(title, intro, magpie, oauth, api, error);
+  element.append(title, oauth, magpie, api, error);
   let latest: AppState | undefined;
   let waiting: 'magpie' | 'oauth' | 'profile' | undefined;
   let oauthAction: 'login' | 'logout' | undefined;
