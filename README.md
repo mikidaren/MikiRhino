@@ -33,7 +33,7 @@ With Rhino installed and a matching package downloaded:
    & 'C:\Program Files\Rhino 8\System\Yak.exe' install 'C:\Downloads\miki-rhino-0.2.0-rh8_21-win.yak'
    ```
 
-3. Open a document and run **`MikiRhino`**. In **Provider settings**, follow an existing Magpie connection, select one of 16 platform cards and test your key, or sign in with a configured public OAuth client. Save, select a solid and try **`/audit`**. See [connection and OAuth setup](docs/AUTHENTICATION.md).
+3. Open a document and click the **MikiRhino** icon in the toolbar shown on first launch. The four buttons toggle the panel, start/stop the MCP bridge, and run Self Test in an empty document (temporary test geometry is rolled back). If you close the toolbar, it stays closed on later launches; run **`MikiRhinoToolbar`** to show it again. In **Provider settings**, follow an existing Magpie connection, select one of 16 platform cards and test your key, or sign in with a configured public OAuth client. Save, select a solid and try **`/audit`**. See [connection and OAuth setup](docs/AUTHENTICATION.md).
 
 Yak supports [installing a local `.yak` file](https://developer.rhino3d.com/en/guides/yak/yak-cli-reference/#install). You can also use Rhino's PackageManager once the package is published to your Yak feed.
 
@@ -157,7 +157,7 @@ MikiRhino builds on `mikidaren/Miki-Rhino` (BYOK panel and DPAPI settings), `mik
 
 MikiRhino 是面向 Rhino 与 Grasshopper 的 MIT 开源 AI 设计工作区，支持自带 OpenAI 兼容、Anthropic、Gemini 或 Magpie 端点及密钥。当前发布目标为 Windows：默认 Rhino 8 软件包要求 **8.21+**，另有 Rhino 9 构建；8.20 是采用 .NET 8 的最低运行基线，macOS 插件尚未发布。
 
-安装匹配的 `.yak` 并重启 Rhino，运行 `MikiRhino`，保存供应商设置后先用 `/audit` 检查选中实体。内置六个工作流，支持停靠预览、按提交批次撤销与几何回读。尺度依据和破坏性操作仍需明确审批。OpenBIM 用于概念设计审查；IFC4 使用独立验证的可选运行时。
+安装匹配的 `.yak` 并重启 Rhino，首次启动会显示 **MikiRhino** 工具栏。四个图标分别用于显示/隐藏面板、启动 MCP、停止 MCP 和运行空文档健康自检（测试几何自动回滚）；手动关闭工具栏后不会再次自动弹出，可运行 `MikiRhinoToolbar` 恢复显示。保存供应商设置后先用 `/audit` 检查选中实体。内置六个工作流，支持停靠预览、按提交批次撤销与几何回读。尺度依据和破坏性操作仍需明确审批。OpenBIM 用于概念设计审查；IFC4 使用独立验证的可选运行时。
 
 `MikiRhinoMcpStart` 可启用仅限本机的 MCP 工具服务，客户端须支持对应 HTTP 协议与 Bearer 认证。`SKILL.md` 可封装事务所工作流。发行流程生成待维护者审核的 GitHub 草稿，正式发布及 Rhino 8/9 实机验收由维护者完成。
 

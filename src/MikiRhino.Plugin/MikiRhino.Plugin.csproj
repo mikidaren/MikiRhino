@@ -38,6 +38,9 @@
     <PackageReference Include="RhinoCommon" Version="9.0.26300.9401" ExcludeAssets="runtime" Condition="'$(RhinoTarget)' == 'rh9'" />
     <FrameworkReference Include="Microsoft.WindowsDesktop.App.WindowsForms" />
     <EmbeddedResource Include="../../ui/dist/index.html" LogicalName="MikiRhino.Plugin.Panel.html" Condition="Exists('../../ui/dist/index.html')" />
+    <EmbeddedResource Include="Resources/Icons/*.svg" LogicalName="MikiRhino.Plugin.Resources.Icons.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Resources/Icons/miki-panel.ico" LogicalName="MikiRhino.Plugin.Resources.Icons.miki-panel.ico" />
+    <Content Include="Resources/MikiRhino.Plugin.rui" TargetPath="MikiRhino.Plugin.rui" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../skills/parametric/**/*" Link="skills/parametric/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../skills/packs/**/SKILL.md" Link="skills/packs/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../skills/builtin/**/SKILL.md" Link="skills/builtin/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

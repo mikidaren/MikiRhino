@@ -1,0 +1,197 @@
+<?xml version='1.0' encoding='utf-8'?>
+<RhinoUI major_ver="5" minor_ver="0" guid="25e8c5c3-33fd-435e-ab88-7132900be659" plug_in_guid="035f2638-af14-4e9b-a9aa-ab533d43973f" localize="False" default_language_id="1033">
+  <extend_rhino_menus />
+  <menus />
+  <tool_bar_groups>
+    <tool_bar_group guid="3c5e8464-70ee-4929-b4c1-450f1df5acde">
+      <text>
+        <locale_1033>MikiRhino</locale_1033>
+        <locale_2052>MikiRhino</locale_2052>
+      </text>
+      <tool_bar_group_item guid="ff99462e-d3dd-4fa2-9d9f-23871f4a9e56" major_version="1" minor_version="1">
+        <text>
+          <locale_1033>MikiRhino</locale_1033>
+          <locale_2052>MikiRhino</locale_2052>
+        </text>
+        <tool_bar_id>ea14d731-d8e3-4e39-92d3-e5f743e4e901</tool_bar_id>
+      </tool_bar_group_item>
+    </tool_bar_group>
+  </tool_bar_groups>
+  <tool_bars>
+    <tool_bar guid="ea14d731-d8e3-4e39-92d3-e5f743e4e901" bitmap_id="42b6d990-02a4-4621-a942-ea9aa4b3eb50" item_display_style="control_only">
+      <text>
+        <locale_1033>MikiRhino</locale_1033>
+        <locale_2052>MikiRhino</locale_2052>
+      </text>
+      <tool_bar_item guid="a128478f-bd6e-460a-9a1f-1e86004ffcc3" button_style="normal">
+        <text>
+          <locale_1033>MikiRhino</locale_1033>
+          <locale_2052>MikiRhino</locale_2052>
+        </text>
+        <left_macro_id>d4f9b3fe-81be-4163-a1f4-25de5905f382</left_macro_id>
+      </tool_bar_item>
+      <tool_bar_item guid="07957ef4-0bf0-4503-89cd-d2eba80bfaac" button_style="normal">
+        <text>
+          <locale_1033>MCP Start</locale_1033>
+          <locale_2052>启动 MCP</locale_2052>
+        </text>
+        <left_macro_id>217d7aa4-d1c0-45b3-8c38-ca94073cc6d8</left_macro_id>
+      </tool_bar_item>
+      <tool_bar_item guid="9d867a3b-39e8-4dac-ab4a-1c86d3d39c1a" button_style="normal">
+        <text>
+          <locale_1033>MCP Stop</locale_1033>
+          <locale_2052>停止 MCP</locale_2052>
+        </text>
+        <left_macro_id>54d83fc8-a947-4190-bb6b-363c5365ccd5</left_macro_id>
+      </tool_bar_item>
+      <tool_bar_item guid="3c964b12-5ba3-4d28-b10f-970657cc50d3" button_style="normal">
+        <text>
+          <locale_1033>Self Test</locale_1033>
+          <locale_2052>自检</locale_2052>
+        </text>
+        <left_macro_id>2cf04b55-6cf5-47a1-8b4d-1fbfad928297</left_macro_id>
+      </tool_bar_item>
+    </tool_bar>
+  </tool_bars>
+  <macros>
+    <macro_item guid="d4f9b3fe-81be-4163-a1f4-25de5905f382" bitmap_id="42b6d990-02a4-4621-a942-ea9aa4b3eb50">
+      <text>
+        <locale_1033>MikiRhino</locale_1033>
+        <locale_2052>MikiRhino</locale_2052>
+      </text>
+      <tooltip>
+        <locale_1033>Show or hide the MikiRhino panel</locale_1033>
+        <locale_2052>显示或隐藏 MikiRhino 面板</locale_2052>
+      </tooltip>
+      <button_text>
+        <locale_1033>MikiRhino</locale_1033>
+        <locale_2052>MikiRhino</locale_2052>
+      </button_text>
+      <script>! _MikiRhino</script>
+    </macro_item>
+    <macro_item guid="217d7aa4-d1c0-45b3-8c38-ca94073cc6d8" bitmap_id="df52e9ca-c016-4fff-88b2-85c98c23ee7c">
+      <text>
+        <locale_1033>MCP Start</locale_1033>
+        <locale_2052>启动 MCP</locale_2052>
+      </text>
+      <tooltip>
+        <locale_1033>Start local MCP bridge (70 tools)</locale_1033>
+        <locale_2052>启动本地 MCP 桥接（70 个工具）</locale_2052>
+      </tooltip>
+      <button_text>
+        <locale_1033>MCP Start</locale_1033>
+        <locale_2052>启动 MCP</locale_2052>
+      </button_text>
+      <script>! _MikiRhinoMcpStart</script>
+    </macro_item>
+    <macro_item guid="54d83fc8-a947-4190-bb6b-363c5365ccd5" bitmap_id="4b400186-c729-49f9-ac3d-10262dfa2bc4">
+      <text>
+        <locale_1033>MCP Stop</locale_1033>
+        <locale_2052>停止 MCP</locale_2052>
+      </text>
+      <tooltip>
+        <locale_1033>Stop local MCP bridge</locale_1033>
+        <locale_2052>停止本地 MCP 桥接</locale_2052>
+      </tooltip>
+      <button_text>
+        <locale_1033>MCP Stop</locale_1033>
+        <locale_2052>停止 MCP</locale_2052>
+      </button_text>
+      <script>! _MikiRhinoMcpStop</script>
+    </macro_item>
+    <macro_item guid="2cf04b55-6cf5-47a1-8b4d-1fbfad928297" bitmap_id="12e2dd6d-9326-4253-a5cb-4b115eb1ef39">
+      <text>
+        <locale_1033>Self Test</locale_1033>
+        <locale_2052>自检</locale_2052>
+      </text>
+      <tooltip>
+        <locale_1033>Run the health self-test in an empty document (temporary geometry is rolled back)</locale_1033>
+        <locale_2052>在空文档中运行健康自检（测试几何自动回滚）</locale_2052>
+      </tooltip>
+      <button_text>
+        <locale_1033>Self Test</locale_1033>
+        <locale_2052>自检</locale_2052>
+      </button_text>
+      <script>! _MikiRhinoSelfTest</script>
+    </macro_item>
+  </macros>
+  <icons>
+    <icon guid="42b6d990-02a4-4621-a942-ea9aa4b3eb50">
+      <light>&lt;svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48"&gt;
+  &lt;rect x="5" y="6" width="38" height="36" rx="7" fill="#EDF3FF" fill-dark="#172B4A" stroke="#355D9E" stroke-dark="#99BFFA" stroke-width="2.5" /&gt;
+  &lt;path d="M6 16H42" fill="none" stroke="#355D9E" stroke-dark="#99BFFA" stroke-width="2.5" /&gt;
+  &lt;circle cx="12" cy="11" r="1.5" fill="#4285EB" fill-dark="#80B7FF" /&gt;
+  &lt;circle cx="18" cy="11" r="1.5" fill="#4285EB" fill-dark="#80B7FF" /&gt;
+  &lt;path d="M13 34V23L24 32L35 23V34" fill="none" stroke="#2867C7" stroke-dark="#80B7FF" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" /&gt;
+&lt;/svg&gt;</light>
+      <dark>&lt;svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48"&gt;
+  &lt;rect x="5" y="6" width="38" height="36" rx="7" fill="#172B4A" fill-dark="#172B4A" stroke="#99BFFA" stroke-dark="#99BFFA" stroke-width="2.5" /&gt;
+  &lt;path d="M6 16H42" fill="none" stroke="#99BFFA" stroke-dark="#99BFFA" stroke-width="2.5" /&gt;
+  &lt;circle cx="12" cy="11" r="1.5" fill="#80B7FF" fill-dark="#80B7FF" /&gt;
+  &lt;circle cx="18" cy="11" r="1.5" fill="#80B7FF" fill-dark="#80B7FF" /&gt;
+  &lt;path d="M13 34V23L24 32L35 23V34" fill="none" stroke="#80B7FF" stroke-dark="#80B7FF" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" /&gt;
+&lt;/svg&gt;</dark>
+    </icon>
+    <icon guid="df52e9ca-c016-4fff-88b2-85c98c23ee7c">
+      <light>&lt;svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48"&gt;
+  &lt;rect x="5" y="6" width="38" height="36" rx="7" fill="#EDF9F3" fill-dark="#153C30" stroke="#397663" stroke-dark="#86CDB2" stroke-width="2.5" /&gt;
+  &lt;path d="M14 17H11V31H14M34 17H37V31H34" fill="none" stroke="#397663" stroke-dark="#86CDB2" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" /&gt;
+  &lt;path d="M20 16L31 24L20 32Z" fill="#168354" fill-dark="#6BD6A4" stroke="#168354" stroke-dark="#6BD6A4" stroke-width="2" stroke-linejoin="round" /&gt;
+&lt;/svg&gt;</light>
+      <dark>&lt;svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48"&gt;
+  &lt;rect x="5" y="6" width="38" height="36" rx="7" fill="#153C30" fill-dark="#153C30" stroke="#86CDB2" stroke-dark="#86CDB2" stroke-width="2.5" /&gt;
+  &lt;path d="M14 17H11V31H14M34 17H37V31H34" fill="none" stroke="#86CDB2" stroke-dark="#86CDB2" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" /&gt;
+  &lt;path d="M20 16L31 24L20 32Z" fill="#6BD6A4" fill-dark="#6BD6A4" stroke="#6BD6A4" stroke-dark="#6BD6A4" stroke-width="2" stroke-linejoin="round" /&gt;
+&lt;/svg&gt;</dark>
+    </icon>
+    <icon guid="4b400186-c729-49f9-ac3d-10262dfa2bc4">
+      <light>&lt;svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48"&gt;
+  &lt;rect x="5" y="6" width="38" height="36" rx="7" fill="#FFF2EE" fill-dark="#462824" stroke="#995447" stroke-dark="#DEA396" stroke-width="2.5" /&gt;
+  &lt;path d="M14 17H11V31H14M34 17H37V31H34" fill="none" stroke="#995447" stroke-dark="#DEA396" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" /&gt;
+  &lt;rect x="17" y="17" width="14" height="14" rx="2" fill="#BF4B34" fill-dark="#F1907A" /&gt;
+&lt;/svg&gt;</light>
+      <dark>&lt;svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48"&gt;
+  &lt;rect x="5" y="6" width="38" height="36" rx="7" fill="#462824" fill-dark="#462824" stroke="#DEA396" stroke-dark="#DEA396" stroke-width="2.5" /&gt;
+  &lt;path d="M14 17H11V31H14M34 17H37V31H34" fill="none" stroke="#DEA396" stroke-dark="#DEA396" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" /&gt;
+  &lt;rect x="17" y="17" width="14" height="14" rx="2" fill="#F1907A" fill-dark="#F1907A" /&gt;
+&lt;/svg&gt;</dark>
+    </icon>
+    <icon guid="12e2dd6d-9326-4253-a5cb-4b115eb1ef39">
+      <light>&lt;svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48"&gt;
+  &lt;rect x="9" y="8" width="30" height="34" rx="5" fill="#EDF8FB" fill-dark="#163742" stroke="#3A7386" stroke-dark="#91C9D9" stroke-width="2.5" /&gt;
+  &lt;rect x="17" y="5" width="14" height="8" rx="2.5" fill="#B9DFEA" fill-dark="#35697B" stroke="#3A7386" stroke-dark="#91C9D9" stroke-width="2.5" /&gt;
+  &lt;path d="M16 27L22 33L33 21" fill="none" stroke="#167A98" stroke-dark="#73D2EA" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" /&gt;
+&lt;/svg&gt;</light>
+      <dark>&lt;svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48"&gt;
+  &lt;rect x="9" y="8" width="30" height="34" rx="5" fill="#163742" fill-dark="#163742" stroke="#91C9D9" stroke-dark="#91C9D9" stroke-width="2.5" /&gt;
+  &lt;rect x="17" y="5" width="14" height="8" rx="2.5" fill="#35697B" fill-dark="#35697B" stroke="#91C9D9" stroke-dark="#91C9D9" stroke-width="2.5" /&gt;
+  &lt;path d="M16 27L22 33L33 21" fill="none" stroke="#73D2EA" stroke-dark="#73D2EA" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" /&gt;
+&lt;/svg&gt;</dark>
+    </icon>
+  </icons>
+  <bitmaps>
+    <!-- Bitmap variants reference the logical SVG image GUID; Rhino uses a 250-column PNG atlas. -->
+    <small_bitmap item_width="16" item_height="16">
+      <bitmap_item guid="42b6d990-02a4-4621-a942-ea9aa4b3eb50" index="0" />
+      <bitmap_item guid="df52e9ca-c016-4fff-88b2-85c98c23ee7c" index="1" />
+      <bitmap_item guid="4b400186-c729-49f9-ac3d-10262dfa2bc4" index="2" />
+      <bitmap_item guid="12e2dd6d-9326-4253-a5cb-4b115eb1ef39" index="3" />
+      <bitmap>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</bitmap>
+    </small_bitmap>
+    <normal_bitmap item_width="24" item_height="24">
+      <bitmap_item guid="42b6d990-02a4-4621-a942-ea9aa4b3eb50" index="0" />
+      <bitmap_item guid="df52e9ca-c016-4fff-88b2-85c98c23ee7c" index="1" />
+      <bitmap_item guid="4b400186-c729-49f9-ac3d-10262dfa2bc4" index="2" />
+      <bitmap_item guid="12e2dd6d-9326-4253-a5cb-4b115eb1ef39" index="3" />
+      <bitmap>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</bitmap>
+    </normal_bitmap>
+    <large_bitmap item_width="32" item_height="32">
+      <bitmap_item guid="42b6d990-02a4-4621-a942-ea9aa4b3eb50" index="0" />
+      <bitmap_item guid="df52e9ca-c016-4fff-88b2-85c98c23ee7c" index="1" />
+      <bitmap_item guid="4b400186-c729-49f9-ac3d-10262dfa2bc4" index="2" />
+      <bitmap_item guid="12e2dd6d-9326-4253-a5cb-4b115eb1ef39" index="3" />
+      <bitmap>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</bitmap>
+    </large_bitmap>
+  </bitmaps>
+  <scripts />
+</RhinoUI>

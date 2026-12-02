@@ -16,10 +16,15 @@ public sealed class MikiRhinoPlugin : PlugIn
         _ = Task.Run(() => MikiConfigurationDirectory.TryEnsureExists()).ContinueWith(
             completed => { _ = completed.Exception; }, CancellationToken.None,
             TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-        Panels.RegisterPanel(this, typeof(MikiRhinoPanel), PluginI18n.Text("panel.title"), null);
+        Panels.RegisterPanel(this, typeof(MikiRhinoPanel), PluginI18n.Text("panel.title"), PluginIcons.LoadPanelIcon());
         NativeMcpServer.Initialize();
+        MikiToolbarBootstrap.Initialize();
         return LoadReturnCode.Success;
     }
 
-    protected override void OnShutdown() => NativeMcpServer.Shutdown();
+    protected override void OnShutdown()
+    {
+        MikiToolbarBootstrap.Shutdown();
+        NativeMcpServer.Shutdown();
+    }
 }

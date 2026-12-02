@@ -7,6 +7,8 @@
     <ProjectReference Include="../../src/MikiRhino.Host.Abstractions/MikiRhino.Host.Abstractions.csproj" />
     <ProjectReference Include="../../src/MikiRhino.Tools.Sync/MikiRhino.Tools.Sync.csproj" />
     <ProjectReference Include="../../src/MikiRhino.OpenBim/MikiRhino.OpenBim.csproj" />
+    <!-- Build the real plug-in for manifest inspection without referencing its Windows/Rhino runtime. -->
+    <ProjectReference Include="../../src/MikiRhino.Plugin/MikiRhino.Plugin.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" />
     <Compile Include="../../src/MikiRhino.Plugin/Host/DiagnosticHudProjection.cs" Link="Host/DiagnosticHudProjection.cs" />
     <Using Include="Xunit" />
     <Compile Include="../../src/MikiRhino.Plugin/Host/ParameterPreviewFinalization.cs" Link="Host/ParameterPreviewFinalization.cs" />
@@ -15,5 +17,12 @@
     <Compile Include="../../src/MikiRhino.Plugin/Host/RhinoTransactionFinalization.cs" Link="Host/RhinoTransactionFinalization.cs" />
     <Compile Include="../../src/MikiRhino.Plugin/Host/HostMessages.cs" Link="Host/HostMessages.cs" />
     <Compile Include="../../src/MikiRhino.Plugin/UI/ParameterRequestQueue.cs" Link="UI/ParameterRequestQueue.cs" />
+    <Compile Include="../../src/MikiRhino.Plugin/ToolbarInitialization.cs" Link="ToolbarInitialization.cs" />
   </ItemGroup>
+  <Target Name="CopyPluginAssetsForTests" AfterTargets="Build">
+    <MSBuild Projects="../../src/MikiRhino.Plugin/MikiRhino.Plugin.csproj" Targets="GetTargetPath" Properties="Configuration=$(Configuration)">
+      <Output TaskParameter="TargetOutputs" ItemName="_PluginAssemblyForAssets" />
+    </MSBuild>
+    <Copy SourceFiles="@(_PluginAssemblyForAssets);@(_PluginAssemblyForAssets->'%(RootDir)%(Directory)MikiRhino.Plugin.rui')" DestinationFolder="$(OutDir)PluginAssets" />
+  </Target>
 </Project>

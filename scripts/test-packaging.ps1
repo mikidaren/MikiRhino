@@ -1,6 +1,6 @@
 #Requires -Version 5.1
 [CmdletBinding()]
-param([string] $StagePath)
+param([string] $StagePath, [string] $YakPath)
 . "$PSScriptRoot/packaging-common.ps1"
 
 $workspace = Join-Path ([IO.Path]::GetTempPath()) ('miki-package-tests-' + [Guid]::NewGuid().ToString('N'))
@@ -23,6 +23,49 @@ function Remove-PackageTestLink([string] $Path) {
     # Windows reparse point without traversal; Unix dangling links need unlink.
     if (Test-PackageWindows) { [IO.Directory]::Delete($Path, $false) }
     else { Remove-Item -LiteralPath $Path -Force }
+}
+function Test-ToolbarPayload([string] $Root) {
+    foreach ($name in @('MikiRhino.Plugin.rhp', 'MikiRhino.Plugin.rui')) {
+        Assert-PackageTest (Test-Path -LiteralPath (Join-Path $Root $name) -PathType Leaf) "The plugin and toolbar must be adjacent at the package root: $name."
+    }
+    $toolbar = Join-Path $Root 'MikiRhino.Plugin.rui'
+    $hash = (Get-FileHash -LiteralPath $toolbar -Algorithm SHA256).Hash.ToLowerInvariant()
+    $source = Join-Path $PSScriptRoot '../src/MikiRhino.Plugin/Resources/MikiRhino.Plugin.rui'
+    Assert-PackageTest ($hash -ceq (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash.ToLowerInvariant()) 'The packaged toolbar must preserve the source RUI bytes.'
+    $line = $hash + '  MikiRhino.Plugin.rui'
+    Assert-PackageTest ([IO.File]::ReadAllLines((Join-Path $Root 'SHA256SUMS')) -ccontains $line) 'The SHA-256 manifest must cover the toolbar.'
+    $badToolbar = Join-Path $workspace ('toolbar-' + [Guid]::NewGuid().ToString('N'))
+    Copy-Item -LiteralPath $Root -Destination $badToolbar -Recurse
+    $modified = Join-Path $badToolbar 'MikiRhino.Plugin.rui'
+    [IO.File]::AppendAllText($modified, 'tampered')
+    Assert-PackageFailure { Test-PackageChecksums $badToolbar } 'checksumMismatch'
+    [IO.File]::Delete($modified)
+    Assert-PackageFailure { Test-PackageChecksums $badToolbar } 'checksumMismatch'
+}
+function Test-ToolbarArchive([string] $ArchivePath, [string] $Root) {
+    Assert-PackageTest (Test-Path -LiteralPath $ArchivePath -PathType Leaf) "The build must publish $ArchivePath."
+    $sidecar = (Get-FileHash -LiteralPath $ArchivePath -Algorithm SHA256).Hash.ToLowerInvariant() + '  ' + [IO.Path]::GetFileName($ArchivePath)
+    Assert-PackageTest ([IO.File]::ReadAllText($ArchivePath + '.sha256').TrimEnd("`r", "`n") -ceq $sidecar) 'The published archive checksum must match its bytes.'
+    $hash = (Get-FileHash -LiteralPath (Join-Path $Root 'MikiRhino.Plugin.rui') -Algorithm SHA256).Hash.ToLowerInvariant()
+    $archive = [IO.Compression.ZipFile]::OpenRead($ArchivePath)
+    try {
+        foreach ($name in @('MikiRhino.Plugin.rhp', 'MikiRhino.Plugin.rui', 'SHA256SUMS')) {
+            Assert-PackageTest (@($archive.Entries | Where-Object { $_.FullName -ceq $name }).Count -eq 1) "The archive must contain exactly one root entry: $name."
+        }
+        $stream = $archive.GetEntry('MikiRhino.Plugin.rui').Open()
+        try { Assert-PackageTest ((Get-FileHash -InputStream $stream -Algorithm SHA256).Hash.ToLowerInvariant() -ceq $hash) 'The archived toolbar must preserve the staged RUI bytes.' }
+        finally { $stream.Dispose() }
+        $reader = [IO.StreamReader]::new($archive.GetEntry('SHA256SUMS').Open(), [Text.Encoding]::UTF8)
+        try { $lines = $reader.ReadToEnd() -split '\r?\n' } finally { $reader.Dispose() }
+        Assert-PackageTest ($lines -ccontains ($hash + '  MikiRhino.Plugin.rui')) 'The archived SHA-256 manifest must cover the archived toolbar.'
+    } finally { $archive.Dispose() }
+    # Yak may rewrite manifest.yml. The ZIP must preserve the complete local-install manifest;
+    # both archive formats must preserve the toolbar and its declared checksum above.
+    if ([IO.Path]::GetExtension($ArchivePath) -eq '.zip') {
+        $extracted = Join-Path $workspace ('archive-' + [Guid]::NewGuid().ToString('N'))
+        [IO.Compression.ZipFile]::ExtractToDirectory($ArchivePath, $extracted)
+        Test-PackageChecksums $extracted
+    }
 }
 function Test-IfcAudit {
     $runtime = Join-Path $workspace 'runtime %20 [brackets]'
@@ -133,7 +176,26 @@ try {
     Assert-PackageTest ([IO.File]::ReadAllText($fresh) -ceq 'updated') 'Moving to a new path must preserve bytes.'
     Test-IfcAudit
     Test-NpmLicenseGate
-    if (-not $StagePath) { $StagePath = & "$PSScriptRoot/build-yak.ps1" -OutputDir (Join-Path $workspace 'build') }
+    if (-not $StagePath) {
+        $stages = @()
+        foreach ($rhinoTarget in @('rh8', 'rh9')) {
+            $builtStage = & "$PSScriptRoot/build-yak.ps1" -RhinoTarget $rhinoTarget -YakPath $YakPath -OutputDir (Join-Path $workspace 'build')
+            Test-PackageChecksums $builtStage
+            Test-ToolbarPayload $builtStage
+            $builtInfo = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $builtStage 'package-info.json') | ConvertFrom-Json
+            Assert-PackageTest ($builtInfo.rhinoTarget -ceq $rhinoTarget) 'Each build must preserve the requested Rhino target.'
+            $archiveRoot = Split-Path -Parent $builtStage
+            Test-ToolbarArchive (Join-Path $archiveRoot "miki-rhino-$($builtInfo.version)-$rhinoTarget-win.zip") $builtStage
+            if ($YakPath) {
+                $pattern = '^miki-rhino-' + [regex]::Escape($builtInfo.version) + '-' + $rhinoTarget + '(?:_[0-9]+)?-win\.yak$'
+                $packages = @(Get-ChildItem -LiteralPath $archiveRoot -File | Where-Object { $_.Name -cmatch $pattern })
+                Assert-PackageTest ($packages.Count -eq 1) "Yak must publish one package for $rhinoTarget."
+                Test-ToolbarArchive $packages[0].FullName $builtStage
+            }
+            $stages += $builtStage
+        }
+        $StagePath = $stages[0]
+    } else { Test-ToolbarPayload ([IO.Path]::GetFullPath($StagePath)) }
     $StagePath = [IO.Path]::GetFullPath($StagePath)
     Test-PackageChecksums $StagePath
     Assert-PackageTest (@(Get-ChildItem -LiteralPath $StagePath -File | Where-Object { $_.Name -match '^(?i:Rhino.*|Eto.*|Ed\.Eto.*|Grasshopper|GH_IO)\.dll$' }).Count -eq 0) 'Host assemblies must be excluded.'
@@ -175,6 +237,7 @@ try {
     $rhinoVersion = if ($info.rhinoTarget -eq 'rh9') { '9' } else { '8' }
     $target = & "$PSScriptRoot/install-local.ps1" -StagePath $StagePath -InstallRoot $install -RhinoVersion $rhinoVersion
     Test-PackageChecksums $target
+    Assert-PackageTest ((Get-FileHash -LiteralPath (Join-Path $target 'MikiRhino.Plugin.rui')).Hash -ceq (Get-FileHash -LiteralPath (Join-Path $StagePath 'MikiRhino.Plugin.rui')).Hash) 'Local installation must preserve the toolbar beside the plugin.'
     Assert-PackageTest ([IO.File]::ReadAllText((Join-Path $install 'miki-rhino/manifest.txt')).Trim() -eq $info.version) 'Package Manager must select the installed version.'
     [IO.File]::WriteAllText((Join-Path $target 'obsolete.txt'), 'stale')
     & "$PSScriptRoot/install-local.ps1" -StagePath $StagePath -InstallRoot $install -RhinoVersion $rhinoVersion | Out-Null
@@ -194,6 +257,14 @@ try {
     }
     $bad = Join-Path $workspace 'bad'
     Copy-Item -LiteralPath $StagePath -Destination $bad -Recurse
+    $toolbar = Join-Path $bad 'MikiRhino.Plugin.rui'
+    [IO.File]::AppendAllText($toolbar, 'tampered')
+    Assert-PackageFailure { & "$PSScriptRoot/install-local.ps1" -StagePath $bad -InstallRoot $install -RhinoVersion $rhinoVersion } 'checksumMismatch'
+    Test-PackageChecksums $target
+    [IO.File]::Delete($toolbar)
+    Assert-PackageFailure { & "$PSScriptRoot/install-local.ps1" -StagePath $bad -InstallRoot $install -RhinoVersion $rhinoVersion } 'checksumMismatch'
+    Test-PackageChecksums $target
+    [IO.File]::Copy((Join-Path $StagePath 'MikiRhino.Plugin.rui'), $toolbar)
     $plugin = Join-Path $bad 'MikiRhino.Plugin.rhp'
     [IO.File]::AppendAllText($plugin, 'tampered')
     Assert-PackageFailure { & "$PSScriptRoot/install-local.ps1" -StagePath $bad -InstallRoot $install -RhinoVersion $rhinoVersion } 'checksumMismatch'

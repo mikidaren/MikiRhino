@@ -22,6 +22,7 @@ internal static class PluginI18n
             ["panel.parametersFailed"] = ("The parameter update failed. Inspect the target and its undo history before retrying.", "参数更新失败，请检查目标及其撤销历史后重试。"),
             ["panel.parametersApplied"] = ("Parameters applied. The next modeling turn will inspect the updated document.", "参数已应用，下一建模回合将检查更新后的文档。"),
             ["panel.title"] = ("MikiRhino", "MikiRhino"),
+            ["toolbar.initializeFailed"] = ("MikiRhino toolbar setup could not be completed. Run MikiRhinoToolbar to retry.", "MikiRhino 工具栏设置未能完成，请运行 MikiRhinoToolbar 重试。"),
             ["panel.missingBundle"] = ("Build the panel with npm ci && npm run build in ui/, then rebuild the plugin.", "请在 ui/ 中运行 npm ci && npm run build，然后重新构建插件。"),
             ["panel.transportUnavailable"] = ("The native WebView2 message channel is unavailable. Update or repair the Rhino WebView2 installation, then reopen this panel.", "原生 WebView2 消息通道不可用。请更新或修复 Rhino 的 WebView2 安装，然后重新打开面板。"),
             ["panel.requestFailed"] = ("The request could not be completed. Check the selected document and provider settings.", "请求未能完成。请检查当前文档和提供方设置。"),
