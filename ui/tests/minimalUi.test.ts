@@ -70,7 +70,19 @@ describe('minimal architect workspace', () => {
     expect(group.nextElementSibling?.classList.contains('message-assistant')).toBe(true);
     expect(view.element.querySelector('.message-role')).toBeNull();
     expect(group.querySelector('summary')!.textContent).not.toContain('private-operation-name');
-    group.open = true; view.update(state); expect(group.open).toBe(true);
+    group.open = true;
+    const insert = vi.spyOn(group.parentElement!, 'insertBefore');
+    const remove = vi.spyOn(group, 'remove');
+    view.update(state); expect(group.open).toBe(true);
+    expect(insert).not.toHaveBeenCalled(); expect(remove).not.toHaveBeenCalled();
+    // A real anchor change may reposition the same group, but a stable
+    // message sequence must never detach or reinsert it.
+    state.messages.push({ id: 'u2', role: 'user', text: 'Continue' });
+    view.update(state);
+    expect(group.nextSibling).toBeNull(); expect(group.open).toBe(true);
+    expect(Array.from(group.parentElement!.children).filter(child => child !== group).map(child => (child as HTMLElement).dataset.messageId)).toEqual(['u', 'a', 'u2']);
+    insert.mockClear(); view.update(state);
+    expect(insert).not.toHaveBeenCalled(); expect(remove).not.toHaveBeenCalled();
     expect(group.textContent).toContain('Raw operation detail');
     state.tools[0].status = 'error'; view.update(state);
     expect(group.querySelector('summary')!.textContent).toBe('Needs attention · 1');

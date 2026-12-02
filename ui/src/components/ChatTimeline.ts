@@ -149,26 +149,30 @@ export function createChatTimeline(openImage: (image: string) => void = () => {}
       emptyTitle.textContent = t('chat.emptyTitle');
       for (const { button, key } of promptButtons) { button.textContent = t(key); button.disabled = state.busy; }
       empty.hidden = state.messages.length > 0;
-      tools.remove();
       const messageIds = new Set(state.messages.map(message => message.id));
       for (const [id, view] of messageViews) {
         if (!messageIds.has(id)) { view.dispose(); messageViews.delete(id); }
       }
-      for (const [index, message] of state.messages.entries()) {
+      // Align only message nodes; moving the tool group on an unrelated
+      // update would discard focus inside it (including the lightbox opener).
+      let cursor = messages.firstElementChild;
+      for (const message of state.messages) {
+        if (cursor === tools) cursor = cursor.nextElementSibling;
         const view = messageViews.get(message.id) ?? messageView(openImage, send);
         view.update(message, state);
         messageViews.set(message.id, view);
-        if (messages.children[index] !== view.element) {
-          messages.insertBefore(view.element, messages.children[index] ?? null);
-        }
+        if (cursor !== view.element) messages.insertBefore(view.element, cursor);
+        cursor = view.element.nextElementSibling;
       }
       const errors = state.tools.filter(tool => tool.status === 'error').length;
       toolHeading.textContent = t(state.tools.some(tool => tool.status === 'running') ? 'chat.stepsRunning' : errors ? 'chat.stepsNeedAttention' : 'chat.stepsCompleted', { count: errors || state.tools.length });
       tools.dataset.hasErrors = String(errors > 0); tools.dataset.running = String(state.tools.some(tool => tool.status === 'running'));
       tools.hidden = state.tools.length === 0;
       const latest = state.messages.at(-1);
-      const latestView = latest?.role === 'assistant' ? messageViews.get(latest.id)?.element : undefined;
-      messages.insertBefore(tools, latestView ?? null);
+      const anchor = (latest?.role === 'assistant' ? messageViews.get(latest.id)?.element : undefined) ?? null;
+      if (tools.parentElement !== messages || tools.nextSibling !== anchor) {
+        messages.insertBefore(tools, anchor);
+      }
       const toolIds = new Set(state.tools.map(tool => tool.toolCallId));
       for (const [id, view] of toolViews) {
         if (!toolIds.has(id)) { view.element.remove(); toolViews.delete(id); }
