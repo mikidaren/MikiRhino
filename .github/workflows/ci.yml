@@ -47,9 +47,21 @@ jobs:
           dotnet test tests/MikiRhino.Core.Tests/MikiRhino.Core.Tests.csproj -c Release --no-build --filter "FullyQualifiedName~SecretStoreTests.DpapiProtectsAtRestAndDeletesOnWindowsOrExplicitlyRejectsOtherPlatforms" --verbosity normal
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Verify package staging and local installation
+      - name: Download and verify official Yak CLI on Windows
+        if: runner.os == 'Windows'
         shell: pwsh
-        run: ./scripts/test-packaging.ps1
+        run: |
+          $yak = Join-Path $env:RUNNER_TEMP 'miki-yak-0.15.1.exe'
+          Invoke-WebRequest -Uri 'https://files.mcneel.com/yak/tools/0.15.1/win-x64/yak.exe' -OutFile $yak -MaximumRedirection 0 -TimeoutSec 120
+          $actual = (Get-FileHash -LiteralPath $yak -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -cne '9a4356bb1d95e2c7fd6131818e1fb817aff51249f4d27fc5aba34dbe8ba7b52e') { throw "Yak SHA-256 mismatch: $actual" }
+          "YAK_PATH=$yak" >> $env:GITHUB_ENV
+
+      - name: Verify Rhino 8/9 packages, toolbar checksums and local installation
+        shell: pwsh
+        run: |
+          if ($IsWindows) { ./scripts/test-packaging.ps1 -YakPath $env:YAK_PATH }
+          else { ./scripts/test-packaging.ps1 }
 
       - name: Verify stock Windows PowerShell 5.1 release and packaging
         if: runner.os == 'Windows'
@@ -58,5 +70,5 @@ jobs:
           if ($PSVersionTable.PSVersion.Major -ne 5 -or $PSVersionTable.PSVersion.Minor -ne 1) { throw 'Windows PowerShell 5.1 is required for this check.' }
           powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-release.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-packaging.ps1
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-packaging.ps1 -YakPath $env:YAK_PATH
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

@@ -37,7 +37,7 @@ try {
             Copy-PackageFile $file.FullName $stage $file.Name
         }
     }
-    foreach ($name in @('MikiRhino.Plugin.rhp', 'MikiRhino.Plugin.deps.json', 'MikiRhino.Plugin.runtimeconfig.json')) {
+    foreach ($name in @('MikiRhino.Plugin.rhp', 'MikiRhino.Plugin.rui', 'MikiRhino.Plugin.deps.json', 'MikiRhino.Plugin.runtimeconfig.json')) {
         Copy-PackageFile (Join-Path $built $name) $stage $name
     }
     foreach ($collection in @('builtin', 'parametric', 'packs')) {
