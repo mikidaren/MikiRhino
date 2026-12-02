@@ -145,9 +145,11 @@ export function createSettingsModal(send: SendRequest, dispatch: (action: StoreA
   const cancel = document.createElement('button');
   cancel.type = 'button';
   cancel.dataset.action = 'cancel';
+  const titlebar = document.createElement('div'); titlebar.className = 'settings-titlebar';
+  cancel.className = 'icon-button'; cancel.textContent = '×'; titlebar.append(heading, cancel);
   const actions = document.createElement('div');
   actions.className = 'settings-actions';
-  actions.append(cancel, save);
+  actions.append(save);
   const error = document.createElement('p');
   error.setAttribute('role', 'alert');
   error.className = 'error-banner';
@@ -165,6 +167,7 @@ export function createSettingsModal(send: SendRequest, dispatch: (action: StoreA
   const automaticMagpie = document.createElement('p'); automaticMagpie.className = 'automatic-magpie'; automaticMagpie.dataset.role = 'automatic-magpie'; automaticMagpie.setAttribute('role', 'status');
   const keyField = field('settings.apiKey', password); keyField.classList.add('api-key-field'); keyField.append(selectedDocs);
   const modelField = field('settings.modelsLabel', modelChoice);
+  const magpieCard = document.createElement('div'); magpieCard.className = 'automatic-magpie-card'; magpieCard.append(automaticMagpie);
   const developerField = field('settings.developerDetails', developer); developerField.classList.add('toggle-field');
   const developerHelp = document.createElement('small'); labels.push([developerHelp, 'settings.developerHelp']); developerField.append(developerHelp);
   const architectureField = field('composer.architecturalMode', architecturalMode); architectureField.classList.add('toggle-field');
@@ -198,7 +201,7 @@ export function createSettingsModal(send: SendRequest, dispatch: (action: StoreA
   }
   advanced.append(field('settings.provider', provider), field('settings.baseUrl', baseUrl), field('settings.customModel', model),
     modelOptions, refresh, connectionActions, keyHelp, keyStatus, choices.element, magpie.element, developerField, architectureField);
-  form.append(heading, automaticMagpie, cards.element, presetField, keyField, modelField, preferences, advanced, error, actions);
+  form.append(titlebar, magpieCard, cards.element, presetField, keyField, modelField, preferences, advanced, error, actions);
   element.append(form);
   let latestState: AppState | undefined;
   let previousFocus: HTMLElement | null = null;
@@ -218,8 +221,9 @@ export function createSettingsModal(send: SendRequest, dispatch: (action: StoreA
     const connected = activeProbe?.reachable === false ? false : hasModels || activeProbe?.reachable === true && activeProbe.models.length > 0;
     automaticMagpie.hidden = !(following && connected && provider.value === 'MagpieGateway' && baseUrl.value.trim() === latestState?.settings.baseUrl);
     automaticMagpie.textContent = t('settings.autoMagpie');
-    if (!automaticMagpie.hidden && modelField.nextElementSibling !== cards.element) form.insertBefore(modelField, cards.element);
-    else if (automaticMagpie.hidden && modelField.nextElementSibling !== preferences) form.insertBefore(modelField, preferences);
+    magpieCard.hidden = automaticMagpie.hidden;
+    if (!automaticMagpie.hidden && modelField.parentElement !== magpieCard) magpieCard.append(modelField);
+    else if (automaticMagpie.hidden && modelField.parentElement !== form) form.insertBefore(modelField, preferences);
     if (password.disabled) password.value = '';
     const discovered = magpie.models();
     const currentEndpoint = provider.value === latestState?.settings.providerKind && baseUrl.value.trim() === latestState.settings.baseUrl;
@@ -308,13 +312,14 @@ export function createSettingsModal(send: SendRequest, dispatch: (action: StoreA
     element,
     open(showAdvanced = false) {
       if (latestState) loadNonSecretFields(latestState);
+      cards.reset();
       updateProviderUi();
       password.value = '';
       error.hidden = true;
       previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       element.hidden = false;
       advanced.open = showAdvanced;
-      (showAdvanced ? advancedSummary : automaticMagpie.hidden ? cards.element.querySelector<HTMLButtonElement>('[aria-pressed="true"]') : modelChoice)?.focus();
+      (showAdvanced ? advancedSummary : automaticMagpie.hidden ? cards.element.querySelector<HTMLButtonElement>('[aria-pressed="true"]:not([hidden])') ?? cards.element.querySelector<HTMLButtonElement>('[data-action="more-providers"]') : modelChoice)?.focus();
     },
     close,
     update(state: AppState) {
@@ -350,7 +355,7 @@ export function createSettingsModal(send: SendRequest, dispatch: (action: StoreA
       keyStatus.textContent = t(state.settings.hasApiKey ? 'settings.keySaved' : 'settings.keyMissing');
       refresh.textContent = t('settings.refreshModels');
       save.textContent = t('settings.save');
-      cancel.textContent = t('settings.cancel');
+      cancel.title = t('settings.cancel'); cancel.setAttribute('aria-label', cancel.title);
       if (!error.hidden) error.textContent = t('settings.saveFailed');
       updateProviderUi();
     },

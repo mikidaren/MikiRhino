@@ -15,3 +15,16 @@ export function setIcon(button: HTMLButtonElement, name: keyof typeof paths): vo
   svg.setAttribute('stroke-width', '1.7'); svg.setAttribute('stroke-linecap', 'round'); svg.setAttribute('stroke-linejoin', 'round');
   const path = document.createElementNS(svg.namespaceURI, 'path'); path.setAttribute('d', paths[name]); svg.append(path); button.replaceChildren(svg);
 }
+
+/** The same geometric mark is used in the Rhino toolbar, header and welcome screen. */
+export function createMikiMark(size: number): SVGSVGElement {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.classList.add('miki-mark'); svg.setAttribute('viewBox', '0 0 48 48');
+  svg.setAttribute('width', String(size)); svg.setAttribute('height', String(size)); svg.setAttribute('aria-hidden', 'true');
+  const rect = document.createElementNS(ns, 'rect');
+  for (const [key, value] of Object.entries({ x: '3', y: '3', width: '42', height: '42', rx: '11', fill: 'var(--mark-bg)', stroke: 'var(--mark-border)' })) rect.setAttribute(key, value);
+  const mark = document.createElementNS(ns, 'path');
+  for (const [key, value] of Object.entries({ d: 'M13 33V16L24 26L35 16V33', fill: 'none', stroke: 'var(--accent)', 'stroke-width': '3.4', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })) mark.setAttribute(key, value);
+  svg.append(rect, mark); return svg;
+}

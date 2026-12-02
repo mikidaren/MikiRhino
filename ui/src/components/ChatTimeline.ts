@@ -7,6 +7,7 @@ export { renderMarkdown } from '../rendering/safeMarkdown';
 import type { AppState } from '../state/store';
 import { createInlineSliderCard } from './InlineSliderCard';
 import { createOptionExplorerCard } from './OptionExplorerCard';
+import { createMikiMark } from './icon';
 
 const outcomeKeys = new Map<string, TranslationKey>([
   ['idle', 'outcome.idle'],
@@ -34,12 +35,10 @@ function thumbnail(openImage: (image: string) => void) {
 
 function messageView(openImage: (image: string) => void, send: SendRequest) {
   const element = document.createElement('article');
-  const role = document.createElement('div');
-  role.className = 'message-role';
   const body = document.createElement('div');
   body.className = 'message-body';
   const capture = thumbnail(openImage);
-  element.append(role, body, capture.element);
+  element.append(body, capture.element);
   let previous: string | undefined; let locale = '';
   let card: ReturnType<typeof createInlineSliderCard> | null = null; let cardKey = '';
   let options: ReturnType<typeof createOptionExplorerCard> | null = null; let optionKey = ''; let optionLocale = '';
@@ -51,7 +50,7 @@ function messageView(openImage: (image: string) => void, send: SendRequest) {
       element.hidden = !message.text.trim() && !message.viewportImage && !message.parameterControls && !message.designOptions;
       if (message.isError) element.setAttribute('role', 'alert');
       else element.removeAttribute('role');
-      role.textContent = t(message.isError ? 'chat.error' : `chat.${message.role}`);
+      element.setAttribute('aria-label', t(message.isError ? 'chat.error' : `chat.${message.role}`));
       capture.update(message.viewportImage);
       if (previous !== message.text || locale !== state.locale) {
         body.replaceChildren(renderMarkdown(message.text));
@@ -129,7 +128,7 @@ export function createChatTimeline(openImage: (image: string) => void = () => {}
     const button = document.createElement('button'); button.type = 'button'; button.className = 'starter-prompt';
     button.addEventListener('click', () => fillPrompt(t(key))); prompts.append(button); return { button, key };
   });
-  empty.append(emptyTitle, prompts);
+  empty.append(createMikiMark(48), emptyTitle, prompts);
   const tools = document.createElement('details');
   tools.className = 'tool-list';
   const toolHeading = document.createElement('summary');
@@ -138,7 +137,7 @@ export function createChatTimeline(openImage: (image: string) => void = () => {}
   runStatus.className = 'run-status';
   runStatus.setAttribute('role', 'status');
   const restored = document.createElement('p'); restored.className = 'session-notice'; restored.setAttribute('role', 'status');
-  element.append(heading, restored, empty, messages, tools, runStatus);
+  element.append(heading, restored, empty, messages, runStatus);
   const messageViews = new Map<string, ReturnType<typeof messageView>>();
   const toolViews = new Map<string, ReturnType<typeof toolView>>();
   return {
@@ -154,18 +153,26 @@ export function createChatTimeline(openImage: (image: string) => void = () => {}
       for (const [id, view] of messageViews) {
         if (!messageIds.has(id)) { view.dispose(); messageViews.delete(id); }
       }
-      for (const [index, message] of state.messages.entries()) {
+      // Align only message nodes; moving the tool group on an unrelated
+      // update would discard focus inside it (including the lightbox opener).
+      let cursor = messages.firstElementChild;
+      for (const message of state.messages) {
+        if (cursor === tools) cursor = cursor.nextElementSibling;
         const view = messageViews.get(message.id) ?? messageView(openImage, send);
         view.update(message, state);
         messageViews.set(message.id, view);
-        if (messages.children[index] !== view.element) {
-          messages.insertBefore(view.element, messages.children[index] ?? null);
-        }
+        if (cursor !== view.element) messages.insertBefore(view.element, cursor);
+        cursor = view.element.nextElementSibling;
       }
       const errors = state.tools.filter(tool => tool.status === 'error').length;
       toolHeading.textContent = t(state.tools.some(tool => tool.status === 'running') ? 'chat.stepsRunning' : errors ? 'chat.stepsNeedAttention' : 'chat.stepsCompleted', { count: errors || state.tools.length });
-      tools.dataset.hasErrors = String(errors > 0);
+      tools.dataset.hasErrors = String(errors > 0); tools.dataset.running = String(state.tools.some(tool => tool.status === 'running'));
       tools.hidden = state.tools.length === 0;
+      const latest = state.messages.at(-1);
+      const anchor = (latest?.role === 'assistant' ? messageViews.get(latest.id)?.element : undefined) ?? null;
+      if (tools.parentElement !== messages || tools.nextSibling !== anchor) {
+        messages.insertBefore(tools, anchor);
+      }
       const toolIds = new Set(state.tools.map(tool => tool.toolCallId));
       for (const [id, view] of toolViews) {
         if (!toolIds.has(id)) { view.element.remove(); toolViews.delete(id); }

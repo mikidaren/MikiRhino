@@ -1,10 +1,16 @@
-.settings-dialog { width: min(100%, 540px); gap: 16px; }
-.settings-dialog > h2 { margin: 0 0 2px; text-transform: none; letter-spacing: -.02em; font-size: 18px; }
-.provider-catalog { display: flex; flex-wrap: wrap; gap: 6px; }
-.provider-chip { font-size: 11px; min-height: 30px; padding: 4px 10px; border-color: var(--border); background: var(--glass-bg); }
-.provider-chip[aria-pressed="true"] { background: var(--pill-active-bg); color: var(--accent); border-color: var(--accent); }
-.automatic-magpie { padding: 10px 12px; border-radius: 12px; color: var(--green); background: var(--pill-active-bg); font-size: 12px; }
-.automatic-magpie::before { content: ''; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: currentColor; margin-right: 8px; }
+.settings-dialog { width: min(100%, 540px); padding: 0 12px 12px; gap: 12px; }
+.settings-titlebar { display: flex; align-items: center; justify-content: space-between; height: 44px; margin: 0 -12px; padding: 0 12px; border-bottom: 1px solid var(--border); }
+.settings-titlebar > h2 { margin: 0; text-transform: none; letter-spacing: 0; font-size: 14px; }
+.settings-titlebar .icon-button { font-size: 20px; }
+.provider-catalog { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.provider-chip { height: 30px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; padding: 0 6px; border-radius: 8px; border: 1px solid var(--border); background: var(--glass-bg); }
+.provider-chip[aria-pressed="true"] { background: var(--pill-active-bg); color: var(--text); border-color: var(--accent); }
+.more-providers::after { content: " ▾"; }
+.more-providers[aria-expanded="true"]::after { content: " ▴"; }
+.automatic-magpie-card { padding: 10px 12px; border-radius: 12px; color: var(--text); background: color-mix(in srgb, var(--green) 9%, var(--glass-bg-elevated)); display: grid; gap: 6px; }
+.automatic-magpie { font-size: 12px; color: var(--text); }
+.automatic-magpie::before { content: ''; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--status-green); margin-right: 8px; }
+.automatic-magpie-card .settings-field > span { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .settings-field { min-width: 0; }
 .settings-dialog input, .settings-dialog select { min-width: 0; }
 .api-key-field { position: relative; }
@@ -12,9 +18,9 @@
 .api-key-field > button { position: absolute; right: 5px; bottom: 3px; min-height: 30px; background: transparent; border: 0; color: var(--accent); font-size: 11px; }
 .settings-preferences { display: grid; gap: 10px; }
 .preference-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--muted); }
-.segmented-control { display: flex; gap: 2px; padding: 3px; background: var(--surface-input); border: 1px solid var(--border); border-radius: 999px; }
-.segmented-control button { min-height: 28px; padding: 3px 11px; font-size: 11px; background: transparent; border-color: transparent; }
-.segmented-control button[aria-pressed="true"] { background: var(--glass-bg-elevated); color: var(--accent); box-shadow: var(--glass-specular); border-color: var(--border); }
+.segmented-control { display: flex; flex-wrap: nowrap; gap: 2px; padding: 2px; height: 28px; background: rgba(127,127,127,0.09); border-radius: 9px; }
+.segmented-control button { height: 24px; padding: 0 8px; font-size: 11px; white-space: nowrap; border: 0; border-radius: 8px; background: transparent; }
+.segmented-control button[aria-pressed="true"], .segmented-control button[aria-pressed="true"]:hover { background: var(--surface-raised); color: var(--text); box-shadow: var(--glass-specular); }
 .settings-advanced { overflow-wrap: anywhere; border-top: 1px solid var(--border); padding-top: 10px; }
 .settings-advanced > summary { cursor: pointer; font-size: 12px; color: var(--muted); padding: 4px 0; }
 .settings-advanced > :not(summary) { margin-top: 14px; }
@@ -32,6 +38,5 @@
 .settings-actions { margin-top: 0; }
 @media (max-width: 380px) {
   .settings-modal { padding: 8px; }
-  .settings-dialog { padding: 18px 14px; max-height: calc(100dvh - 16px); }
-  .provider-chip { padding: 4px 8px; }
+  .settings-dialog { max-height: calc(100dvh - 16px); }
 }

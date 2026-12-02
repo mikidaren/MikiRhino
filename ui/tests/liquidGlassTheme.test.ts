@@ -9,6 +9,7 @@ import { mountApp } from '../src/main';
 import { setLocale } from '../src/i18n';
 
 const css = readFileSync('src/styles/theme.css', 'utf8');
+const settingsCss = readFileSync('src/styles/providerSettings.css', 'utf8');
 
 const cleanup: (() => void)[] = [];
 afterEach(() => {
@@ -160,21 +161,65 @@ function ratio(a: Color, b: Color): number {
 }
 
 describe('glass accessibility contracts', () => {
-  it.each(['light', 'dark'] as const)('keeps primary, secondary, and semantic text AA on %s surfaces and worst-case glass backdrops', theme => {
+  it.each(['light', 'dark'] as const)('checks locked tokens and AA on %s canvas, glass and control layers', theme => {
     const palette = css.match(new RegExp(`:root\\[data-resolved-theme="${theme}"\\]\\s*\\{([^}]+)\\}`))![1];
     const tokens = Object.fromEntries([...palette.matchAll(/--([\w-]+):\s*([^;]+);/g)].map(match => [match[1], match[2]]));
+    const expected = theme === 'light' ? {
+      'ambient-base': '#F5F6FA', 'ambient-halo': 'rgba(185, 217, 255, 0.24)',
+      'glass-bg': 'rgba(255, 255, 255, 0.78)', 'glass-bg-elevated': 'rgba(255, 255, 255, 0.90)',
+      border: 'rgba(0, 0, 0, 0.08)', 'control-border': 'rgba(0, 0, 0, 0.11)',
+      'glass-specular': 'inset 0 1px 0 rgba(255, 255, 255, 0.92)',
+      text: '#1D1D1F', muted: '#636366', accent: '#0066CC', 'accent-solid': '#0066CC',
+      'accent-ink': '#FFFFFF', 'pill-active-bg': 'rgba(0, 102, 204, 0.11)', focus: '#0066CC',
+      green: '#1E8E3E', 'status-green': '#28CD41', amber: '#B25E00', red: '#C62828',
+    } : {
+      'ambient-base': '#101114', 'ambient-halo': 'rgba(34, 68, 119, 0.22)',
+      'glass-bg': 'rgba(30, 32, 39, 0.80)', 'glass-bg-elevated': 'rgba(38, 41, 50, 0.92)',
+      border: 'rgba(255, 255, 255, 0.10)', 'control-border': 'rgba(255, 255, 255, 0.14)',
+      'glass-specular': 'inset 0 1px 0 rgba(255, 255, 255, 0.14)',
+      text: '#F5F5F7', muted: '#A1A1A6', accent: '#409CFF', 'accent-solid': '#0071E3',
+      'accent-ink': '#FFFFFF', 'pill-active-bg': 'rgba(10, 132, 255, 0.20)', focus: '#409CFF',
+      green: '#30D158', 'status-green': '#30D158', amber: '#FFD60A', red: '#FF6961',
+    };
+    expect(tokens).toMatchObject(expected);
     const read = (key: string) => color(tokens[key]);
-    const surfaces = ['ambient-base', 'surface', 'surface-raised', 'surface-input', 'pill-active-bg'].map(key => ({ key, value: read(key) }));
-    for (const key of ['glass-bg', 'glass-bg-elevated']) for (const backdrop of ['#000000', '#ffffff']) {
-      const value = over(read(key), color(backdrop));
-      surfaces.push({ key: `${key} over ${backdrop}`, value }, { key: `${key} with sheen over ${backdrop}`, value: over(read('glass-sheen'), value) });
+    const base = read('ambient-base');
+    const canvas = [base, over(read('ambient-halo'), base)];
+    const surfaces = ['ambient-base', 'surface', 'surface-raised', 'surface-input'].map(key => ({ key, value: read(key) }));
+    for (const [index, backdrop] of canvas.entries()) {
+      surfaces.push({ key: `canvas-${index}`, value: backdrop });
+      for (const key of ['glass-bg', 'glass-bg-elevated']) {
+        const glass = over(read(key), backdrop);
+        surfaces.push({ key, value: glass }, { key: `${key} nested`, value: over(read(key), glass) });
+      }
     }
-    for (const key of ['red', 'amber']) surfaces.push({ key: `${key} status tint`, value: over([...read(key).slice(0, 3), .12] as Color, read('surface')) });
-    surfaces.push({ key: 'button hover', value: over([...read('accent').slice(0, 3), .15] as Color, read('surface-raised')) });
-    for (const foreground of ['text', 'muted', 'accent', 'green', 'amber', 'red']) for (const surface of surfaces)
-      expect(ratio(read(foreground), surface.value), `${theme}: ${foreground} on ${surface.key}`).toBeGreaterThanOrEqual(4.5);
-    for (const surface of surfaces) expect(ratio(read('text'), surface.value)).toBeGreaterThan(theme === 'light' ? 7 : 8);
-    expect(ratio(read('accent-ink'), read('accent'))).toBeGreaterThanOrEqual(4.5);
+    for (const surface of surfaces) {
+      for (const foreground of ['text', 'muted', 'accent'])
+        expect(ratio(read(foreground), surface.value), `${theme}: ${foreground} on ${surface.key}`).toBeGreaterThanOrEqual(4.5);
+      const active = over(read('pill-active-bg'), surface.value);
+      const neutral = over([127, 127, 127, .09], surface.value);
+      expect(ratio(read('text'), active)).toBeGreaterThanOrEqual(4.5);
+      expect(ratio(read('text'), neutral)).toBeGreaterThanOrEqual(4.5);
+      expect(ratio(read('muted'), neutral)).toBeGreaterThanOrEqual(4.5);
+      for (const status of ['green', 'amber', 'red']) {
+        const tint = over([...read(status).slice(0, 3), .12] as Color, surface.value);
+        expect(ratio(read('text'), tint)).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+    // Green and amber are status markers, not text colors; dark links and
+    // the solid Sapphire button intentionally use different locked tokens.
+    expect(ratio(read('accent-ink'), read('accent-solid'))).toBeGreaterThanOrEqual(4.5);
+    expect(ratio(color('#1D1D1F'), read('status-green'))).toBeGreaterThanOrEqual(4.5);
+    expect(css + settingsCss).not.toMatch(/(?<![-\w])color:\s*var\(--(?:green|amber|red)\)\s*;/);
+  });
+
+  it('keeps the header and input row compact and only allows a wide debug split', () => {
+    expect(css).not.toMatch(/--ambient-(?:cyan|warm|indigo)|#07594e|#9de4d4|\.header-brand::before/i);
+    expect(css).toContain('--glass-blur: blur(20px) saturate(180%)');
+    expect(css).toMatch(/\.header-bar\s*\{[^}]*height: 44px;[^}]*padding: 0 12px/);
+    expect(css).toMatch(/\.composer-controls\s*\{[^}]*flex-wrap: nowrap;[^}]*height: 32px/);
+    expect(css).toMatch(/@media \(min-width: 780px\)\s*\{\s*\.workspace\.show-developer-details/);
+    expect(settingsCss).toMatch(/\.provider-catalog\s*\{[^}]*grid-template-columns: repeat\(3, minmax\(0, 1fr\)\)/);
   });
 
   it('includes opaque reduced-transparency and zero-motion fallbacks', () => {

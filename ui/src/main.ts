@@ -42,7 +42,7 @@ export function mountApp(root: HTMLElement): () => void {
   const diff = createDiffInspector(send);
   const meter = createMeterFooter();
   const pinboard = createConstraintsPinboard(send);
-  const composer = createComposer(send, store.dispatch);
+  const composer = createComposer(send, store.dispatch, () => settings.open());
   const workbench = createGhWorkbenchView(send, store.dispatch, composer.focusPrompt);
   let activeCapture: BoundMarkupCapture | null = null;
   const markup = createViewportMarkupModal({

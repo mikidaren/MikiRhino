@@ -25,11 +25,18 @@ describe('commercial panel interactions', () => {
     const update = () => { modal.update(store.getState()); timeline.update(store.getState()); };
     cleanup.push(store.subscribe(update)); document.body.append(timeline.element, modal.element);
     store.dispatch({ type: 'toolActivity', payload: { toolCallId: 't', name: 'get_viewport_image', status: 'done', summary: 'Captured', viewportImage: png } });
+    const group = timeline.element.querySelector<HTMLDetailsElement>('.tool-list')!;
+    group.open = true; group.querySelector<HTMLDetailsElement>('.tool-card')!.open = true;
+    const insert = vi.spyOn(group.parentElement!, 'insertBefore');
+    const remove = vi.spyOn(group, 'remove');
     const thumbnail = timeline.element.querySelector<HTMLButtonElement>('.viewport-thumbnail')!; thumbnail.focus(); thumbnail.click();
     expect(modal.element.hidden).toBe(false); expect(modal.element.querySelector('img')?.src).toBe(png);
     modal.element.querySelector<HTMLButtonElement>('[data-action="zoom-in"]')!.click(); expect(modal.element.querySelector('img')?.style.width).toBe('150%');
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     expect(modal.element.hidden).toBe(true); expect(document.activeElement).toBe(thumbnail); expect(modal.element.querySelector('img')?.hasAttribute('src')).toBe(false);
+    expect(remove).not.toHaveBeenCalled();
+    expect(insert).not.toHaveBeenCalled();
+    expect(timeline.element.querySelector('.viewport-thumbnail')).toBe(thumbnail);
   });
 
   it('contains keyboard focus, ignores image clicks, and closes on the backdrop', () => {

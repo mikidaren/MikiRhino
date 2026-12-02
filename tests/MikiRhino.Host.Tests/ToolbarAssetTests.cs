@@ -105,6 +105,20 @@ public sealed class ToolbarAssetTests
             var light = XDocument.Parse(icons[index].Element("light")!.Value).Root!;
             var dark = XDocument.Parse(icons[index].Element("dark")!.Value).Root!;
             Assert.True(XNode.DeepEquals(source, light), $"The RUI SVG differs from {IconNames[index]}.svg.");
+            XNamespace ns = "http://www.w3.org/2000/svg";
+            foreach (var (svg, fill, border, accent) in new[] { (light, "#F5F6FA", "#D2D6E0", "#0066CC"), (dark, "#1C1E24", "#3A3F4B", "#409CFF") })
+            {
+                var rect = Assert.Single(svg.Elements(ns + "rect"));
+                Assert.Equal("11", (string?)rect.Attribute("rx"));
+                Assert.Equal(fill, (string?)rect.Attribute("fill"));
+                Assert.Equal(border, (string?)rect.Attribute("stroke"));
+                var path = Assert.Single(svg.Elements(ns + "path"));
+                Assert.Equal("M13 33V16L24 26L35 16V33", (string?)path.Attribute("d"));
+                Assert.Equal(accent, (string?)path.Attribute("stroke"));
+                Assert.Equal("3.4", (string?)path.Attribute("stroke-width"));
+                Assert.Equal("round", (string?)path.Attribute("stroke-linecap"));
+                Assert.Equal("round", (string?)path.Attribute("stroke-linejoin"));
+            }
             foreach (var svg in new[] { light, dark })
             {
                 Assert.Equal(XName.Get("svg", "http://www.w3.org/2000/svg"), svg.Name);
