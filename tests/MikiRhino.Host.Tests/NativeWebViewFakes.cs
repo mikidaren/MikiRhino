@@ -50,6 +50,8 @@ namespace Microsoft.Web.WebView2.Core
         public string Source { get; set; } = "about:blank";
         public WebViewSettings Settings { get; } = new();
         public string? LastPostedJson { get; private set; }
+        public string? LastNavigatedHtml { get; private set; }
+        public WebViewArgs? LastStringNavigation { get; private set; }
         public event EventHandler<WebViewArgs>? WebMessageReceived;
         public event EventHandler<WebViewArgs>? NavigationStarting;
         public event EventHandler<WebViewArgs>? NavigationCompleted;
@@ -58,6 +60,12 @@ namespace Microsoft.Web.WebView2.Core
         public event EventHandler<WebViewArgs>? DownloadStarting;
         public event EventHandler<WebViewArgs>? PermissionRequested;
         public void PostWebMessageAsJson(string json) => LastPostedJson = json;
+        public void NavigateToString(string htmlContent)
+        {
+            LastNavigatedHtml = htmlContent;
+            var uri = "data:text/html;base64," + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(htmlContent));
+            LastStringNavigation = Navigate(uri);
+        }
         public void Message(string source, string json) => WebMessageReceived?.Invoke(this, new() { Source = source, WebMessageAsJson = json });
         public void Complete(bool success, ulong id) => NavigationCompleted?.Invoke(this, new() { IsSuccess = success, NavigationId = id });
         public WebViewArgs Navigate(string uri) => Raise(NavigationStarting, new() { Uri = uri });

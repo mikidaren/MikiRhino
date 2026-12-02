@@ -56,6 +56,13 @@ internal sealed class NativeWebViewChannel : IDisposable
         _navigation.BeginLoad(html);
     }
 
+    internal void NavigateToHtml(string html)
+    {
+        if (!IsReady) throw PluginI18n.Error("panel.transportUnavailable");
+        BeginDocument(html);
+        Method(_core!, "NavigateToString", typeof(string)).Invoke(_core, [html]);
+    }
+
     internal void UpdateBackground()
     {
         if (_native is not null && !_disposed) SetOptional(_native, "DefaultBackgroundColor", _background());

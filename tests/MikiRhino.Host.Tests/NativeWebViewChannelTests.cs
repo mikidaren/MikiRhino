@@ -29,6 +29,49 @@ public sealed class NativeWebViewChannelTests
     }
 
     [Fact]
+    public void NavigateToHtmlPrimesDocumentBeforeCallingNativeNavigateToString()
+    {
+        var core = new CoreWebView2();
+        var native = new WebView2 { CoreWebView2 = core };
+        var received = new List<string>();
+        using var channel = Channel(native, receive: received.Add);
+
+        channel.NavigateToHtml(Html);
+
+        Assert.Equal(Html, core.LastNavigatedHtml);
+        Assert.NotNull(core.LastStringNavigation);
+        Assert.False(core.LastStringNavigation!.Cancel);
+        core.Message("about:blank", "{}");
+        Assert.Single(received);
+        Assert.True(core.Navigate("about:blank").Cancel);
+    }
+
+    [Fact]
+    public void NavigateToHtmlRejectsUninitializedChannel()
+    {
+        var native = new WebView2();
+        using var channel = Channel(native);
+
+        Assert.Throws<InvalidOperationException>(() => channel.NavigateToHtml(Html));
+        native.FinishInitialization(true);
+
+        Assert.Null(native.CoreWebView2!.LastNavigatedHtml);
+        Assert.True(native.CoreWebView2.Navigate("about:blank").Cancel);
+    }
+
+    [Fact]
+    public void NavigateToHtmlRejectsDisposedChannel()
+    {
+        var core = new CoreWebView2();
+        var native = new WebView2 { CoreWebView2 = core };
+        using var channel = Channel(native);
+        channel.Dispose();
+
+        Assert.Throws<InvalidOperationException>(() => channel.NavigateToHtml(Html));
+        Assert.Null(core.LastNavigatedHtml);
+    }
+
+    [Fact]
     public void InitialDataNavigationWorksAndOnlyCurrentTopLevelMessagesArrive()
     {
         var native = new WebView2 { CoreWebView2 = new CoreWebView2() };
