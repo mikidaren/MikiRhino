@@ -1,4 +1,5 @@
 using System.Drawing;
+using MikiRhino.Host.Abstractions.Bridge;
 using MikiRhino.Plugin.UI;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
@@ -8,6 +9,49 @@ namespace MikiRhino.Host.Tests;
 public sealed class NativeWebViewChannelTests
 {
     private const string Html = "<!doctype html><html><head></head><body>host document</body></html>";
+
+    [Fact]
+    public void PanelDoesNotSubscribeToEtoNavigationEvents()
+    {
+        var root = AppContext.BaseDirectory;
+        while (!File.Exists(Path.Combine(root, "MikiRhino.sln")))
+            root = Directory.GetParent(root)?.FullName
+                ?? throw new InvalidOperationException("MikiRhino repository root not found.");
+        var source = File.ReadAllText(Path.Combine(root, "src", "MikiRhino.Plugin", "UI", "MikiRhinoPanel.cs"));
+        Assert.DoesNotMatch(@"\.\s*(?:DocumentLoading|OpenNewWindow)\s*\+=", source);
+    }
+
+    [Fact]
+    public void NativeOversizedHtmlNavigationAcceptsReadyAndBlocksExternalNavigationAndWindows()
+    {
+        var core = new CoreWebView2();
+        var native = new WebView2 { CoreWebView2 = core };
+        var received = new List<string>();
+        using var channel = Channel(native, receive: received.Add);
+        var html = "<html><body>" + new string('x', 220_000) + "庭院</body></html>";
+        const string ready = """{"kind":"request","id":"ready-1","type":"ready","payload":{}}""";
+
+        core.Message("about:blank", ready);
+        Assert.Empty(received);
+        channel.NavigateToHtml(html);
+
+        Assert.Equal(html, core.LastNavigatedHtml);
+        var navigation = core.LastStringNavigation;
+        Assert.NotNull(navigation);
+        var source = navigation.Uri!;
+        Assert.True(source.Length > 70_000);
+        Assert.False(navigation.Cancel);
+        core.Source = "about:blank"; // NavigateToString's committed document URL.
+        core.Message("https://example.com", ready);
+        core.Message("about:blank", ready);
+        var (_, request) = UiBridgeCodec.ParseRequest(Assert.Single(received));
+        Assert.IsType<ReadyRequest>(request);
+        Assert.True(core.Navigate("https://example.com").Cancel);
+        Assert.True(core.Navigate(source).Cancel);
+        Assert.True(core.Window("https://example.com").Handled);
+        Assert.True(core.Window(source).Handled);
+        Assert.True(channel.IsReady);
+    }
 
     [Fact]
     public void InitializationInstallsGuardsBeforeNotifyingAndAppliesBackground()
