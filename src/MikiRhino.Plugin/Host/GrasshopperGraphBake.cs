@@ -51,7 +51,9 @@ internal sealed partial class GrasshopperToolsAdapter
         var selected = targets.Where(t => selection.Count == 0 || selection.Contains(t.NodeId)).ToArray();
         if (selected.Length == 0 || selection.Any(id => !selected.Any(t => t.NodeId == id))) throw Error("gh.bakeEmpty");
         var builder = Builder() ?? throw Error("gh.liveUnavailable");
-        var prepared = new List<(GeometryBase Geometry, string Layer, Color? Color)>();
+        var contractRecipe = plan.Recipe.Contracts is { Count: > 0 } ? CurrentRecipe(document, state) : null;
+        var prepared = new List<(string NodeId, GeometryBase Geometry, string Layer, Color? Color)>();
+        var contractScope = selected.Length == targets.Count ? "all" : "selected";
         try
         {
             foreach (var target in selected)
@@ -77,20 +79,27 @@ internal sealed partial class GrasshopperToolsAdapter
                         Sphere s => s.ToBrep(), _ => throw Error("gh.bakeEmpty")
                     };
                     if (shape is null || !shape.IsValid) { shape?.Dispose(); throw Error("gh.readbackFailed"); }
-                    prepared.Add((shape, overrideLayer ?? target.LayerName, target.DisplayColorHex is { } hex ? ColorTranslator.FromHtml(hex) : null));
+                    prepared.Add((target.NodeId, shape, overrideLayer ?? target.LayerName, target.DisplayColorHex is { } hex ? ColorTranslator.FromHtml(hex) : null));
                 }
-                if (prepared.Count == count) throw Error("gh.bakeEmpty");
+                if (prepared.Count == count && !target.Optional && contractRecipe is null) throw Error("gh.bakeEmpty");
             }
 
             token.ThrowIfCancellationRequested();
-            var writes = new List<(Guid Id, int Layer, Color? Color, GeometryBase Geometry)>();
+            var selectedNodes = selected.Select(t => t.NodeId).Distinct(StringComparer.Ordinal).ToArray();
+            var preflight = contractRecipe is null ? [] : ContractChecks(doc, contractRecipe, selectedNodes,
+                prepared.Select(p => (p.NodeId, p.Geometry)), token);
+            if (preflight.Any(c => c.Status == "FAIL"))
+                return Result(false, new { ghDocumentId = runtime, bakedObjectIds = Array.Empty<Guid>(), bakedCount = 0,
+                    contractChecks = preflight, contractScope });
+            if (prepared.Count == 0) throw Error("gh.bakeEmpty");
+            var writes = new List<(string NodeId, Guid Id, int Layer, Color? Color, GeometryBase Geometry)>();
             var before = RhinoState();
             var transaction = host.BeginTransaction(GhI18n.Text("gh.transactionTitle", locale));
             return GrasshopperBatchTransaction.Execute(transaction, action => WhileDisabled(document, action, true),
                 () => { RequireIdentity(document, runtime); RequireIdle(document); },
                 () =>
                 {
-                    foreach (var (geometry, layerPath, color) in prepared)
+                    foreach (var (nodeId, geometry, layerPath, color) in prepared)
                     {
                         token.ThrowIfCancellationRequested();
                         RequireIdentity(document, runtime);
@@ -99,7 +108,7 @@ internal sealed partial class GrasshopperToolsAdapter
                         if (color.HasValue) { attributes.ColorSource = ObjectColorSource.ColorFromObject; attributes.ObjectColor = color.Value; }
                         var id = doc.Objects.Add(geometry, attributes);
                         if (id == Guid.Empty) throw Error("gh.readbackFailed");
-                        writes.Add((id, index, color, geometry));
+                        writes.Add((nodeId, id, index, color, geometry));
                     }
                 },
                 () => { }, // Baking consumes the existing solution. It never runs user scripts.
@@ -109,16 +118,25 @@ internal sealed partial class GrasshopperToolsAdapter
                     var actual = RhinoState();
                     if (ids.Distinct().Count() != ids.Length || !actual.Keys.Except(before.Keys).ToHashSet().SetEquals(ids) ||
                         before.Any(pair => !actual.TryGetValue(pair.Key, out var now) || now != pair.Value)) throw Error("gh.readbackFailed");
-                    foreach (var (id, layer, color, geometry) in writes)
+                    var observed = new List<(string NodeId, GeometryBase Geometry)>();
+                    foreach (var (nodeId, id, layer, color, geometry) in writes)
                     {
                         var obj = doc.Objects.FindId(id);
                         if (obj is null || obj.IsDeleted || obj.Attributes.LayerIndex != layer || !obj.Geometry.IsValid ||
                             !GeometryBase.GeometryEquals(geometry, obj.Geometry) ||
                             color.HasValue && (obj.Attributes.ColorSource != ObjectColorSource.ColorFromObject ||
                                 obj.Attributes.ObjectColor.ToArgb() != color.Value.ToArgb())) throw Error("gh.readbackFailed");
+                        observed.Add((nodeId, obj.Geometry));
+                    }
+                    var checks = contractRecipe is null ? [] : ContractChecks(doc, contractRecipe, selectedNodes, observed, token);
+                    if (checks.Any(c => c.Status == "FAIL"))
+                    {
+                        var failure = Result(false, new { ghDocumentId = runtime, bakedObjectIds = Array.Empty<Guid>(),
+                            bakedCount = 0, rolledBack = true, contractChecks = checks, contractScope });
+                        return (failure, failure);
                     }
                     ToolCallResult Report(string? diagnostic) => Result(true, new { ghDocumentId = runtime, bakedObjectIds = ids,
-                        bakedCount = ids.Length, finalizationDiagnostic = diagnostic }) with { CreatedIds = ids };
+                        bakedCount = ids.Length, finalizationDiagnostic = diagnostic, contractChecks = checks, contractScope }) with { CreatedIds = ids };
                     return (Report(null), Report("gh.finalizationFailed"));
                 }, () => { }, () => { },
                 () =>
@@ -126,7 +144,7 @@ internal sealed partial class GrasshopperToolsAdapter
                     var restored = RhinoState();
                     if (before.Count != restored.Count || before.Any(p => !restored.TryGetValue(p.Key, out var value) ||
                         p.Value.Geometry != value.Geometry)) throw Error("gh.rollbackFailed");
-                }, token, locale);
+                }, token, locale, acceptReadback: receipt => receipt.Success);
         }
         finally { foreach (var item in prepared) item.Geometry.Dispose(); }
     }
