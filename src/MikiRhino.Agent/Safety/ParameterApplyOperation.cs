@@ -1,6 +1,6 @@
 namespace MikiRhino.Agent.Safety;
 
-/// <summary>Commit consent is non-bypassable; the caller revalidates its capability after every approval wait.</summary>
+/// <summary>Commit follows the active safety mode; the caller revalidates its capability before execution.</summary>
 public static class ParameterApplyOperation
 {
     public static async Task<(bool Approved, T? Result)> RunAsync<T>(bool commit, ISafetyGate gate,

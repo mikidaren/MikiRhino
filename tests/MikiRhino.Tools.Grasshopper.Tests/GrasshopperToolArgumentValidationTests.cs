@@ -34,6 +34,42 @@ public sealed class GrasshopperToolArgumentValidationTests
         Assert.Equal(expected, ToolArgumentValidator.IsValid(argument.RootElement, rule.RootElement));
     }
 
+    [Theory]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, false)]
+    public void PatchSchemaRequiresExactlyOneDocumentSource(bool live, bool archive, bool expected)
+    {
+        var schema = Assert.Single(GrasshopperToolDefinitions.ForLocale(), tool => tool.Name == "gh_patch_graph").Parameters;
+        var args = new Dictionary<string, object>
+        {
+            ["operations"] = new[] { new { op = "removeNode", nodeId = "slider-1" } }
+        };
+        if (live) args.Add("ghDocumentId", "1");
+        if (archive) args.Add("ghxPath", "plan.ghx");
+        Assert.Equal(expected, ToolArgumentValidator.IsValid(JsonSerializer.SerializeToElement(args), schema));
+    }
+
+    [Theory]
+    [InlineData("{\"id\":1}", "{\"required\":[\"id\"]}", true)]
+    [InlineData("{}", "{\"required\":[\"id\"]}", false)]
+    [InlineData("1", "{\"required\":[\"id\"]}", false)]
+    [InlineData("{}", "{\"required\":{}}", false)]
+    [InlineData("{}", "{\"required\":[null]}", false)]
+    [InlineData("1", "{\"enum\":[1]}", true)]
+    [InlineData("2", "{\"enum\":[1]}", false)]
+    [InlineData("{}", "{}", false)]
+    [InlineData("{}", "{\"required\":[\"id\"],\"anyOf\":[{\"type\":\"object\"}]}", false)]
+    [InlineData("{\"id\":1}", "{\"required\":[\"id\"],\"oneOf\":[{\"required\":[\"other\"]}]}", false)]
+    [InlineData("{\"id\":1}", "{\"required\":[\"id\"],\"enum\":[{\"id\":2}]}", false)]
+    public void UntypedConstraintsMustAllMatch(string value, string schema, bool expected)
+    {
+        using var argument = JsonDocument.Parse(value);
+        using var rule = JsonDocument.Parse(schema);
+        Assert.Equal(expected, ToolArgumentValidator.IsValid(argument.RootElement, rule.RootElement));
+    }
+
     [Fact]
     public void CombinationBranchesDoNotBypassDepthLimit()
     {

@@ -17,10 +17,18 @@ public static class ToolArgumentValidator
             !anyOf.EnumerateArray().Any(branch => Validate(value, branch, depth + 1)))) return false;
         if (hasOneOf && (oneOf.ValueKind != JsonValueKind.Array ||
             oneOf.EnumerateArray().Count(branch => Validate(value, branch, depth + 1)) != 1)) return false;
-        if (rule.TryGetProperty("enum", out var choices) &&
+        var hasEnum = rule.TryGetProperty("enum", out var choices);
+        if (hasEnum &&
             (choices.ValueKind != JsonValueKind.Array || !choices.EnumerateArray().Any(choice => Key(choice) == Key(value)))) return false;
-        // Combinators may stand alone or constrain a sibling type. Never bypass that type.
-        if (!rule.TryGetProperty("type", out var type)) return hasAnyOf || hasOneOf;
+        // Combinators and discriminators may stand alone or constrain a sibling type.
+        // Required-only branches in gh_patch_graph select exactly one document source.
+        if (!rule.TryGetProperty("type", out var type))
+        {
+            if (rule.TryGetProperty("required", out var requiredOnly))
+                return requiredOnly.ValueKind == JsonValueKind.Array && value.ValueKind == JsonValueKind.Object &&
+                    requiredOnly.EnumerateArray().All(p => p.ValueKind == JsonValueKind.String && value.TryGetProperty(p.GetString()!, out _));
+            return hasAnyOf || hasOneOf || hasEnum;
+        }
         if (type.ValueKind != JsonValueKind.String) return false;
         switch (type.GetString())
         {
