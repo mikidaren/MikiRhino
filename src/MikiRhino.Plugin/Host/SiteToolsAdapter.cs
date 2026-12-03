@@ -50,7 +50,7 @@ internal sealed class SiteToolsAdapter(RhinoCadHost host, IPreviewConduit previe
                 (local ? path : (explicitEndpoint is null ? string.Join("\n", OverpassQueryBuilder.DefaultEndpoints) : endpoint!.AbsoluteUri) +
                     "\n" + JsonSerializer.Serialize(origin, Json)) +
                 "\nDocumentSerial: " + host.DocumentSerial.ToString(CultureInfo.InvariantCulture);
-            var settingsPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MikiRhino", "settings.json");
+            var settingsPath = Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.ApplicationData), "MikiRhino", "settings.json");
             var settings = await new SettingsStore(settingsPath).LoadAsync(context.CancellationToken).ConfigureAwait(false);
             var gate = new SafetyGate(settings.Yolo ? ExecutionMode.YoloAutoApprove : ExecutionMode.InteractiveApproval,
                 (request, token) => SiteApproval.RequestAsync(host, request, locale, token));
