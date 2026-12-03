@@ -51,10 +51,22 @@ public sealed class SettingsStoreTests : IDisposable
         var settings = await new SettingsStore(FilePath).LoadAsync();
         Assert.Equal("en", settings.Locale);
         Assert.Equal("system", settings.Theme);
-        Assert.False(settings.Yolo);
+        Assert.True(settings.Yolo);
         Assert.Empty(settings.DisabledSkillIds);
         Assert.Equal("https://api.openai.com/v1", settings.Endpoint.BaseUrl);
         Assert.False(File.Exists(FilePath));
+    }
+
+    [Fact]
+    public async Task YoloDefaultsWhenAbsentAndExplicitFalseSurvivesSave()
+    {
+        var store = new SettingsStore(FilePath);
+        await File.WriteAllTextAsync(FilePath, "{}");
+        Assert.True((await store.LoadAsync()).Yolo);
+        await store.SaveAsync(new WorkspaceSettings { Yolo = false });
+        Assert.False((await store.LoadAsync()).Yolo);
+        using var json = JsonDocument.Parse(await File.ReadAllTextAsync(FilePath));
+        Assert.False(json.RootElement.GetProperty("Yolo").GetBoolean());
     }
 
     [Fact]

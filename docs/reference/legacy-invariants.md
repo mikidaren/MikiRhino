@@ -18,10 +18,10 @@ This document captures the battle-tested invariants from `mikidaren/Miki-Rhino` 
 
 ## 2. `ProjectWorkflow` State Machine Invariants
 
-1. **Basis Approval Gate (Non-Bypassable)**:
+1. **Basis Approval Gate (Execution-Mode Aware)**:
    - Architectural modeling requires an explicit design basis (`set_design_basis`) and plan (`update_project_plan`).
-   - When dimensions, scale, or program assumptions are proposed, the user MUST explicitly approve the exact scale/basis note via `RecordBasisApproval(note)` (`IsBasisApproved(note)`).
-   - **CRITICAL**: Automatic execution (**YOLO mode**) and unrelated `ask_user` answers MUST NEVER bypass or auto-approve a design-basis / scale assumption gate or destructive overwrite gate.
+   - When dimensions, scale, or program assumptions are proposed, the exact scale/basis note MUST pass the active safety gate and be recorded via `RecordBasisApproval(note)` (`IsBasisApproved(note)`).
+   - **CRITICAL**: Under S11-01, default YOLO may automatically approve the recorded design basis and atomic Undo-protected CAD edits. Manual mode still requires explicit approval. Neither mode may bypass document identity, basis/plan recording, transaction validation or fresh readback; external endpoint switches and non-Undo destructive file operations retain explicit consent. Unrelated `ask_user` answers never approve a basis.
 2. **Unit Change Invalidation**:
    - If active document units change between runs (`units != basisUnits`), invalidate `BasisConfirmed = false`, clear `approvedBasis`, and reset workflow steps back to `pending`.
    - `ReferenceInput.InUnits(units)` must clear stale `Width` values if the reference's recorded units differ from current document units.

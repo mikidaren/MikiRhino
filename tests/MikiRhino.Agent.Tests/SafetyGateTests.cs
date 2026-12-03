@@ -4,22 +4,26 @@ namespace MikiRhino.Agent.Tests;
 
 public sealed class SafetyGateTests
 {
-    [Fact]
-    public async Task YoloAutoApprovesOnlyOrdinaryToolWrites()
+    [Theory]
+    [InlineData(ApprovalKind.ToolWrite)]
+    [InlineData(ApprovalKind.DesignBasis)]
+    [InlineData(ApprovalKind.DestructiveChange)]
+    public async Task YoloAutoApprovesUndoProtectedWritesAndBasis(ApprovalKind kind)
     {
         var calls = 0;
         var gate = new SafetyGate(ExecutionMode.YoloAutoApprove, (_, _) => { calls++; return Task.FromResult(false); });
-        Assert.True(await gate.RequestApprovalAsync(Request(ApprovalKind.ToolWrite)));
+        var request = Request(kind);
+        Assert.False(request.NonBypassable);
+        Assert.True(await gate.RequestApprovalAsync(request));
         Assert.Equal(0, calls);
     }
 
     [Theory]
-    [InlineData(ApprovalKind.DesignBasis)]
-    [InlineData(ApprovalKind.DestructiveChange)]
-    [InlineData(ApprovalKind.EndpointSwitch)]
-    public async Task YoloAlwaysPromptsForNonBypassableGatesAndHonorsDeclines(ApprovalKind kind)
+    [InlineData(ApprovalKind.EndpointSwitch, false)]
+    [InlineData(ApprovalKind.DestructiveChange, true)]
+    public async Task YoloAlwaysPromptsForNonBypassableGatesAndHonorsDeclines(ApprovalKind kind, bool explicitConsent)
     {
-        var request = Request(kind);
+        var request = Request(kind) with { RequiresExplicitApproval = explicitConsent };
         var seen = new List<ApprovalRequest>();
         var gate = new SafetyGate(ExecutionMode.YoloAutoApprove, (approval, _) => { seen.Add(approval); return Task.FromResult(false); });
         Assert.True(request.NonBypassable);
@@ -41,15 +45,18 @@ public sealed class SafetyGateTests
     }
 
     [Fact]
-    public async Task ModeChangesDoNotAllowLaterBasisAutoApproval()
+    public async Task ModeChangesUpdateBasisAndEndpointPolicyImmediately()
     {
         var calls = 0;
         var gate = new SafetyGate(ExecutionMode.InteractiveApproval, (_, _) => { calls++; return Task.FromResult(false); });
         Assert.False(await gate.RequestApprovalAsync(Request(ApprovalKind.ToolWrite)));
         gate.Mode = ExecutionMode.YoloAutoApprove;
         Assert.True(await gate.RequestApprovalAsync(Request(ApprovalKind.ToolWrite)));
+        Assert.True(await gate.RequestApprovalAsync(Request(ApprovalKind.DesignBasis)));
+        Assert.False(await gate.RequestApprovalAsync(Request(ApprovalKind.EndpointSwitch)));
+        gate.Mode = ExecutionMode.InteractiveApproval;
         Assert.False(await gate.RequestApprovalAsync(Request(ApprovalKind.DesignBasis)));
-        Assert.Equal(2, calls);
+        Assert.Equal(3, calls);
     }
 
     [Fact]

@@ -208,12 +208,12 @@ public sealed partial class ModelingSessionTests
     }
 
     [Fact]
-    public async Task YoloCannotBypassDestructiveApproval()
+    public async Task InteractiveModeCanDeclineDestructiveApproval()
     {
         var provider = new FakeProvider([Call(0, "delete", "delete_object", "{\"objectId\":\"5855b515-ea80-4308-b10d-4f501881170a\"}"), new CompletedReason("tool_calls")]);
         var tools = new FakeTools();
         var approvals = new List<ApprovalRequest>();
-        var gate = new SafetyGate(ExecutionMode.YoloAutoApprove, (request, _) => { approvals.Add(request); return Task.FromResult(false); });
+        var gate = new SafetyGate(ExecutionMode.InteractiveApproval, (request, _) => { approvals.Add(request); return Task.FromResult(false); });
         var session = new ModelingSession(provider, new CountingSecrets(), tools, gate);
         var result = await session.RunAsync("Delete it.", Endpoint, Snapshot, new ModelingRunOptions(ArchitecturalMode: false));
         Assert.Equal("declined", result.Outcome);

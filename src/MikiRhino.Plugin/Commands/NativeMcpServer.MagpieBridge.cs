@@ -21,6 +21,7 @@ internal sealed partial class NativeMcpServer
     private readonly RhinoCadHost _host;
     private readonly RhinoPreviewConduit _preview;
     private readonly McpServerHost _server;
+    private readonly SafetyGate _safety;
     private string _documentName;
     private bool _stopping;
     internal static event EventHandler? StatusChanged;
@@ -65,6 +66,12 @@ internal sealed partial class NativeMcpServer
         Changed();
     }
 
+    internal static void SetExecutionMode(bool yolo)
+    {
+        if (_current is { _stopping: false } current)
+            current._safety.Mode = yolo ? ExecutionMode.YoloAutoApprove : ExecutionMode.InteractiveApproval;
+    }
+
     private NativeMcpServer(RhinoDoc document)
     {
         _documentName = document.Name ?? "";
@@ -83,7 +90,9 @@ internal sealed partial class NativeMcpServer
             var catalog = new SkillCatalog(new SkillLoader().LoadInstallation(Path.GetDirectoryName(builtIn)!, global, project).Skills,
                 settings.DisabledSkillIds);
             var tools = new SkillToolRegistry(new InProcessCadTools(_host, _preview, Locale), catalog, Locale);
-            _server = server = new McpServerHost(tools, new SafetyGate(ExecutionMode.InteractiveApproval, ApproveAsync), document.RuntimeSerialNumber, locale: Locale);
+            _safety = new SafetyGate(settings.Yolo ? ExecutionMode.YoloAutoApprove : ExecutionMode.InteractiveApproval, ApproveAsync);
+            _server = server = new McpServerHost(tools, _safety, document.RuntimeSerialNumber,
+                new McpServerOptions { RequireApprovalForWrites = false }, locale: Locale);
             _server.Start();
             Publish(document);
         }

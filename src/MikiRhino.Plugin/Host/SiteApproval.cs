@@ -36,6 +36,7 @@ internal static class SiteApproval
                 form = new Form
                 {
                     Title = request.Title, ClientSize = new Size(620, 350),
+                    Owner = Rhino.UI.RhinoEtoApp.MainWindowForDocument(host.BoundDocument()), Topmost = true,
                     Content = new StackLayout
                     {
                         Padding = 16, Spacing = 12,

@@ -283,11 +283,12 @@ public sealed class McpServerHost : IAsyncDisposable
                 descriptor = descriptor.ForArguments(arguments);
                 if (!descriptor.ReadOnly || descriptor.Destructive)
                 {
-                    // Explicit external approval cannot inherit the panel's YOLO mode. Opting out
-                    // permits the supplied gate's normal ToolWrite policy, never bypassing the gate.
+                    // Native bridge opts into the shared workspace safety policy. Standalone
+                    // hosts can still demand explicit approval, including non-Undo file side effects.
                     var kind = descriptor.Destructive || _options.RequireApprovalForWrites ? ApprovalKind.DestructiveChange : ApprovalKind.ToolWrite;
                     var request = new ApprovalRequest(Guid.NewGuid().ToString("N"), kind,
-                        McpI18n.Text("mcp.approval", _locale), name + "\n" + arguments.GetRawText());
+                        McpI18n.Text("mcp.approval", _locale), name + "\n" + arguments.GetRawText())
+                    { RequiresExplicitApproval = _options.RequireApprovalForWrites || (descriptor.ReadOnly && descriptor.Destructive) };
                     if (!await _safety.RequestApprovalAsync(request, cancellation.Token).WaitAsync(cancellation.Token).ConfigureAwait(false))
                         return ToolResult(id, new(false, McpI18n.Text("mcp.denied", _locale)));
                 }

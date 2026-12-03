@@ -61,7 +61,7 @@ public sealed class MikiRhinoMcpStop : Command
     }
 }
 
-// Independent of panel/provider execution mode. No secret enters the WebView or logs.
+// Native approvals remain modeless and bound to the Rhino document. No secret enters the WebView or logs.
 internal sealed partial class NativeMcpServer
 {
     private async Task<bool> ApproveAsync(ApprovalRequest request, CancellationToken cancellationToken)
@@ -89,6 +89,7 @@ internal sealed partial class NativeMcpServer
                 form = new Form
                 {
                     Title = request.Title, ClientSize = new Size(680, 420),
+                    Owner = Rhino.UI.RhinoEtoApp.MainWindowForDocument(_host.BoundDocument()), Topmost = true,
                     Content = new StackLayout
                     {
                         Padding = 12, Spacing = 10,

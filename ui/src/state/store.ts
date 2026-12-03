@@ -86,7 +86,7 @@ export function createInitialState(): AppState {
     locale: typeof navigator !== 'undefined' && /^zh\b/i.test(navigator.language) ? 'zh-CN' : 'en',
     mcpBridge: { running: false, autoStart: true }, magpieGateway: null, theme: 'system',
     settings: { hasApiKey: false, providerKind: 'OpenAiCompatible', baseUrl: 'https://api.openai.com/v1', modelId: '', showDeveloperDetails: false, architecturalMode: true },
-    models: [], skills: [], yolo: false, documentName: '', units: '',
+    models: [], skills: [], yolo: true, documentName: '', units: '',
     messages: [], tools: [], approvals: [], plan: [],
     diff: { created: [], modified: [], deleted: [] },
     metrics: { inputTokens: null, outputTokens: null, cachedInputTokens: null, callsWithUsage: 0, callsWithoutUsage: 0, wallTimeMs: 0 },
