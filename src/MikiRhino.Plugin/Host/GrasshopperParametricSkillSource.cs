@@ -18,7 +18,7 @@ internal sealed record GrasshopperParametricSkillSource(string ArchivePath, stri
     {
         ["adaptive-facade"] = "853cb15b6e0b053a41bcf77865cc7ca089c31d97ad81f02b572474924208948d",
         ["solar-courtyard"] = "d0411490c278b7fc75563b2e9d7a3c094362611cd30c5b10a11f40a58aafa548",
-        ["twisted-tower"] = "c968227631fa8c7bb1f1092fd96339a790694e432c0e7337f57dfe9903c8020b",
+        ["twisted-tower"] = "de89f795e828e73d93fb15d0ebcb257ed83606b9dc4bdae3b995b17ef6a7280d",
         ["waffle-canopy"] = "9c2b58cbac3001eb56226b44b64488722a257e89c3f7037a94ebca76f11980c1"
     };
 
