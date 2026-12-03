@@ -17,7 +17,7 @@ public sealed class SkillFrontmatterParser
     {
         "id", "name", "nameZh", "version", "slashCommand", "description", "descriptionZh",
         "executionMode", "readOnly", "rhinoVersions", "tags", "entryScript", "parameters",
-        "name_zh", "description_zh", "ghx", "category", "tools", "always_on",
+        "name_zh", "description_zh", "ghx", "category", "tools", "always_on", "parameterOptions",
     };
     private static readonly Regex JsonNumber = new(@"^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$",
         RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
@@ -82,6 +82,29 @@ public sealed class SkillFrontmatterParser
                         ? NormalizeParameters(list, out metadata)
                         : throw new ParseFailure("skill.invalidMetadata", "parameters")
                 : JsonSerializer.SerializeToElement(new { type = "object", properties = new { } });
+            if (map.TryGetValue("parameterOptions", out var optional))
+            {
+                // Keep legacy numeric metadata intact; typed enums and toggles are optional
+                // controls on the same GH definition, never additional executable content.
+                if (executionMode != SkillExecutionMode.Grasshopper || schema is not List<object?> ||
+                    optional is not Dictionary<string, object?> options || options.Count is < 1 or > 32)
+                    throw new ParseFailure("skill.invalidMetadata", "parameterOptions");
+                var properties = parameters.GetProperty("properties").EnumerateObject()
+                    .ToDictionary(p => p.Name, p => (object)p.Value.Clone(), StringComparer.Ordinal);
+                foreach (var (name, value) in options)
+                {
+                    if (name.Length is < 1 or > 64 || name.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '_') ||
+                        value is not Dictionary<string, object?> rule || !rule.TryGetValue("type", out var kind) ||
+                        kind is not string type || type is not ("string" or "boolean") ||
+                        rule.Keys.Any(k => k is not ("type" or "enum")) ||
+                        (type == "string" ? rule.GetValueOrDefault("enum") is not List<object?> choices ||
+                            choices.Count is < 1 or > 32 || choices.Any(c => c is not string s || string.IsNullOrWhiteSpace(s) || s.Length > 64) ||
+                            choices.Distinct().Count() != choices.Count : rule.ContainsKey("enum")))
+                        throw new ParseFailure("skill.invalidMetadata", "parameterOptions");
+                    if (!properties.TryAdd(name, rule)) throw new ParseFailure("skill.duplicateField", "parameterOptions");
+                }
+                parameters = JsonSerializer.SerializeToElement(new { type = "object", properties, additionalProperties = false });
+            }
             var skill = new SkillDefinition
             {
                 Id = String(map, "id"), Name = String(map, "name"), NameZh = String(map, "nameZh"),

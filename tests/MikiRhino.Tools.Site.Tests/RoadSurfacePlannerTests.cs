@@ -24,7 +24,7 @@ public sealed class RoadSurfacePlannerTests
     public void FootwayWidthIsCappedAndTurnHasRoundJoin()
     {
         var plan = RoadSurfacePlanner.Plan(new SiteRoad([new(0, 0), new(10, 0), new(10, 10)], "footway", 18), .1);
-        Assert.Equal(3, plan.WidthM);
+        Assert.Equal(2.2, plan.WidthM);
         Assert.Equal(2, plan.Strips.Count);
         Assert.Equal(new SitePoint2D(10, 0), Assert.Single(plan.RoundJoins));
     }

@@ -77,7 +77,7 @@ internal sealed record GrasshopperParametricSkillSource(string ArchivePath, stri
 
 internal sealed record GrasshopperParametricObject(Guid Id, Guid TypeId, string RuntimeType, string StateHash, string? ScriptHash);
 
-/// <summary>Ignore only canvas selection and a real slider's current numeric value.</summary>
+/// <summary>Ignore selection and only the current values of verified prototype controls.</summary>
 internal static class GrasshopperParametricSkillState
 {
     internal static void NormalizeLayout<T>(IEnumerable<T> objects, Func<T, bool> isGroup, Action<T> materialize)
@@ -85,7 +85,7 @@ internal static class GrasshopperParametricSkillState
         foreach (var obj in objects.OrderBy(isGroup)) materialize(obj);
     }
 
-    internal static string Fingerprint(string xml, bool slider)
+    internal static string Fingerprint(string xml, bool slider, string? mutableOption = null)
     {
         using var text = new StringReader(xml);
         using var reader = XmlReader.Create(text, new XmlReaderSettings
@@ -97,6 +97,13 @@ internal static class GrasshopperParametricSkillState
             var items = chunk.Element("items")!;
             items.Elements("item").Single(item => (string?)item.Attribute("name") == "Value" &&
                 (string?)item.Attribute("type_name") == "gh_double").Remove();
+            items.SetAttributeValue("count", items.Elements("item").Count());
+        }
+        if (mutableOption is not null)
+        {
+            if (mutableOption is not ("UserText" or "ToggleValue")) throw new InvalidOperationException();
+            var items = root.Element("items") ?? throw new InvalidOperationException();
+            items.Elements("item").Single(item => (string?)item.Attribute("name") == mutableOption).Remove();
             items.SetAttributeValue("count", items.Elements("item").Count());
         }
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(

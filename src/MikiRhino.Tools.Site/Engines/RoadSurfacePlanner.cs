@@ -27,7 +27,7 @@ public static class RoadSurfacePlanner
             elevationM is < -1 or > 2 || road.CenterlineM.Count < 2) throw SiteI18n.Error("site.invalidData");
         var cap = road.RoadClass switch
         {
-            "footway" or "path" or "steps" => 3d,
+            "footway" or "path" or "steps" => 2.2,
             "cycleway" or "bridleway" => 5d,
             "pedestrian" => 12d,
             _ => 100d

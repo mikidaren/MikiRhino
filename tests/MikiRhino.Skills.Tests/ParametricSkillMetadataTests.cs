@@ -71,6 +71,19 @@ public sealed class ParametricSkillMetadataTests
     }
 
     [Fact]
+    public void NumericMetadataCanCoexistWithBoundedTypedGrasshopperOptions()
+    {
+        var result = Parse("executionMode: grasshopper\nghx: tower.ghx\nparameters:\n" + Parameter +
+            "\nparameterOptions:\n  shape: {type: string, enum: [rectangle, ellipse]}\n  details: {type: boolean}\n");
+        Assert.True(result.IsValid);
+        Assert.Single(result.Skill!.ParameterMetadata);
+        var properties = result.Skill.Parameters.GetProperty("properties");
+        Assert.Equal("string", properties.GetProperty("shape").GetProperty("type").GetString());
+        Assert.Equal("boolean", properties.GetProperty("details").GetProperty("type").GetString());
+        Assert.False(Parse("parameters:\n" + Parameter + "\nparameterOptions:\n  details: {type: boolean}\n").IsValid);
+    }
+
+    [Fact]
     public void DuplicateListNamesAreRejectedAndGuidNamesRemainUsableForExportedBindings()
     {
         Assert.Equal("skill.duplicateField", Assert.Single(Parse("parameters:\n" + Parameter + "\n" + Parameter).Errors).Code);

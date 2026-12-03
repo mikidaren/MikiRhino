@@ -6,7 +6,8 @@ namespace MikiRhino.Tools.Grasshopper.Models;
 
 public sealed record GhGraphRecipe(string RecipeVersion, string Name, string Description,
     IReadOnlyList<GhRecipeNode> Nodes, IReadOnlyList<GhRecipeWire> Wires,
-    IReadOnlyList<GhRecipeStage>? Stages = null, IReadOnlyList<GhBakeTarget>? BakeTargets = null)
+    IReadOnlyList<GhRecipeStage>? Stages = null, IReadOnlyList<GhBakeTarget>? BakeTargets = null,
+    IReadOnlyList<GhPrototypeContract>? Contracts = null)
 {
     [JsonIgnore] public IReadOnlyList<GhRecipeStage> EffectiveStages => Stages ?? GhRecipeStage.Canonical;
 }
@@ -33,7 +34,14 @@ public sealed record GhRhinoBinding([property: JsonRequired] GhBindingKind Kind,
 public enum GhTreeModifier { None, Flatten, Graft, Simplify }
 public sealed record GhRecipeWire(string FromNodeId, string FromOutput, string ToNodeId, string ToInput,
     GhTreeModifier TreeModifier = GhTreeModifier.None);
-public sealed record GhBakeTarget(string NodeId, string OutputName, string LayerName, string? DisplayColorHex = null);
+public sealed record GhBakeTarget(string NodeId, string OutputName, string LayerName, string? DisplayColorHex = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Optional = false);
+
+// Restricted declarative checks, never executable expressions from an LLM.
+public sealed record GhPrototypeContract(string Id, string Kind, string NodeId,
+    string? OtherNodeId = null, double? MinimumM = null);
+public sealed record GhContractCheck(string Id, string Status, string Spec, object? Actual, string FixHint);
+public sealed record GhBakeObservation(string NodeId, int Count, bool Valid, bool ClosedSolids, double? HeightM);
 
 public sealed record GhNodeBounds(double X, double Y, double Width, double Height);
 public sealed record GhStageGroupBounds(string StageId, string Title, string ColorHex, GhNodeBounds Bounds,
