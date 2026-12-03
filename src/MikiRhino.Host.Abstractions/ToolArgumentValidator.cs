@@ -10,8 +10,18 @@ public static class ToolArgumentValidator
 
     private static bool Validate(JsonElement value, JsonElement rule, int depth)
     {
-        if (depth > 16 || !rule.TryGetProperty("type", out var type)) return false;
-        if (rule.TryGetProperty("enum", out var choices) && !choices.EnumerateArray().Any(choice => Key(choice) == Key(value))) return false;
+        if (depth > 16 || rule.ValueKind != JsonValueKind.Object) return false;
+        var hasAnyOf = rule.TryGetProperty("anyOf", out var anyOf);
+        var hasOneOf = rule.TryGetProperty("oneOf", out var oneOf);
+        if (hasAnyOf && (anyOf.ValueKind != JsonValueKind.Array ||
+            !anyOf.EnumerateArray().Any(branch => Validate(value, branch, depth + 1)))) return false;
+        if (hasOneOf && (oneOf.ValueKind != JsonValueKind.Array ||
+            oneOf.EnumerateArray().Count(branch => Validate(value, branch, depth + 1)) != 1)) return false;
+        if (rule.TryGetProperty("enum", out var choices) &&
+            (choices.ValueKind != JsonValueKind.Array || !choices.EnumerateArray().Any(choice => Key(choice) == Key(value)))) return false;
+        // Combinators may stand alone or constrain a sibling type. Never bypass that type.
+        if (!rule.TryGetProperty("type", out var type)) return hasAnyOf || hasOneOf;
+        if (type.ValueKind != JsonValueKind.String) return false;
         switch (type.GetString())
         {
             case "object":

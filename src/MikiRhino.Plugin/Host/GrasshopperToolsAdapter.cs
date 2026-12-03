@@ -39,7 +39,9 @@ internal sealed partial class GrasshopperToolsAdapter(RhinoCadHost host, string 
             case "gh_inspect_graph":
                 RequireFields(arguments, [], ["ghxPath", "ghPath"]);
                 return Result(true, ArchivePath(arguments) is { } path
-                    ? new GhxGraphParser().ParseFile(path, locale) : ReadGraph(ActiveDocument()));
+                    ? new GhxGraphParser().ParseFile(GrasshopperGraphFile.ResolveInspectionPath(
+                        Path.IsPathFullyQualified(path) ? null : Path.GetDirectoryName(host.BoundDocument().Path), path, locale), locale)
+                    : ReadGraph(ActiveDocument()));
             case "gh_set_parameters":
                 RequireFields(arguments, ["ghDocumentId", "patches"], ["clamp"]);
                 var document = ActiveDocument();

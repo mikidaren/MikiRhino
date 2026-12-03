@@ -22,6 +22,29 @@ public sealed class GrasshopperGraphHostTests : IDisposable
         Assert.Equal("gh.recipePath", error.Data["i18nKey"]);
     }
 
+    [Theory]
+    [InlineData("plan.gh")]
+    [InlineData("plan.ghx")]
+    [InlineData("inputs/plan.ghx")]
+    public void InspectionResolvesRelativeArchivesAgainstSavedRhinoWorkspace(string path)
+    {
+        var expected = Path.Combine(_root, path.Replace('/', Path.DirectorySeparatorChar));
+        Assert.Equal(expected, GrasshopperGraphFile.ResolveInspectionPath(_root, path, "en"));
+        Assert.Equal(expected, GrasshopperGraphFile.ResolveInspectionPath(null, expected, "en"));
+        Assert.Throws<InvalidOperationException>(() => GrasshopperGraphFile.ResolveInspectionPath(null, path, "en"));
+    }
+
+    [Theory]
+    [InlineData("../outside.gh")]
+    [InlineData("inputs/../outside.ghx")]
+    [InlineData("model.3dm")]
+    [InlineData("NUL.gh")]
+    public void InspectionRejectsUnsafeRelativeArchives(string path)
+    {
+        Assert.Equal("gh.fileUnavailable",
+            Assert.Throws<InvalidOperationException>(() => GrasshopperGraphFile.ResolveInspectionPath(_root, path, "en")).Data["i18nKey"]);
+    }
+
     [Fact]
     public void RefusesLinkAndDanglingLink()
     {
@@ -38,7 +61,11 @@ public sealed class GrasshopperGraphHostTests : IDisposable
             Assert.Equal(0, process.ExitCode);
         }
         else Directory.CreateSymbolicLink(link, Path.GetTempPath());
-        try { Assert.Throws<InvalidOperationException>(() => new GrasshopperGraphFile(_root, "link/other.ghx", "en").RequireNew()); }
+        try
+        {
+            Assert.Throws<InvalidOperationException>(() => new GrasshopperGraphFile(_root, "link/other.ghx", "en").RequireNew());
+            Assert.Throws<InvalidOperationException>(() => GrasshopperGraphFile.ResolveInspectionPath(_root, "link/other.ghx", "en"));
+        }
         finally { Directory.Delete(link); }
         if (!OperatingSystem.IsWindows())
         {

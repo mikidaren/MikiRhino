@@ -10,6 +10,31 @@ internal sealed class GrasshopperGraphFile(string root, string relativePath, str
 {
     public string RecoveryPath { get; } = Path.Combine(Path.GetDirectoryName(relativePath.Replace('\\', '/')) ?? "", Guid.NewGuid().ToString("N") + ".ghx.bak");
 
+    // Relative inspection paths use the same workspace guard as compiler exports.
+    // Preserve the existing absolute read-only archive contract, with the same link checks.
+    internal static string ResolveInspectionPath(string? workspaceRoot, string path, string locale)
+    {
+        try
+        {
+            var root = workspaceRoot;
+            var relative = path;
+            if (Path.IsPathFullyQualified(path))
+            {
+                root = Path.GetPathRoot(path);
+                if (root is null) throw new InvalidDataException();
+                relative = path[root.Length..];
+            }
+            if (string.IsNullOrEmpty(root)) throw new InvalidDataException();
+            var resolved = ProjectPath.Resolve(root, relative);
+            var extension = Path.GetExtension(resolved);
+            if (!extension.Equals(".gh", StringComparison.OrdinalIgnoreCase) &&
+                !extension.Equals(".ghx", StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException();
+            return resolved;
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or UnauthorizedAccessException or NotSupportedException)
+        { throw GhI18n.Error("gh.fileUnavailable", locale); }
+    }
+
     private string Resolve()
     {
         try
