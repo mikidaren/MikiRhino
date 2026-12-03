@@ -16,7 +16,7 @@ using Rhino.Geometry;
 namespace MikiRhino.Plugin.Host;
 
 /// <summary>Site input is read after the workspace safety gate, outside the UI thread and the atomic CAD batch.</summary>
-internal sealed class SiteToolsAdapter(RhinoCadHost host, IPreviewConduit preview, string locale)
+internal sealed partial class SiteToolsAdapter(RhinoCadHost host, IPreviewConduit preview, string locale)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private const string BoundaryLayer = "Site::Boundary";
@@ -28,6 +28,7 @@ internal sealed class SiteToolsAdapter(RhinoCadHost host, IPreviewConduit previe
         {
             var descriptor = SiteToolDefinitions.ForLocale(locale).Single(item => item.Name == "site_fetch_osm");
             if (!ToolArgumentValidator.IsValid(args, descriptor.Parameters)) throw HostMessages.Error("host.invalidArguments", locale);
+            var roadOptions = RoadSurfaceOptions.Read(args);
             var local = args.TryGetProperty("localFilePath", out var file);
             var hasLatitude = args.TryGetProperty("latitude", out var latitude);
             var hasLongitude = args.TryGetProperty("longitude", out var longitude);
@@ -68,7 +69,7 @@ internal sealed class SiteToolsAdapter(RhinoCadHost host, IPreviewConduit previe
                     token.ThrowIfCancellationRequested();
                     var document = host.BoundDocument();
                     if (Fingerprint(document, token) != before) throw SiteHostMessages.Error("drift", locale);
-                    return Create(document, model, token);
+                    return Create(document, model, roadOptions, token);
                 }), context.CancellationToken).ConfigureAwait(false);
             return result.Approved ? result.Result! : Result(false, new { error = SiteHostMessages.Text("denied", locale), i18nKey = "site.host.denied" });
         }
@@ -139,7 +140,7 @@ internal sealed class SiteToolsAdapter(RhinoCadHost host, IPreviewConduit previe
         return Result(true, report);
     }
 
-    private ToolCallResult Create(RhinoDoc doc, SiteContextModel model, CancellationToken token)
+    private ToolCallResult Create(RhinoDoc doc, SiteContextModel model, RoadSurfaceOptions roadOptions, CancellationToken token)
     {
         var scale = MetresToDocument(doc);
         var created = new List<Guid>();
@@ -192,6 +193,8 @@ internal sealed class SiteToolsAdapter(RhinoCadHost host, IPreviewConduit previe
                 Math.Abs(Math.Abs(volume.Volume) - expectedVolume) > expectedVolume * 1e-6)
                 throw SiteHostMessages.Error("geometry", locale);
         }
+        var roadSurfaceCount = 0;
+        var roadSurfaceLayer = roadOptions.Enabled && model.Roads.Count > 0 ? Layer(doc, "Site::Roads::Surface", Color.DimGray) : -1;
         foreach (var road in model.Roads)
         {
             token.ThrowIfCancellationRequested();
@@ -202,6 +205,33 @@ internal sealed class SiteToolsAdapter(RhinoCadHost host, IPreviewConduit previe
             attributes.SetUserString("osm:highway", road.RoadClass);
             attributes.SetUserString("osm:width_m", road.WidthM.ToString("R", CultureInfo.InvariantCulture));
             Add(curve, attributes);
+            if (roadOptions.Enabled)
+            {
+                var plan = RoadSurfacePlanner.Plan(road, roadOptions.ElevationM);
+                using var surfaceAttributes = attributes.Duplicate();
+                surfaceAttributes.LayerIndex = roadSurfaceLayer;
+                surfaceAttributes.SetUserString("osm:width_m", plan.WidthM.ToString("R", CultureInfo.InvariantCulture));
+                surfaceAttributes.SetUserString("osm:source_width_m", road.WidthM.ToString("R", CultureInfo.InvariantCulture));
+                var surfaces = RoadSurfaces(plan, scale, doc.ModelAbsoluteTolerance, token);
+                try
+                {
+                    foreach (var surface in surfaces)
+                    {
+                        var id = Add(surface, surfaceAttributes);
+                        var observed = doc.Objects.FindId(id);
+                        if (observed?.Geometry is not Brep actual || !GeometryBase.GeometryEquals(surface, actual) ||
+                            observed.Attributes.GetUserString("osm:highway") != road.RoadClass ||
+                            observed.Attributes.GetUserString("osm:width_m") != surfaceAttributes.GetUserString("osm:width_m"))
+                            throw SiteHostMessages.Error("geometry", locale);
+                        var box = actual.GetBoundingBox(true);
+                        if (!box.IsValid || Math.Abs(box.Min.Z - plan.ElevationM * scale) > doc.ModelAbsoluteTolerance ||
+                            Math.Abs(box.Max.Z - plan.ElevationM * scale) > doc.ModelAbsoluteTolerance)
+                            throw SiteHostMessages.Error("geometry", locale);
+                        roadSurfaceCount++;
+                    }
+                }
+                finally { foreach (var surface in surfaces) surface.Dispose(); }
+            }
         }
         Areas(model.WaterPolygons, waterLayer);
         Areas(model.ParkPolygons, parkLayer);
@@ -209,7 +239,7 @@ internal sealed class SiteToolsAdapter(RhinoCadHost host, IPreviewConduit previe
         transaction.Complete();
         return new(true, JsonSerializer.Serialize(new
         {
-            buildingCount = model.Buildings.Count, roadCount = model.Roads.Count,
+            buildingCount = model.Buildings.Count, roadCount = model.Roads.Count, roadSurfaceCount,
             waterCount = model.WaterPolygons.Count, parkCount = model.ParkPolygons.Count,
             model.MissingHeightFallbackCount, model.SkippedCount, model.SkippedReasons, model.Origin, model.RadiusM,
             boundsM = new { min = new[] { bounds.Min.X / scale, bounds.Min.Y / scale, bounds.Min.Z / scale },
