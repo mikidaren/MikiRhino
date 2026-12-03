@@ -7,6 +7,12 @@ namespace MikiRhino.Tools.Site.Engines;
 public static class OverpassQueryBuilder
 {
     public const string DefaultEndpoint = "https://overpass-api.de/api/interpreter";
+    public static IReadOnlyList<string> DefaultEndpoints { get; } = Array.AsReadOnly(new[]
+    {
+        DefaultEndpoint,
+        "https://overpass.kumi.systems/api/interpreter",
+        "https://lz4.overpass-api.de/api/interpreter"
+    });
     public const int MaxPayloadBytes = 20 * 1024 * 1024;
 
     public static Uri ValidateEndpoint(string endpointUrl)

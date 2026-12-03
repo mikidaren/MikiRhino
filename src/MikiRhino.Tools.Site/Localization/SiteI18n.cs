@@ -18,7 +18,7 @@ public static class SiteI18n
             ["site.fetchTimedOut"] = ("The Overpass request timed out. Try a smaller radius or another approved endpoint.", "Overpass 请求超时。请尝试更小的半径或另一个已批准的服务地址。"),
             ["site.redirectRejected"] = ("The Overpass endpoint returned a redirect. Approve and use the destination HTTPS endpoint directly.", "Overpass 服务返回了重定向。请批准并直接使用目标 HTTPS 服务地址。"),
             ["site.invalidSetback"] = ("Setbacks require finite nonnegative metres and a convex site polygon. Front faces south, rear faces north, and east/west-facing edges are sides.", "退界须为有限的非负米数，场地须为凸多边形。南向边为前侧，北向边为后侧，东西向边为侧边。"),
-            ["site.fetch.description"] = ("Import approved Overpass or local OSM/GeoJSON site context as native metric buildings, roads, water and parks. Remote access always requires explicit approval before the request.", "将已批准的 Overpass 或本地 OSM/GeoJSON 场地数据导入为原生米制建筑、道路、水体和公园。远程请求前始终须明确批准。"),
+            ["site.fetch.description"] = ("Import approved Overpass or local OSM/GeoJSON site context as native metric buildings, roads, water and parks. Remote access follows the active safety mode; manual mode requires approval before the request. Default endpoints may fall back on rate limits, server errors, or timeouts.", "将已批准的 Overpass 或本地 OSM/GeoJSON 场地数据导入为原生米制建筑、道路、水体和公园。远程访问遵循当前安全模式；手动模式须在请求前明确批准。默认端点遇到限流、服务端错误或超时时可切换备用端点。"),
             ["site.analyze.description"] = ("Measure current site buildings: clipped footprint-union coverage, estimated FAR and height quantiles; optionally preview convex setbacks. Dominant outward normals define south/front, north/rear, and east/west/side edges.", "测量当前场地建筑：裁剪后基底并集覆盖率、估算容积率和高度分位数；可预览凸多边形退界。外法线主方向定义南/前、北/后和东西/侧边。")
         };
 

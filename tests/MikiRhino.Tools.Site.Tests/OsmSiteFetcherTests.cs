@@ -66,11 +66,59 @@ public sealed class OsmSiteFetcherTests
         var content = new ForbiddenContent();
         var handler = new FakeHandler((_, _) => Task.FromResult(new HttpResponseMessage(status) { Content = content, Headers = { Location = new("https://SECRET.example/path") } }));
         using var fetcher = new OsmSiteFetcher(handler);
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => fetcher.FetchAsync(Origin));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => fetcher.FetchAsync(Origin, "https://example.com/interpreter"));
         Assert.Equal(key, error.Data["i18nKey"]);
         Assert.DoesNotContain("SECRET", error.ToString(), StringComparison.Ordinal);
         Assert.False(content.Read);
         Assert.Equal(1, handler.Requests);
+    }
+
+    [Fact]
+    public async Task DefaultsRetryRateLimitAndServerErrorInOrderButCustomEndpointDoesNot()
+    {
+        var seen = new List<string>();
+        var handler = new FakeHandler((request, _) =>
+        {
+            seen.Add(request.RequestUri!.AbsoluteUri);
+            return Task.FromResult(seen.Count switch
+            {
+                1 => new HttpResponseMessage(HttpStatusCode.TooManyRequests),
+                2 => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable),
+                _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(OsmSiteParserTests.Fixture("sample-overpass.json")) }
+            });
+        });
+        using var fetcher = new OsmSiteFetcher(handler);
+        Assert.Equal(3, (await fetcher.FetchAsync(Origin)).Buildings.Count);
+        Assert.Equal(OverpassQueryBuilder.DefaultEndpoints, seen);
+        var custom = new FakeHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.TooManyRequests)));
+        using var explicitFetcher = new OsmSiteFetcher(custom);
+        Assert.Equal("site.fetchFailed", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            explicitFetcher.FetchAsync(Origin, OverpassQueryBuilder.DefaultEndpoint))).Data["i18nKey"]);
+        Assert.Equal(1, custom.Requests);
+    }
+
+    [Fact]
+    public async Task DefaultTimeoutCanUseNextMirrorButCallerCancellationNeverRetries()
+    {
+        var seen = new List<string>();
+        var handler = new FakeHandler(async (request, token) =>
+        {
+            seen.Add(request.RequestUri!.AbsoluteUri);
+            if (seen.Count == 1) await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(OsmSiteParserTests.Fixture("sample-overpass.json")) };
+        });
+        using var fetcher = new OsmSiteFetcher(handler, TimeSpan.FromMilliseconds(100));
+        Assert.Equal(3, (await fetcher.FetchAsync(Origin)).Buildings.Count);
+        Assert.Equal(OverpassQueryBuilder.DefaultEndpoints.Take(2), seen);
+        using var caller = new CancellationTokenSource();
+        var cancelHandler = new FakeHandler((_, token) =>
+        {
+            caller.Cancel();
+            return Task.FromCanceled<HttpResponseMessage>(token);
+        });
+        using var cancelled = new OsmSiteFetcher(cancelHandler);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled.FetchAsync(Origin, cancellationToken: caller.Token));
+        Assert.Equal(1, cancelHandler.Requests);
     }
 
     [Fact]

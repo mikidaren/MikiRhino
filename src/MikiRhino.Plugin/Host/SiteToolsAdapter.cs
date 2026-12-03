@@ -2,6 +2,7 @@ using System.Drawing;
 using System.Globalization;
 using System.Text.Json;
 using MikiRhino.Agent.Safety;
+using MikiRhino.Core.Configuration;
 using MikiRhino.Host.Abstractions;
 using MikiRhino.Plugin.UI;
 using MikiRhino.Tools.Site;
@@ -14,7 +15,7 @@ using Rhino.Geometry;
 
 namespace MikiRhino.Plugin.Host;
 
-/// <summary>Site input is read only after explicit consent, outside the UI thread and the atomic CAD batch.</summary>
+/// <summary>Site input is read after the workspace safety gate, outside the UI thread and the atomic CAD batch.</summary>
 internal sealed class SiteToolsAdapter(RhinoCadHost host, IPreviewConduit preview, string locale)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -34,8 +35,8 @@ internal sealed class SiteToolsAdapter(RhinoCadHost host, IPreviewConduit previe
                 throw HostMessages.Error("host.invalidArguments", locale);
             SiteOrigin? origin = hasLatitude ? new(latitude.GetDouble(), longitude.GetDouble(),
                 args.TryGetProperty("radiusM", out var radius) ? radius.GetDouble() : local ? 2500 : 500) : null;
-            var endpoint = local ? null : OverpassQueryBuilder.ValidateEndpoint(args.TryGetProperty("endpointUrl", out var url)
-                ? url.GetString()! : OverpassQueryBuilder.DefaultEndpoint);
+            var explicitEndpoint = args.TryGetProperty("endpointUrl", out var url) ? url.GetString()! : null;
+            var endpoint = local ? null : OverpassQueryBuilder.ValidateEndpoint(explicitEndpoint ?? OverpassQueryBuilder.DefaultEndpoint);
             var path = local ? file.GetString()! : null;
             var before = await UiThread.Run(() =>
             {
@@ -46,9 +47,12 @@ internal sealed class SiteToolsAdapter(RhinoCadHost host, IPreviewConduit previe
                 return Fingerprint(document, context.CancellationToken);
             }).ConfigureAwait(false);
             var description = SiteHostMessages.Text(local ? "local" : "network", locale) + "\n\n" +
-                (local ? path : endpoint!.AbsoluteUri + "\n" + JsonSerializer.Serialize(origin, Json)) +
+                (local ? path : (explicitEndpoint is null ? string.Join("\n", OverpassQueryBuilder.DefaultEndpoints) : endpoint!.AbsoluteUri) +
+                    "\n" + JsonSerializer.Serialize(origin, Json)) +
                 "\nDocumentSerial: " + host.DocumentSerial.ToString(CultureInfo.InvariantCulture);
-            var gate = new SafetyGate(ExecutionMode.InteractiveApproval,
+            var settingsPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MikiRhino", "settings.json");
+            var settings = await new SettingsStore(settingsPath).LoadAsync(context.CancellationToken).ConfigureAwait(false);
+            var gate = new SafetyGate(settings.Yolo ? ExecutionMode.YoloAutoApprove : ExecutionMode.InteractiveApproval,
                 (request, token) => SiteApproval.RequestAsync(host, request, locale, token));
             var result = await SiteImportOperation.RunAsync(
                 token => gate.RequestApprovalAsync(new(Guid.NewGuid().ToString("N"), ApprovalKind.DestructiveChange,
@@ -57,7 +61,7 @@ internal sealed class SiteToolsAdapter(RhinoCadHost host, IPreviewConduit previe
                 {
                     if (local) return await OsmSiteParser.ParseFileAsync(path!, origin, token).ConfigureAwait(false);
                     using var fetcher = new OsmSiteFetcher();
-                    return await fetcher.FetchAsync(origin!, endpoint!.AbsoluteUri, token).ConfigureAwait(false);
+                    return await fetcher.FetchAsync(origin!, explicitEndpoint is null ? null : endpoint!.AbsoluteUri, token).ConfigureAwait(false);
                 },
                 (model, token) => UiThread.Run(() =>
                 {
@@ -207,7 +211,7 @@ internal sealed class SiteToolsAdapter(RhinoCadHost host, IPreviewConduit previe
         {
             buildingCount = model.Buildings.Count, roadCount = model.Roads.Count,
             waterCount = model.WaterPolygons.Count, parkCount = model.ParkPolygons.Count,
-            model.MissingHeightFallbackCount, model.Origin, model.RadiusM,
+            model.MissingHeightFallbackCount, model.SkippedCount, model.SkippedReasons, model.Origin, model.RadiusM,
             boundsM = new { min = new[] { bounds.Min.X / scale, bounds.Min.Y / scale, bounds.Min.Z / scale },
                 max = new[] { bounds.Max.X / scale, bounds.Max.Y / scale, bounds.Max.Z / scale } },
             attribution = "© OpenStreetMap contributors · https://www.openstreetmap.org/copyright"

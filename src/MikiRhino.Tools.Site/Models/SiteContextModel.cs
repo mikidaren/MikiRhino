@@ -16,6 +16,8 @@ public sealed record SitePolygon(IReadOnlyList<SitePoint2D> OuterRingM)
 public sealed record SiteContextModel(SiteOrigin Origin, IReadOnlyList<SiteBuilding> Buildings,
     IReadOnlyList<SiteRoad> Roads, IReadOnlyList<SitePolygon> WaterPolygons, IReadOnlyList<SitePolygon> ParkPolygons)
 {
+    public int SkippedCount { get; init; }
+    public IReadOnlyList<string> SkippedReasons { get; init; } = [];
     public double RadiusM => Origin.RadiusM;
     public int MissingHeightFallbackCount => Buildings.Count(building => building.HeightWasFallback);
 }
