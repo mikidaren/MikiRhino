@@ -124,6 +124,24 @@ public sealed class PanelDocumentTests
     }
 
     [Fact]
+    public void ReopenRecoveryIsBoundedAndRequiresANewReadyHandshake()
+    {
+        var bootstrap = new PanelBootstrapState();
+        Assert.False(bootstrap.TryReopenRecovery(false)); // Initial native initialization owns the first load.
+        Assert.True(bootstrap.TryInitializationRetry());
+        bootstrap.MarkReady();
+        Assert.False(bootstrap.TryReopenRecovery(true));
+        Assert.True(bootstrap.TryReopenRecovery(false));
+        Assert.False(bootstrap.Ready);
+        Assert.False(bootstrap.TryReopenRecovery(false));
+        bootstrap.PanelHidden();
+        Assert.True(bootstrap.TryReopenRecovery(false));
+        bootstrap.MarkReady();
+        bootstrap.PanelHidden();
+        Assert.False(bootstrap.TryReopenRecovery(true));
+    }
+
+    [Fact]
     public void MessagesMustMatchTheAcceptedTopLevelDocument()
     {
         var policy = new PanelNavigationPolicy();

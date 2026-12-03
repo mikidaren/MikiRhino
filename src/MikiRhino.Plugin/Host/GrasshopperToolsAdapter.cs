@@ -100,7 +100,7 @@ internal sealed partial class GrasshopperToolsAdapter(RhinoCadHost host, string 
         return GrasshopperParameterRevision.Create(ReadGraph(document), scripts, locale, PersistentRevisions(objects));
     }
 
-    private IEnumerable<GrasshopperPersistentRevision> PersistentRevisions(IEnumerable<object> objects, bool ignoreControlValues = false, HashSet<Guid>? canvasRenameIds = null)
+    private IEnumerable<GrasshopperPersistentRevision> PersistentRevisions(IEnumerable<object> objects, bool ignoreControlValues = false, HashSet<Guid>? canvasRenameIds = null, bool ignoreLayout = false)
     {
         var chunkType = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(assembly => assembly.GetName().Name == "GH_IO")?
             .GetType("GH_IO.Serialization.GH_LooseChunk", throwOnError: false) ?? throw Error("gh.unsupportedApi");
@@ -124,7 +124,8 @@ internal sealed partial class GrasshopperToolsAdapter(RhinoCadHost host, string 
                     if (IsType(obj, "Grasshopper.Kernel.Special.GH_BooleanToggle")) Call(chunk, "RemoveItem", "ToggleValue");
                 }
                 if (Call(chunk, "Serialize_Xml") is not string xml) throw Error("gh.unsupportedApi");
-                var data = Encoding.UTF8.GetBytes(GrasshopperGraphRevisionInput.PersistentXml(xml, canvasRenameIds is not null && !IsType(obj, "Grasshopper.Kernel.Special.GH_Group"),
+                var data = Encoding.UTF8.GetBytes(GrasshopperGraphRevisionInput.PersistentXml(xml,
+                    ignoreLayout || canvasRenameIds is not null && !IsType(obj, "Grasshopper.Kernel.Special.GH_Group"),
                     canvasRenameIds?.Contains(Get<Guid>(obj, "InstanceGuid")) == true));
                 if ((bytes += data.Length) > 8 * 1024 * 1024) throw Error("gh.graphTooLarge");
                 yield return new(Get<Guid>(obj, "InstanceGuid"), Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant());

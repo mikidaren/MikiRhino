@@ -106,6 +106,16 @@ internal sealed class PanelBootstrapState
 {
     internal bool Ready { get; private set; }
     private bool _retried;
+    private bool _reopenAttempted;
+    internal bool TryReopenRecovery(bool hasDocument)
+    {
+        if (_reopenAttempted || (!_retried && !Ready) || (Ready && hasDocument)) return false;
+        _reopenAttempted = true;
+        Ready = false;
+        return true;
+    }
+    internal void PanelHidden() => _reopenAttempted = false;
+
     internal bool TryInitializationRetry()
     {
         if (Ready || _retried) return false;

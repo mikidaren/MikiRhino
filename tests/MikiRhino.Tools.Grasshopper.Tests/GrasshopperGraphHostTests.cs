@@ -146,6 +146,22 @@ public sealed class GrasshopperGraphHostTests : IDisposable
     }
 
     [Fact]
+    public void ManagedStructuralRevisionIgnoresCanvasDriftButRetainsPersistentGraphEdits()
+    {
+        const string xml = """
+            <chunk name="Graph"><items count="5"><item name="InstanceGuid">component-1</item><item name="Source">wire-1</item><item name="Min">2</item><item name="Code">a = 1</item><item name="Member">group-1</item></items><chunks><chunk name="Attributes"><items count="2"><item name="Pivot">8,12</item><item name="Bounds">10,20,30,40</item></items></chunk></chunks></chunk>
+            """;
+        static string Hash(string state, bool layout) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            Encoding.UTF8.GetBytes(GrasshopperGraphRevisionInput.PersistentXml(state, ignoreLayout: layout))));
+        var drift = xml.Replace("8,12", "9,13").Replace("10,20,30,40", "11,21,31,41");
+        Assert.Equal(Hash(xml, true), Hash(drift, true));
+        Assert.NotEqual(Hash(xml, false), Hash(drift, false));
+        foreach (var edit in new[] { xml.Replace("component-1", "component-2"), xml.Replace("wire-1", "wire-2"),
+            xml.Replace(">2</item>", ">3</item>"), xml.Replace("a = 1", "a = 2"), xml.Replace("group-1", "group-2") })
+            Assert.NotEqual(Hash(xml, true), Hash(edit, true));
+    }
+
+    [Fact]
     public void SelectionDoesNotStaleGraphButPivotDomainAndReferenceEditsDo()
     {
         const string attributes = "<chunk name='Attributes'><items count='2'><item name='Selected' type_name='gh_bool'>true</item><item name='Pivot'>8,12</item></items></chunk>";

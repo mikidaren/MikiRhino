@@ -113,7 +113,7 @@ internal sealed partial class GrasshopperToolsAdapter
     private string GraphRevision(object document, bool ignoreControlValues = true)
     {
         using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        foreach (var item in PersistentRevisions(Objects(document), ignoreControlValues).OrderBy(x => x.ComponentId))
+        foreach (var item in PersistentRevisions(Objects(document), ignoreControlValues, ignoreLayout: ignoreControlValues).OrderBy(x => x.ComponentId))
         {
             digest.AppendData(item.ComponentId.ToByteArray());
             digest.AppendData(Convert.FromHexString(item.StateHash));

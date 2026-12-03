@@ -119,10 +119,24 @@ public sealed partial class MikiRhinoPanel : Panel, Rhino.UI.IPanel
 
     void Rhino.UI.IPanel.PanelShown(uint documentSerialNumber, Rhino.UI.ShowPanelReason reason)
     {
-        if (!_disposed) _ = TrackNativeRequest(RefreshMagpieOnActivationAsync());
+        if (_disposed) return;
+        // Eto.Wpf can reparent its native WebView2 when a docked panel is reopened.
+        // Queue recovery after the host's load/layout pass; never navigate an external URL.
+        Application.Instance.AsyncInvoke(() =>
+        {
+            if (_disposed || _transportFailed) return;
+            _channel.RefreshVisual();
+            if (_channel.IsReady && _bootstrap.TryReopenRecovery(_channel.HasDocument))
+            {
+                _bootstrapTimeout.Stop();
+                LoadPanelDocument();
+                if (!_transportFailed && !_bootstrap.Ready) _bootstrapTimeout.Start();
+            }
+        });
+        _ = TrackNativeRequest(RefreshMagpieOnActivationAsync());
     }
 
-    void Rhino.UI.IPanel.PanelHidden(uint documentSerialNumber, Rhino.UI.ShowPanelReason reason) { }
+    void Rhino.UI.IPanel.PanelHidden(uint documentSerialNumber, Rhino.UI.ShowPanelReason reason) => _bootstrap.PanelHidden();
     void Rhino.UI.IPanel.PanelClosing(uint documentSerialNumber, bool onCloseDocument) { }
 
     private async void Receive(string json)
@@ -295,7 +309,12 @@ public sealed partial class MikiRhinoPanel : Panel, Rhino.UI.IPanel
         {
             var settings = await UiThread.Run(() => { RequireIdle(); return _settings with { Yolo = yolo }; }).ConfigureAwait(false);
             await _settingsStore.SaveAsync(settings).ConfigureAwait(false);
-            await UiThread.Run(() => { _settings = settings; if (_safety is not null) _safety.Mode = yolo ? ExecutionMode.YoloAutoApprove : ExecutionMode.InteractiveApproval; }).ConfigureAwait(false);
+            await UiThread.Run(() =>
+            {
+                _settings = settings;
+                if (_safety is not null) _safety.Mode = yolo ? ExecutionMode.YoloAutoApprove : ExecutionMode.InteractiveApproval;
+                MikiRhino.Plugin.Commands.NativeMcpServer.SetExecutionMode(yolo);
+            }).ConfigureAwait(false);
             await HydrateAsync().ConfigureAwait(false);
         }
         finally { _configurationLock.Release(); }

@@ -73,6 +73,29 @@ public sealed class NativeWebViewChannelTests
     }
 
     [Fact]
+    public void VisualRefreshDoesNotFailTransportWhenAnOptionalLayoutMethodThrows()
+    {
+        var core = new CoreWebView2();
+        var native = new WebView2 { CoreWebView2 = core, ThrowOnInvalidate = true };
+        var failures = 0;
+        using var channel = Channel(native, unavailable: () => failures++);
+        Assert.False(channel.HasDocument);
+        channel.NavigateToHtml(Html);
+        Assert.True(channel.HasDocument);
+        native.DefaultBackgroundColor = Color.White;
+        channel.RefreshVisual();
+        Assert.Equal(1, native.InvalidateCalls);
+        Assert.Equal(1, native.LayoutCalls);
+        Assert.Equal(Color.FromArgb(13, 17, 20), native.DefaultBackgroundColor);
+        Assert.Equal(0, failures);
+        Assert.True(channel.IsReady);
+        core.Source = "";
+        Assert.False(channel.HasDocument);
+        core.Source = "https://example.com";
+        Assert.False(channel.HasDocument);
+    }
+
+    [Fact]
     public void NavigateToHtmlPrimesDocumentBeforeCallingNativeNavigateToString()
     {
         var core = new CoreWebView2();

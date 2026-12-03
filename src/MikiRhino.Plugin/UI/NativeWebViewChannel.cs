@@ -68,6 +68,34 @@ internal sealed class NativeWebViewChannel : IDisposable
         if (_native is not null && !_disposed) SetOptional(_native, "DefaultBackgroundColor", _background());
     }
 
+    // A committed NavigateToString document may legitimately use about:blank.
+    // Test its source against the existing navigation trust boundary, not a URL heuristic.
+    internal bool HasDocument
+    {
+        get
+        {
+            if (!IsReady) return false;
+            try
+            {
+                var source = Read(_core!, "Source") as string;
+                return !string.IsNullOrEmpty(source) && _navigation.IsTrustedMessageSource(source, source);
+            }
+            catch (Exception) { return false; }
+        }
+    }
+
+    internal void RefreshVisual()
+    {
+        if (_disposed || _native is null) return;
+        try { UpdateBackground(); }
+        catch (Exception) { /* A remounted WPF surface may not expose its background yet. */ }
+        foreach (var name in new[] { "InvalidateVisual", "UpdateLayout" })
+        {
+            try { _native.GetType().GetMethod(name, BindingFlags.Instance | BindingFlags.Public, Type.EmptyTypes)?.Invoke(_native, null); }
+            catch (Exception) { /* Optional visual recovery is best-effort, never a transport failure. */ }
+        }
+    }
+
     internal void Send(string json)
     {
         if (!IsReady) throw PluginI18n.Error("panel.transportUnavailable");
