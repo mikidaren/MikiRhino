@@ -41,8 +41,10 @@ public sealed class OptionsToolProtocolTests
     }
 
     [Theory]
-    [InlineData(false)] [InlineData(true)]
-    public async Task RealMcpAcceptsPresentationDictionariesAndNeverBypassesCommitApproval(bool approve)
+    [InlineData(ExecutionMode.InteractiveApproval, false)]
+    [InlineData(ExecutionMode.InteractiveApproval, true)]
+    [InlineData(ExecutionMode.YoloAutoApprove, false)]
+    public async Task RealMcpAcceptsPresentationDictionariesAndHonorsCommitMode(ExecutionMode mode, bool approve)
     {
         var registry = new Registry(); var approvals = new List<ApprovalRequest>();
         var gate = new SafetyGate(ExecutionMode.YoloAutoApprove, (request, _) =>
@@ -56,10 +58,21 @@ public sealed class OptionsToolProtocolTests
         Assert.False(presented.GetProperty("result").GetProperty("isError").GetBoolean());
         Assert.Equal("options_present", Assert.Single(registry.Calls)); Assert.Empty(approvals);
         Assert.Equal(45, registry.Arguments!.Value.GetProperty("options")[1].GetProperty("parameterValues").GetProperty("height").GetInt32());
+        // The running MCP host observes live mode changes on its existing gate.
+        gate.Mode = mode;
         var committed = await connection.Call("options_commit", JsonSerializer.SerializeToElement(new { setId = "set-1", optionId = "option-B" }));
-        Assert.Equal(!approve, committed.GetProperty("result").GetProperty("isError").GetBoolean());
-        Assert.Equal(approve ? 2 : 1, registry.Calls.Count);
-        var approval = Assert.Single(approvals); Assert.Equal(ApprovalKind.DestructiveChange, approval.Kind); Assert.True(approval.NonBypassable);
+        var automatic = mode == ExecutionMode.YoloAutoApprove;
+        var allowed = automatic || approve;
+        Assert.Equal(!allowed, committed.GetProperty("result").GetProperty("isError").GetBoolean());
+        Assert.Equal(allowed ? 2 : 1, registry.Calls.Count);
+        if (allowed) Assert.Equal("options_commit", registry.Calls[1]);
+        if (automatic) Assert.Empty(approvals);
+        else
+        {
+            var approval = Assert.Single(approvals);
+            Assert.Equal(ApprovalKind.DestructiveChange, approval.Kind);
+            Assert.False(approval.NonBypassable);
+        }
     }
 
     [Fact]
@@ -78,18 +91,37 @@ public sealed class OptionsToolProtocolTests
         Assert.Empty(registry.Calls); Assert.Equal(0, approvals);
     }
 
-    [Fact]
-    public async Task RealModelingSessionRoutesOptionsCommitThroughNonBypassableDestructiveGate()
+    [Theory]
+    [InlineData(ExecutionMode.InteractiveApproval, false)]
+    [InlineData(ExecutionMode.InteractiveApproval, true)]
+    [InlineData(ExecutionMode.YoloAutoApprove, false)]
+    public async Task RealModelingSessionRoutesOptionsCommitThroughActiveSafetyMode(ExecutionMode mode, bool approve)
     {
         var registry = new Registry(); var approvals = new List<ApprovalRequest>();
-        var gate = new SafetyGate(ExecutionMode.YoloAutoApprove, (request, _) =>
-        { approvals.Add(request); Assert.Empty(registry.Calls); return Task.FromResult(false); });
+        var gate = new SafetyGate(mode, (request, _) =>
+        { approvals.Add(request); Assert.Empty(registry.Calls); return Task.FromResult(approve); });
         var session = new ModelingSession(new CommitProvider(), new InMemorySecretStore(), registry, gate);
         var outcome = await session.RunAsync("Commit reviewed Option B", new(ProviderKind.OpenAiCompatible, "https://example.test/v1", "test"),
-            new(42, "Design.3dm", "Meters", .001, "Perspective", 1, 0), new ModelingRunOptions(ArchitecturalMode: false));
-        Assert.Equal("declined", outcome.Outcome); Assert.Empty(registry.Calls);
-        var approval = Assert.Single(approvals); Assert.Equal(ApprovalKind.DestructiveChange, approval.Kind); Assert.True(approval.NonBypassable);
-        Assert.Contains("options_commit", approval.Description); Assert.Contains("option-B", approval.Description);
+            new(42, "Design.3dm", "Meters", .001, "Perspective", 1, 0), new ModelingRunOptions(ArchitecturalMode: false, MaxModelCalls: 1));
+        var automatic = mode == ExecutionMode.YoloAutoApprove;
+        if (automatic || approve)
+        {
+            Assert.Equal("options_commit", Assert.Single(registry.Calls));
+            Assert.Equal(0, outcome.Metrics.ToolErrors);
+            Assert.Equal("limitReached", outcome.Outcome); // Fixture emits one tool call and deliberately has no final answer.
+        }
+        else
+        {
+            Assert.Equal("declined", outcome.Outcome);
+            Assert.Empty(registry.Calls);
+        }
+        if (automatic) Assert.Empty(approvals);
+        else
+        {
+            var approval = Assert.Single(approvals);
+            Assert.Equal(ApprovalKind.DestructiveChange, approval.Kind); Assert.False(approval.NonBypassable);
+            Assert.Contains("options_commit", approval.Description); Assert.Contains("option-B", approval.Description);
+        }
     }
 
     private sealed class CommitProvider : IModelProvider

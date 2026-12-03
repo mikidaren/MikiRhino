@@ -11,6 +11,15 @@ namespace Microsoft.Web.WebView2.Wpf
     {
         public Core.CoreWebView2? CoreWebView2 { get; set; }
         public System.Drawing.Color DefaultBackgroundColor { get; set; }
+        public bool ThrowOnInvalidate { get; set; }
+        public int InvalidateCalls { get; private set; }
+        public int LayoutCalls { get; private set; }
+        public void InvalidateVisual()
+        {
+            InvalidateCalls++;
+            if (ThrowOnInvalidate) throw new InvalidOperationException("Detached layout");
+        }
+        public void UpdateLayout() => LayoutCalls++;
         public event EventHandler<Core.WebViewArgs>? CoreWebView2InitializationCompleted;
         public void FinishInitialization(bool success)
         {

@@ -10,8 +10,26 @@ public static class ToolArgumentValidator
 
     private static bool Validate(JsonElement value, JsonElement rule, int depth)
     {
-        if (depth > 16 || !rule.TryGetProperty("type", out var type)) return false;
-        if (rule.TryGetProperty("enum", out var choices) && !choices.EnumerateArray().Any(choice => Key(choice) == Key(value))) return false;
+        if (depth > 16 || rule.ValueKind != JsonValueKind.Object) return false;
+        var hasAnyOf = rule.TryGetProperty("anyOf", out var anyOf);
+        var hasOneOf = rule.TryGetProperty("oneOf", out var oneOf);
+        if (hasAnyOf && (anyOf.ValueKind != JsonValueKind.Array ||
+            !anyOf.EnumerateArray().Any(branch => Validate(value, branch, depth + 1)))) return false;
+        if (hasOneOf && (oneOf.ValueKind != JsonValueKind.Array ||
+            oneOf.EnumerateArray().Count(branch => Validate(value, branch, depth + 1)) != 1)) return false;
+        var hasEnum = rule.TryGetProperty("enum", out var choices);
+        if (hasEnum &&
+            (choices.ValueKind != JsonValueKind.Array || !choices.EnumerateArray().Any(choice => Key(choice) == Key(value)))) return false;
+        // Combinators and discriminators may stand alone or constrain a sibling type.
+        // Required-only branches in gh_patch_graph select exactly one document source.
+        if (!rule.TryGetProperty("type", out var type))
+        {
+            if (rule.TryGetProperty("required", out var requiredOnly))
+                return requiredOnly.ValueKind == JsonValueKind.Array && value.ValueKind == JsonValueKind.Object &&
+                    requiredOnly.EnumerateArray().All(p => p.ValueKind == JsonValueKind.String && value.TryGetProperty(p.GetString()!, out _));
+            return hasAnyOf || hasOneOf || hasEnum;
+        }
+        if (type.ValueKind != JsonValueKind.String) return false;
         switch (type.GetString())
         {
             case "object":

@@ -71,6 +71,31 @@ namespace MikiRhino.Tools.Grasshopper.Tests
         }
 
         [Fact]
+        public void FreshPython3MayStartWithNoReadableSourceButMustReadBackAfterWriting()
+        {
+            var component = new RhinoCodePluginGH.Components.Python3Component { CanRead = false };
+            var source = GrasshopperScriptSource.Open(component, newPython3: true);
+            Assert.Equal("", source.Code);
+            var prepared = source.Prepare("a = 1");
+            Assert.Equal("#! python 3\na = 1", prepared);
+            source.WritePrepared(prepared);
+            component.CanRead = true;
+            Assert.Equal(prepared, source.Code);
+            component.CanRead = false;
+            Assert.Throws<InvalidOperationException>(() => GrasshopperScriptSource.Open(component).Code);
+        }
+
+        [Fact]
+        public void RecognizesUnifiedRhinoCodeScriptByItsWritablePublicInterface()
+        {
+            var component = new RhinoCodePluginGH.Unified.Component();
+            var source = GrasshopperScriptSource.Open(component, newPython3: true);
+            Assert.Equal("", source.Code);
+            source.WritePrepared(source.Prepare("a = 2"));
+            Assert.Equal("#! python 3\na = 2", source.Code);
+        }
+
+        [Fact]
         public void BoundsSourceReadsAndAuxiliaryCodeBeforeHashingOrReturningThem()
         {
             var python = new GhPython.Component.ScriptingAncestorComponent { Code = new string('x', 262145) };
@@ -115,4 +140,14 @@ namespace RhinoCodePluginGH.Components
         public void SetSource(string source) => _source = source;
     }
     public sealed class CSharpComponent : ScriptComponent;
+    public sealed class Python3Component : ScriptComponent;
+}
+
+namespace RhinoCodePluginGH.Unified
+{
+    public interface IScriptComponent { string Text { get; set; } }
+    public sealed class Component : IScriptComponent
+    {
+        string IScriptComponent.Text { get; set; } = "";
+    }
 }

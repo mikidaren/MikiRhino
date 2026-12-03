@@ -30,7 +30,7 @@ public sealed class SafetyGate : ISafetyGate
         if (request is null || !Enum.IsDefined(request.Kind) || string.IsNullOrWhiteSpace(request.ApprovalId) ||
             string.IsNullOrWhiteSpace(request.Title) || request.Description is null)
             throw AgentI18n.Error("safety.invalidApproval");
-        if (_mode == ExecutionMode.YoloAutoApprove && request.Kind == ApprovalKind.ToolWrite) return true;
+        if (_mode == ExecutionMode.YoloAutoApprove && !request.NonBypassable) return true;
         var approved = await _handler(request, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         return approved;

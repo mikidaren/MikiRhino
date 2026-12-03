@@ -22,6 +22,29 @@ public sealed class GrasshopperGraphHostTests : IDisposable
         Assert.Equal("gh.recipePath", error.Data["i18nKey"]);
     }
 
+    [Theory]
+    [InlineData("plan.gh")]
+    [InlineData("plan.ghx")]
+    [InlineData("inputs/plan.ghx")]
+    public void InspectionResolvesRelativeArchivesAgainstSavedRhinoWorkspace(string path)
+    {
+        var expected = Path.Combine(_root, path.Replace('/', Path.DirectorySeparatorChar));
+        Assert.Equal(expected, GrasshopperGraphFile.ResolveInspectionPath(_root, path, "en"));
+        Assert.Equal(expected, GrasshopperGraphFile.ResolveInspectionPath(null, expected, "en"));
+        Assert.Throws<InvalidOperationException>(() => GrasshopperGraphFile.ResolveInspectionPath(null, path, "en"));
+    }
+
+    [Theory]
+    [InlineData("../outside.gh")]
+    [InlineData("inputs/../outside.ghx")]
+    [InlineData("model.3dm")]
+    [InlineData("NUL.gh")]
+    public void InspectionRejectsUnsafeRelativeArchives(string path)
+    {
+        Assert.Equal("gh.fileUnavailable",
+            Assert.Throws<InvalidOperationException>(() => GrasshopperGraphFile.ResolveInspectionPath(_root, path, "en")).Data["i18nKey"]);
+    }
+
     [Fact]
     public void RefusesLinkAndDanglingLink()
     {
@@ -38,7 +61,11 @@ public sealed class GrasshopperGraphHostTests : IDisposable
             Assert.Equal(0, process.ExitCode);
         }
         else Directory.CreateSymbolicLink(link, Path.GetTempPath());
-        try { Assert.Throws<InvalidOperationException>(() => new GrasshopperGraphFile(_root, "link/other.ghx", "en").RequireNew()); }
+        try
+        {
+            Assert.Throws<InvalidOperationException>(() => new GrasshopperGraphFile(_root, "link/other.ghx", "en").RequireNew());
+            Assert.Throws<InvalidOperationException>(() => GrasshopperGraphFile.ResolveInspectionPath(_root, "link/other.ghx", "en"));
+        }
         finally { Directory.Delete(link); }
         if (!OperatingSystem.IsWindows())
         {
@@ -116,6 +143,22 @@ public sealed class GrasshopperGraphHostTests : IDisposable
         Assert.False(file.Publish("patched", original, _ => throw new UnauthorizedAccessException()));
         Assert.Equal("patched", Encoding.UTF8.GetString(file.Read()));
         Assert.Equal(original, File.ReadAllBytes(Path.Combine(_root, file.RecoveryPath)));
+    }
+
+    [Fact]
+    public void ManagedStructuralRevisionIgnoresCanvasDriftButRetainsPersistentGraphEdits()
+    {
+        const string xml = """
+            <chunk name="Graph"><items count="5"><item name="InstanceGuid">component-1</item><item name="Source">wire-1</item><item name="Min">2</item><item name="Code">a = 1</item><item name="Member">group-1</item></items><chunks><chunk name="Attributes"><items count="2"><item name="Pivot">8,12</item><item name="Bounds">10,20,30,40</item></items></chunk></chunks></chunk>
+            """;
+        static string Hash(string state, bool layout) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            Encoding.UTF8.GetBytes(GrasshopperGraphRevisionInput.PersistentXml(state, ignoreLayout: layout))));
+        var drift = xml.Replace("8,12", "9,13").Replace("10,20,30,40", "11,21,31,41");
+        Assert.Equal(Hash(xml, true), Hash(drift, true));
+        Assert.NotEqual(Hash(xml, false), Hash(drift, false));
+        foreach (var edit in new[] { xml.Replace("component-1", "component-2"), xml.Replace("wire-1", "wire-2"),
+            xml.Replace(">2</item>", ">3</item>"), xml.Replace("a = 1", "a = 2"), xml.Replace("group-1", "group-2") })
+            Assert.NotEqual(Hash(xml, true), Hash(edit, true));
     }
 
     [Fact]

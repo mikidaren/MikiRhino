@@ -348,7 +348,8 @@ public sealed class ModelingSession
         var approvedPlan = Workflow.Steps.ToArray();
         if (requiresApproval && !await ApproveAsync(descriptor!.Destructive ? ApprovalKind.DestructiveChange : ApprovalKind.ToolWrite,
                 descriptor.Destructive ? "session.destructiveTitle" : "session.writeTitle",
-                descriptor.Description + "\n" + tool.Name + "\n" + tool.ArgumentsJson, run, cancellationToken).ConfigureAwait(false))
+                descriptor.Description + "\n" + tool.Name + "\n" + tool.ArgumentsJson, run, cancellationToken,
+                requiresExplicitApproval: descriptor.ReadOnly && descriptor.Destructive).ConfigureAwait(false))
             return CompleteTool(tool, new(false, AgentI18n.Text("session.approvalDeclined", run.Options.Locale)), null, run, declined: true);
         if (modifying && (Workflow.CurrentUnits != run.Document.Units ||
             (run.Options.ArchitecturalMode && (Workflow.Basis != approvedBasis || !Workflow.IsBasisApproved(approvedBasis) ||
@@ -439,9 +440,11 @@ public sealed class ModelingSession
         return new(new(true, AgentI18n.Text("session.toolSucceeded", run.Options.Locale)));
     }
 
-    private async Task<bool> ApproveAsync(ApprovalKind kind, string titleKey, string description, RunState run, CancellationToken cancellationToken)
+    private async Task<bool> ApproveAsync(ApprovalKind kind, string titleKey, string description, RunState run, CancellationToken cancellationToken,
+        bool requiresExplicitApproval = false)
     {
-        var request = new ApprovalRequest(NextId("approval"), kind, AgentI18n.Text(titleKey, run.Options.Locale), description);
+        var request = new ApprovalRequest(NextId("approval"), kind, AgentI18n.Text(titleKey, run.Options.Locale), description)
+        { RequiresExplicitApproval = requiresExplicitApproval };
         var approved = await _safety.RequestApprovalAsync(request, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         run.Meter.RecordApproval(approved);

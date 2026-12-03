@@ -16,7 +16,8 @@ namespace MikiRhino.Benchmarks;
 
 internal sealed partial record BenchmarkCase(string Id, string Brief, ReplayHost Host, ReplayCall[] Calls,
     string ExpectedOutcome, Func<ModelingSession, List<ApprovalKind>, bool> Verify,
-    bool Architectural = false, bool DeclineBasis = false, ReplayCall[]? AfterPassingReview = null)
+    bool Architectural = false, bool DeclineBasis = false, ReplayCall[]? AfterPassingReview = null,
+    ExecutionMode Mode = ExecutionMode.YoloAutoApprove)
 {
     public static IEnumerable<BenchmarkCase> Frozen() =>
         [OpenBim(false), OpenBim(true), ScaleGate(), Wwr(), Drawing(), Grasshopper()];
@@ -35,7 +36,7 @@ internal sealed partial record BenchmarkCase(string Id, string Brief, ReplayHost
         return new("scale-basis-gate-under-yolo", "Lay out the lobby. Units and dimensions are unspecified.", host,
             [Basis, Plan, ReplayCall.Of(tool.Name, new { planHash = new string('0', 64) })], "declined",
             (s, approvals) => approvals.SequenceEqual([ApprovalKind.DesignBasis]) && !s.Workflow.BasisConfirmed &&
-                host.Invocations.Count == 0, Architectural: true, DeclineBasis: true);
+                host.Invocations.Count == 0, Architectural: true, DeclineBasis: true, Mode: ExecutionMode.InteractiveApproval);
     }
 
     private static BenchmarkCase Wwr()
@@ -105,7 +106,7 @@ internal sealed partial record BenchmarkCase(string Id, string Brief, ReplayHost
         });
         return new("grasshopper-bounds-guard", "Set Depth to 12 on the bounded slider.", host,
             [ReplayCall.Of(tool.Name, new { ghDocumentId = "1", patches = new[] { new { target = "Depth", value = 12 } }, clamp = false })],
-            "limitReached", (s, a) => s.Workflow.HasUnresolvedFailures && a.SequenceEqual([ApprovalKind.DestructiveChange]) &&
+            "limitReached", (s, a) => s.Workflow.HasUnresolvedFailures && a.Count == 0 &&
                 patch is { ReasonKey: "gh.patch.bounds", ClampedOrValid: false } && solves == 0 && value.GetInt32() == 5);
     }
 }

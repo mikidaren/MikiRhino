@@ -50,7 +50,7 @@ internal sealed class GrasshopperScriptSource
     public void WritePrepared(string code) => _write(code);
     private string Bounded(string value) => new GhOutputBudget(_locale).Text(value, GhOutputBudget.MaximumSourceCharacters);
 
-    public static GrasshopperScriptSource Open(object component, string locale = "en")
+    public static GrasshopperScriptSource Open(object component, string locale = "en", bool newPython3 = false)
     {
         var types = Ancestors(component.GetType()).Select(type => type.FullName).ToArray();
         if (types.Contains("GhPython.Component.ScriptingAncestorComponent", StringComparer.Ordinal))
@@ -69,28 +69,39 @@ internal sealed class GrasshopperScriptSource
                 additional: () => source.GetType().GetProperty("AdditionalCode")?.GetValue(source) as string,
                 usings: () => source.GetType().GetProperty("UsingCode")?.GetValue(source) as string);
         }
+        var contract = component.GetType().GetInterfaces().SingleOrDefault(type => type.Name == "IScriptComponent" &&
+            type.Namespace?.StartsWith("RhinoCodePluginGH", StringComparison.Ordinal) == true);
         var knownModern = new[] { "Python3Component", "IronPython2Component", "CSharpComponent", "ScriptComponent" }
-            .FirstOrDefault(name => types.Contains("RhinoCodePluginGH.Components." + name, StringComparer.Ordinal));
-        if (knownModern is null) throw GhI18n.Error("gh.script.unsupported", locale);
+            .FirstOrDefault(name => Ancestors(component.GetType()).Any(type => type.Name == name &&
+                type.Namespace?.StartsWith("RhinoCodePluginGH.", StringComparison.Ordinal) == true));
+        if (knownModern is null && contract is null) throw GhI18n.Error("gh.script.unsupported", locale);
         var directive = knownModern switch
         {
             "Python3Component" => "#! python 3", "IronPython2Component" => "#! python 2", "CSharpComponent" => "// #! csharp", _ => null
         };
+        // The catalog has already selected Python 3 when populating a brand-new graph.
+        // Unified RhinoCode components may not expose a language-specific CLR class.
+        if (newPython3)
+        {
+            if (directive is not null && Language(directive) != "python3")
+                throw GhI18n.Error("gh.script.language", locale);
+            directive = "#! python 3";
+        }
         var getter = component.GetType().GetMethod("TryGetSource", [typeof(string).MakeByRefType()]);
         var setter = component.GetType().GetMethod("SetSource", [typeof(string)]);
         if (getter is not null && getter.ReturnType == typeof(bool) && setter is not null)
             return new(() =>
             {
                 object?[] values = [null];
-                if (getter.Invoke(component, values) is not true || values[0] is not string code)
-                    throw GhI18n.Error("gh.script.unsupported", locale);
-                return code;
+                if (getter.Invoke(component, values) is true && values[0] is string code) return code;
+                // Only a freshly created component may have no readable source yet.
+                // Existing scripts must remain fail-closed to protect source-hash checks.
+                if (newPython3 && values[0] is null or "") return "";
+                throw GhI18n.Error("gh.script.unsupported", locale);
             }, code =>
             {
                 if (setter.Invoke(component, [code]) is false) throw GhI18n.Error("gh.script.unsupported", locale);
             }, "rhinocode-source", locale, modern: true, languageDirective: directive);
-        var contract = component.GetType().GetInterfaces().SingleOrDefault(type => type.Name == "IScriptComponent" &&
-            type.Namespace?.StartsWith("RhinoCodePluginGH", StringComparison.Ordinal) == true);
         if (contract is null) throw GhI18n.Error("gh.script.unsupported", locale);
         var text = Writable(contract, "Text", locale);
         return new(() => (string?)text.GetValue(component) ?? "", code => text.SetValue(component, code),

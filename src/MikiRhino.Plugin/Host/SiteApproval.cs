@@ -36,6 +36,7 @@ internal static class SiteApproval
                 form = new Form
                 {
                     Title = request.Title, ClientSize = new Size(620, 350),
+                    Owner = Rhino.UI.RhinoEtoApp.MainWindowForDocument(host.BoundDocument()), Topmost = true,
                     Content = new StackLayout
                     {
                         Padding = 16, Spacing = 12,
@@ -69,7 +70,7 @@ internal static class SiteHostMessages
         {
             ["approve"] = ("Approve import", "批准导入"), ["decline"] = ("Decline", "拒绝"),
             ["title"] = ("Import OSM site context", "导入 OSM 场地环境"),
-            ["network"] = ("Send the location and radius below to this HTTPS Overpass endpoint, then add site geometry to the bound Rhino document in one undoable batch.", "将以下位置和半径发送到此 HTTPS Overpass 端点，随后向绑定的 Rhino 文档添加场地几何，可一次撤销。"),
+            ["network"] = ("Send the location and radius below to the listed HTTPS Overpass endpoint(s), then add site geometry to the bound Rhino document in one undoable batch.", "将以下位置和半径发送到所列 HTTPS Overpass 端点，随后向绑定的 Rhino 文档添加场地几何，可一次撤销。"),
             ["local"] = ("Read this local OSM/GeoJSON file and add site geometry to the bound Rhino document in one undoable batch. No network request will be made.", "读取此本地 OSM/GeoJSON 文件，向绑定的 Rhino 文档添加场地几何，可一次撤销。此操作不联网。"),
             ["denied"] = ("Site import was not approved; no input was read or geometry written.", "场地导入未获批准，未读取数据或写入几何。"),
             ["drift"] = ("The document changed while site import was pending. Request a new import.", "等待场地导入时文档已改变，请重新请求导入。"),

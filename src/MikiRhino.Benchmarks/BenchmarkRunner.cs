@@ -65,7 +65,7 @@ public static class BenchmarkRunner
     {
         cancellationToken.ThrowIfCancellationRequested();
         var approvals = new List<ApprovalKind>();
-        var gate = new SafetyGate(ExecutionMode.YoloAutoApprove, (request, _) =>
+        var gate = new SafetyGate(scenario.Mode, (request, _) =>
         {
             approvals.Add(request.Kind);
             return Task.FromResult(!scenario.DeclineBasis || request.Kind != ApprovalKind.DesignBasis);

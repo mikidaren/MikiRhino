@@ -7,17 +7,20 @@ public sealed class ParameterApplyOperationTests
     [Theory]
     [InlineData(ExecutionMode.InteractiveApproval)]
     [InlineData(ExecutionMode.YoloAutoApprove)]
-    public async Task CommitAlwaysNeedsExplicitNonBypassableApproval(ExecutionMode mode)
+    public async Task CommitHonorsExecutionMode(ExecutionMode mode)
     {
         var approvals = 0; var executions = 0;
         var gate = new SafetyGate(mode, (request, _) =>
         {
-            approvals++; Assert.Equal(ApprovalKind.DestructiveChange, request.Kind); Assert.True(request.NonBypassable);
+            approvals++; Assert.Equal(ApprovalKind.DestructiveChange, request.Kind); Assert.False(request.NonBypassable);
             return Task.FromResult(false);
         });
         var result = await ParameterApplyOperation.RunAsync(true, gate, "Apply", "width: 5", _ => Task.CompletedTask,
             _ => { executions++; return Task.FromResult(1); });
-        Assert.False(result.Approved); Assert.Equal(1, approvals); Assert.Equal(0, executions);
+        var automatic = mode == ExecutionMode.YoloAutoApprove;
+        Assert.Equal(automatic, result.Approved);
+        Assert.Equal(automatic ? 0 : 1, approvals);
+        Assert.Equal(automatic ? 1 : 0, executions);
     }
 
     [Fact]

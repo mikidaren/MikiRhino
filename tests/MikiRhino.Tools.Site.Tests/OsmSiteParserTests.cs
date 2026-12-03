@@ -116,12 +116,67 @@ public sealed class OsmSiteParserTests
     }
 
     [Fact]
-    public void XmlNodeReferencesResolveBeforeWaysAndMissingReferencesFailClosed()
+    public void XmlNodeReferencesResolveBeforeWaysAndOnlyBrokenFeaturesAreSkipped()
     {
         var xml = Fixture("sample-site.osm");
         Assert.Equal(3, OsmSiteParser.ParseOsmXml(xml, Origin).Buildings.Count);
-        AssertLocalizedError(() => OsmSiteParser.ParseOsmXml(xml.Replace("<nd ref=\"1\"/>", "<nd ref=\"9999\"/>", StringComparison.Ordinal), Origin));
-        AssertLocalizedError(() => OsmSiteParser.ParseOsmXml(xml.Replace("<nd ref=\"1\"/><tag", "<tag", StringComparison.Ordinal), Origin));
+        foreach (var input in new[] {
+            xml.Replace("<nd ref=\"1\"/>", "<nd ref=\"9999\"/>", StringComparison.Ordinal),
+            xml.Replace("<nd ref=\"1\"/><tag", "<tag", StringComparison.Ordinal) })
+        {
+            var model = OsmSiteParser.ParseOsmXml(input, Origin);
+            Assert.Equal(2, model.Buildings.Count);
+            Assert.Single(model.Roads);
+            Assert.Equal(1, model.SkippedCount);
+            Assert.Single(model.SkippedReasons);
+        }
+        AssertLocalizedError(() => OsmSiteParser.ParseOsmXml("<osm><way id='1'><nd ref='9999'/><tag k='building' v='yes'/></way></osm>", Origin));
+    }
+
+    [Fact]
+    public void MixedOverpassKeepsTwoBuildingsAndRoadButSkipsAreaAndIncompleteRelation()
+    {
+        object Geometry(double[][] points) => points.Select(point => new { lat = point[1], lon = point[0] }).ToArray();
+        var valid = new object[]
+        {
+            new { type = "way", id = 1, tags = new { building = "yes" }, geometry = Geometry(GeoBox(0, 0, .001)) },
+            new { type = "way", id = 2, tags = new { building = "yes" }, geometry = Geometry(GeoBox(.002, 0, .001)) },
+            new { type = "way", id = 3, tags = new { highway = "residential" }, geometry = Geometry([[0, .002], [.003, .002]]) }
+        };
+        var invalid = new object[]
+        {
+            new { type = "way", id = 4, tags = new { highway = "pedestrian", area = "yes" }, geometry = Geometry(GeoBox(.004, 0, .001)) },
+            new { type = "relation", id = 5, tags = new { type = "multipolygon", building = "yes" },
+                members = new[] { new { type = "way", @ref = 9999, role = "outer" } } }
+        };
+        var origin = new SiteOrigin(0, 0);
+        var model = OsmSiteParser.ParseOverpassJson(JsonSerializer.Serialize(new { elements = valid.Concat(invalid) }), origin);
+        Assert.Equal(2, model.Buildings.Count);
+        Assert.Single(model.Roads);
+        Assert.Equal(2, model.SkippedCount);
+        Assert.Equal(2, model.SkippedReasons.Count);
+        Assert.Contains("relation: site.invalidData", model.SkippedReasons);
+        Assert.Contains("way: site.unsupportedGeometry", model.SkippedReasons);
+        AssertLocalizedError(() => OsmSiteParser.ParseOverpassJson(JsonSerializer.Serialize(new { elements = invalid }), origin));
+
+        var many = Enumerable.Range(10, 25).Select(id => (object)new
+            { type = "way", id, tags = new { highway = "area" }, geometry = Geometry(GeoBox(.004, 0, .001)) });
+        var bounded = OsmSiteParser.ParseOverpassJson(JsonSerializer.Serialize(new { elements = valid.Concat(many) }), origin);
+        Assert.Equal(25, bounded.SkippedCount);
+        Assert.Equal(20, bounded.SkippedReasons.Count);
+    }
+
+    [Fact]
+    public void MixedGeoJsonSkipsEntireMalformedMultipartFeature()
+    {
+        var good = new { type = "Feature", properties = new { building = "yes" },
+            geometry = new { type = "Polygon", coordinates = new[] { GeoBox(0, 0, .001) } } };
+        var bad = new { type = "Feature", properties = new { building = "yes" },
+            geometry = new { type = "MultiPolygon", coordinates = new[] {
+                new[] { GeoBox(.002, 0, .001) }, new[] { new double[][] { [.004, 0], [.005, 0], [.005, .001] } } } } };
+        var model = OsmSiteParser.ParseGeoJson(JsonSerializer.Serialize(new { type = "FeatureCollection", features = new object[] { good, bad } }), new(0, 0));
+        Assert.Single(model.Buildings);
+        Assert.Equal(1, model.SkippedCount);
     }
 
     [Fact]
@@ -142,8 +197,14 @@ public sealed class OsmSiteParserTests
     [Theory]
     [InlineData("NaN")] [InlineData("Infinity")] [InlineData("-3")]
     [InlineData("1e999")] [InlineData("ten; SECRET")]
-    public void MalformedHeightDoesNotSilentlyCreateFallbackGeometry(string height) =>
-        AssertLocalizedError(() => OsmSiteParser.ParseOverpassJson(Fixture("sample-overpass.json").Replace("18.5 m", height, StringComparison.Ordinal), Origin));
+    public void MalformedHeightSkipsBuildingRatherThanSilentlyCreatingFallbackGeometry(string height)
+    {
+        var model = OsmSiteParser.ParseOverpassJson(Fixture("sample-overpass.json").Replace("18.5 m", height, StringComparison.Ordinal), Origin);
+        Assert.Equal(2, model.Buildings.Count);
+        Assert.DoesNotContain(model.Buildings, building => building.Name == "Fixture A");
+        Assert.Equal(1, model.SkippedCount);
+        Assert.DoesNotContain(model.SkippedReasons, reason => reason.Contains("SECRET", StringComparison.Ordinal));
+    }
 
     [Fact]
     public void RejectsDtdEntitiesUnsupportedCrsAndRemotePolygonExtent()

@@ -24,7 +24,7 @@ public sealed record WorkspaceSettings
     private string theme = "system";
     // Older settings files may contain a retired theme name. Keep them loadable.
     public string Theme { get => theme; init => theme = value is "light" or "dark" ? value : "system"; }
-    public bool Yolo { get; init; }
+    public bool Yolo { get; init; } = true;
     private readonly IReadOnlyList<string> _disabledSkillIds = [];
     public IReadOnlyList<string> DisabledSkillIds
     {

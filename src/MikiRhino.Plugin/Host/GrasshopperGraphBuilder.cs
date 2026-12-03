@@ -181,7 +181,7 @@ internal sealed partial class GrasshopperToolsAdapter
                 var marshGuids = obj.GetType().GetProperty("MarshGuids");
                 if (marshGuids is { CanWrite: true } && marshGuids.PropertyType == typeof(bool))
                     marshGuids.SetValue(obj, false);
-                var source = GrasshopperScriptSource.Open(obj, api.Locale);
+                var source = GrasshopperScriptSource.Open(obj, api.Locale, newPython3: true);
                 var prepared = GrasshopperGraphScriptBinding.Bind(source.Prepare(node.ScriptCode ?? ""), api.RhinoSerial);
                 source.WritePrepared(prepared);
                 if (source.Code != prepared) throw api.Error("gh.readbackFailed");
