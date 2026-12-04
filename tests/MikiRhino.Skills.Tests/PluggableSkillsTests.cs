@@ -39,7 +39,7 @@ public sealed class PluggableSkillsTests
     }
 
     [Fact]
-    public void WeightedBilingualSearchIntersectsTokensAndExcludesDisabledSkills()
+    public void WeightedBilingualSearchMatchesPartialTokensAndExcludesDisabledSkills()
     {
         var exact = Definition("panelize") with { Name = "Facade panels", NameZh = "幕墙分格", Category = "architecture", Tags = ["立面", "surface"] };
         var prose = Definition("reference") with { Description = "Reference material mentioning panelize and facade panels.", Category = "documentation" };
@@ -47,12 +47,25 @@ public sealed class PluggableSkillsTests
         var search = new SkillSearchEngine(catalog);
         Assert.Equal("panelize", search.Search("panelize")[0].Skill.Id);
         Assert.Equal("panelize", Assert.Single(search.Search("立面 分格", "architecture")).Skill.Id);
-        Assert.Empty(search.Search("立面 absent"));
+        Assert.Equal("panelize", Assert.Single(search.Search("立面 absent")).Skill.Id);
+        Assert.Empty(search.Search("entirely-unmatched-token"));
+        Assert.True(search.Search("立面 分格")[0].Score > search.Search("立面 absent")[0].Score);
+        Assert.Equal(new[] { "panelize", "reference" }, search.Search("").Select(match => match.Skill.Id));
         Assert.Equal("reference", Assert.Single(search.Search("panelize", "documentation")).Skill.Id);
         Assert.DoesNotContain(search.Search(""), match => match.Skill.Id == "hidden");
         Assert.Single(search.Search("", limit: 1));
         Assert.Null(catalog.ResolveSlashInvocation("/hidden"));
         Assert.DoesNotContain(catalog.ToToolDescriptions(), tool => tool.SkillId == "hidden");
+    }
+
+    [Fact]
+    public void ChineseTowerSearchMatchesPrototypeEvenWithAnUnmatchedWord()
+    {
+        var tower = Definition("twisted-tower") with { Name = "Twisted Tower", NameZh = "扭转与收分塔楼",
+            DescriptionZh = "带锚点的椭圆扭转塔楼原型", Tags = ["梦露大厦", "扭转塔楼"] };
+        var search = new SkillSearchEngine(new SkillCatalog([tower, Definition("other")]));
+        Assert.Equal("twisted-tower", Assert.Single(search.Search("梦露大厦 未命中")).Skill.Id);
+        Assert.Equal("twisted-tower", Assert.Single(search.Search("扭转塔楼")).Skill.Id);
     }
 
     [Fact]

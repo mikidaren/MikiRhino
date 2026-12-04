@@ -6,12 +6,13 @@ namespace MikiRhino.Agent.Workflow;
 public sealed record ModelingRunOptions(
     bool ArchitecturalMode = true,
     bool EnablePromptCaching = false,
-    int MaxModelCalls = 12,
+    int MaxModelCalls = 36,
     int MaxOutputTokens = 4096,
     string Locale = "en",
     bool ParametricMode = false,
     IReadOnlyList<DesignConstraint>? Constraints = null,
-    bool ProgressiveSkillDiscovery = false)
+    bool ProgressiveSkillDiscovery = false,
+    bool YoloMode = false)
 {
     public void Validate()
     {

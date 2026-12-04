@@ -9,7 +9,7 @@ description_zh: "带锚点的椭圆或矩形扭转塔楼原型，提供幕墙细
 executionMode: "grasshopper"
 readOnly: false
 rhinoVersions: ["8", "9"]
-tags: ["architecture", "parametric", "twisted-tower"]
+tags: ["architecture", "parametric", "twisted-tower", "monroe", "absolute-world", "skyscraper", "elliptical", "梦露大厦", "扭转塔楼", "高层塔楼", "椭圆塔楼"]
 ghx: "twisted-tower.ghx"
 parameters:
   - name: "width_m"

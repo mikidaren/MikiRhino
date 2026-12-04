@@ -530,7 +530,7 @@ public sealed partial class MikiRhinoPanel : Panel, Rhino.UI.IPanel
             };
             var result = await setup.Session.RunAsync(setup.Prompt, setup.Settings.Endpoint, setup.Document,
                 new ModelingRunOptions(ArchitecturalMode: request.ArchitecturalMode, EnablePromptCaching: true, Locale: setup.Settings.Locale,
-                    ParametricMode: request.ParametricMode, Constraints: setup.Constraints, ProgressiveSkillDiscovery: true), events, setup.Token, markup).ConfigureAwait(false);
+                    ParametricMode: request.ParametricMode, Constraints: setup.Constraints, ProgressiveSkillDiscovery: true, YoloMode: setup.Settings.Yolo), events, setup.Token, markup).ConfigureAwait(false);
             outcome = result.Outcome;
             await UiThread.Run(() =>
             {

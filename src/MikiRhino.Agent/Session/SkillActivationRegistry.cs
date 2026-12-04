@@ -44,6 +44,20 @@ public sealed class SkillActivationRegistry
     public IReadOnlyList<ToolDescriptor> Filter(IReadOnlyList<ToolDescriptor> tools, bool progressive, string locale) =>
         tools.Where(tool => CanInvoke(tool.Name, progressive)).Concat(progressive ? MetaTools(locale) : []).ToArray();
 
+    internal string BuildPromptIndex()
+    {
+        static string Compact(string value, int limit)
+        {
+            var clean = string.Join(" ", new string(value.Select(c => char.IsControl(c) || c == '|' ? ' ' : c).ToArray())
+                .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+            return clean.Length <= limit ? clean : clean[..limit];
+        }
+
+        return string.Join("\n", _catalog.EnabledSkills.OrderBy(skill => skill.Id, StringComparer.Ordinal).Select(skill =>
+            $"{skill.Id} | {skill.SlashCommand} | {Compact(skill.Name, 80)} / {Compact(skill.NameZh, 80)} | " +
+            Compact(string.Join(", ", skill.Tags.Take(12)), 180)));
+    }
+
     public static bool IsMetaTool(string name) => name is "find_skills" or "activate_skill";
 
     public ToolCallResult Invoke(string name, JsonElement arguments, string locale)
@@ -64,12 +78,21 @@ public sealed class SkillActivationRegistry
                 category = match.Skill.Category, tools = match.Skill.Tools, isActive = IsActive(match.Skill.Id)
             })));
         }
-        var id = arguments.GetProperty("skillId").GetString()!;
-        if (!Activate(id)) return new(false, AgentI18n.Text("session.skillUnavailable", locale));
-        var skill = _catalog.GetById(id)!;
-        return new(true, JsonSerializer.Serialize(new { id, guidance = skill.BodyMarkdown,
-            tools = skill.Tools.Append(SkillCatalog.ToolName(skill.Id)).Distinct(StringComparer.Ordinal).ToArray() }));
+        var single = arguments.TryGetProperty("skillId", out var singleId);
+        var ids = single ? new[] { singleId.GetString()! } :
+            arguments.GetProperty("skillIds").EnumerateArray().Select(item => item.GetString()!).ToArray();
+        // Validate the whole batch before granting anything.
+        if (ids.Any(id => !_catalog.IsEnabled(id))) return new(false, AgentI18n.Text("session.skillUnavailable", locale));
+        foreach (var id in ids) Activate(id);
+        var activated = ids.Select(id => DescribeActivation(_catalog.GetById(id)!)).ToArray();
+        return new(true, JsonSerializer.Serialize(single ? activated[0] : new { skills = activated }));
     }
+
+    private static object DescribeActivation(SkillDefinition skill) => new
+    {
+        id = skill.Id, guidance = skill.BodyMarkdown,
+        tools = skill.Tools.Append(SkillCatalog.ToolName(skill.Id)).Distinct(StringComparer.Ordinal).ToArray()
+    };
 
     private static IReadOnlyList<ToolDescriptor> MetaTools(string locale) =>
     [
@@ -77,7 +100,7 @@ public sealed class SkillActivationRegistry
             {"type":"object","properties":{"query":{"type":"string","maxLength":512},"category":{"type":"string","minLength":1,"maxLength":64},"limit":{"type":"integer","minimum":1,"maximum":50}},"required":["query"],"additionalProperties":false}
             """), ReadOnly: true),
         new("activate_skill", AgentI18n.Text("session.activateSkillTool", locale), JsonSerializer.Deserialize<JsonElement>("""
-            {"type":"object","properties":{"skillId":{"type":"string","minLength":1,"maxLength":64}},"required":["skillId"],"additionalProperties":false}
+            {"type":"object","properties":{"skillId":{"type":"string","minLength":1,"maxLength":64},"skillIds":{"type":"array","minItems":1,"maxItems":12,"uniqueItems":true,"items":{"type":"string","minLength":1,"maxLength":64}}},"oneOf":[{"required":["skillId"]},{"required":["skillIds"]}],"additionalProperties":false}
             """), ReadOnly: true)
     ];
 }

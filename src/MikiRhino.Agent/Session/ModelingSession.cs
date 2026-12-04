@@ -155,7 +155,9 @@ public sealed class ModelingSession
         run.Events.StatusChanged?.Invoke("running");
         var system = AgentI18n.Text("session.basePrompt", run.Options.Locale) + "\n" +
             (run.Options.ParametricMode ? AgentI18n.Text("session.parametricPrompt", run.Options.Locale) + "\n" : "") +
-            (progressive ? AgentI18n.Text("session.progressiveSkillsPrompt", run.Options.Locale) + "\n" : "") +
+            (progressive ? AgentI18n.Text("session.progressiveSkillsPrompt", run.Options.Locale) + "\n" +
+                AgentI18n.Text("session.skillIndex", run.Options.Locale) + "\n" + SkillActivation!.BuildPromptIndex() + "\n" : "") +
+            (run.Options.YoloMode ? AgentI18n.Text("session.yoloModePrompt", run.Options.Locale) + "\n" : "") +
             (run.Options.ArchitecturalMode ? AgentI18n.Text("session.architecturalPrompt", run.Options.Locale) + "\n" : "") +
             _projection.ProjectScene(run.Document, locale: run.Options.Locale);
         for (var call = 0; call < run.Options.MaxModelCalls; call++)
