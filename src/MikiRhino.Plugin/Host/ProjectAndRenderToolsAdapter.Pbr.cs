@@ -28,7 +28,7 @@ internal sealed partial class ProjectAndRenderToolsAdapter
         if (args.TryGetProperty("objectIds", out var objectIds))
             foreach (var id in objectIds.EnumerateArray())
             {
-                var guid = id.GetGuid();
+                var guid = Guid.Parse(id.GetString()!);
                 if (doc.Objects.FindId(guid) is not { IsDeleted: false, IsLocked: false, IsReference: false } obj ||
                     doc.Layers[obj.Attributes.LayerIndex] is not { IsLocked: false, IsReference: false, IsReferenceParentLayer: false })
                     throw InvalidMaterial();
@@ -52,7 +52,7 @@ internal sealed partial class ProjectAndRenderToolsAdapter
                 Near(pbr.Roughness, spec.Roughness) && Near(pbr.Metallic, spec.Metallic) &&
                 Near(pbr.Opacity, spec.Opacity) && Near(pbr.OpacityIOR, spec.Ior);
         }
-        var existing = doc.Materials.Where(m => !m.IsDeleted && m.Name.Equals(spec.Name, StringComparison.OrdinalIgnoreCase)).ToArray();
+        var existing = doc.Materials.Where(m => !m.IsDeleted && string.Equals(m.Name, spec.Name, StringComparison.OrdinalIgnoreCase)).ToArray();
         var match = existing.FirstOrDefault(Matches);
         int materialIndex;
         if (match is not null) materialIndex = match.Index;
@@ -81,20 +81,25 @@ internal sealed partial class ProjectAndRenderToolsAdapter
             materialIndex = doc.Materials.Add(material);
             if (materialIndex < 0) throw InvalidMaterial();
         }
+        var stored = doc.Materials[materialIndex];
+        if (!Matches(stored)) throw InvalidMaterial();
+        var render = stored.RenderMaterial ?? throw InvalidMaterial();
+        bool MatchesRender(Rhino.Render.RenderMaterial? value)
+        {
+            if (value is null || value.Id != render.Id) return false;
+            using var simulated = value.ToMaterial(Rhino.Render.RenderTexture.TextureGeneration.Disallow);
+            return Matches(simulated);
+        }
         foreach (var index in layers.Order())
         {
             token.ThrowIfCancellationRequested();
-            doc.Layers[index].RenderMaterialIndex = materialIndex;
-            if (doc.Layers[index].RenderMaterialIndex != materialIndex) throw InvalidMaterial();
+            doc.Layers[index].RenderMaterial = render;
+            if (!MatchesRender(doc.Layers[index].RenderMaterial)) throw InvalidMaterial();
         }
         foreach (var id in explicitIds.Order())
         {
             token.ThrowIfCancellationRequested();
-            var obj = doc.Objects.FindId(id) ?? throw InvalidMaterial();
-            using var attributes = obj.Attributes.Duplicate();
-            attributes.MaterialIndex = materialIndex;
-            attributes.MaterialSource = ObjectMaterialSource.MaterialFromObject;
-            if (!doc.Objects.ModifyAttributes(id, attributes, true)) throw InvalidMaterial();
+            if (!doc.Objects.ModifyRenderMaterial(id, render)) throw InvalidMaterial();
         }
         foreach (var id in affected)
         {
@@ -103,15 +108,14 @@ internal sealed partial class ProjectAndRenderToolsAdapter
             var attributes = observed.Attributes;
             if (explicitIds.Contains(id))
             {
-                if (attributes.MaterialSource != ObjectMaterialSource.MaterialFromObject || attributes.MaterialIndex != materialIndex)
-                    throw InvalidMaterial();
+                if (attributes.MaterialSource != ObjectMaterialSource.MaterialFromObject) throw InvalidMaterial();
             }
-            else if (attributes.MaterialSource != ObjectMaterialSource.MaterialFromLayer ||
-                doc.Layers[attributes.LayerIndex].RenderMaterialIndex != materialIndex) throw InvalidMaterial();
+            else if (attributes.MaterialSource != ObjectMaterialSource.MaterialFromLayer) throw InvalidMaterial();
+            if (!MatchesRender(observed.GetRenderMaterial(true))) throw InvalidMaterial();
         }
-        var stored = doc.Materials[materialIndex];
-        if (!Matches(stored)) throw InvalidMaterial();
-        var actual = stored.PhysicallyBased;
+        using var effective = render.ToMaterial(Rhino.Render.RenderTexture.TextureGeneration.Disallow);
+        if (!Matches(effective)) throw InvalidMaterial();
+        var actual = effective.PhysicallyBased;
         var rgb = actual.BaseColor.AsSystemColor();
         var payload = JsonSerializer.Serialize(new { materialName = stored.Name, materialIndex,
             baseColorHex = $"#{rgb.R:X2}{rgb.G:X2}{rgb.B:X2}", roughness = actual.Roughness, metallic = actual.Metallic,

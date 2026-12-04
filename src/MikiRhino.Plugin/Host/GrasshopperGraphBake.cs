@@ -86,7 +86,7 @@ internal sealed partial class GrasshopperToolsAdapter
 
             token.ThrowIfCancellationRequested();
             var selectedNodes = selected.Select(t => t.NodeId).Distinct(StringComparer.Ordinal).ToArray();
-            var preflight = contractRecipe is null ? [] : ContractChecks(doc, contractRecipe, selectedNodes,
+            IReadOnlyList<GhContractCheck> preflight = contractRecipe is null ? [] : ContractChecks(doc, contractRecipe, selectedNodes,
                 prepared.Select(p => (p.NodeId, p.Geometry)), token);
             if (preflight.Any(c => c.Status == "FAIL"))
                 return Result(false, new { ghDocumentId = runtime, bakedObjectIds = Array.Empty<Guid>(), bakedCount = 0,
@@ -128,7 +128,7 @@ internal sealed partial class GrasshopperToolsAdapter
                                 obj.Attributes.ObjectColor.ToArgb() != color.Value.ToArgb())) throw Error("gh.readbackFailed");
                         observed.Add((nodeId, obj.Geometry));
                     }
-                    var checks = contractRecipe is null ? [] : ContractChecks(doc, contractRecipe, selectedNodes, observed, token);
+                    IReadOnlyList<GhContractCheck> checks = contractRecipe is null ? [] : ContractChecks(doc, contractRecipe, selectedNodes, observed, token);
                     if (checks.Any(c => c.Status == "FAIL"))
                     {
                         var failure = Result(false, new { ghDocumentId = runtime, bakedObjectIds = Array.Empty<Guid>(),
