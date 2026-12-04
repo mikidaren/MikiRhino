@@ -65,7 +65,7 @@ public sealed partial class ModelingSessionTests
             var session = new ModelingSession(provider, new CountingSecrets(), new BrainTestTools(b), Gate([]));
             Assert.Equal("completed", (await session.RunAsync("Facade", Endpoint, Snapshot,
                 new ModelingRunOptions(ArchitecturalMode: false))).Outcome);
-            var prompt = Assert.Single(provider.Requests).SystemPrompt;
+            var prompt = Assert.IsType<string>(Assert.Single(provider.Requests).SystemPrompt);
             var data = prompt.Split("[PROJECT BRAIN DATA]", StringSplitOptions.None)[^1].Split("[/PROJECT BRAIN DATA]", StringSplitOptions.None)[0];
             var json = data[data.IndexOf('{')..].Trim();
             Assert.InRange(Encoding.UTF8.GetByteCount(json), 1, 8192);
