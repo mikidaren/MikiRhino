@@ -28,11 +28,18 @@ public static class ProjectAndRenderToolDefinitions
                  "label":{"type":"string","maxLength":100},"value":{"type":"string","maxLength":180},
                  "unit":{"type":"string","minLength":0,"maxLength":24},"source":{"type":"string","maxLength":100},
                  "scope":{"type":"string","enum":["project","document"]},
-                 "supersedes":{"type":"array","maxItems":64,"uniqueItems":true,"items":{"type":"string","format":"uuid"}}}
+                 "supersedes":{"type":"array","maxItems":64,"uniqueItems":true,"items":{"type":"string","format":"uuid"}},
+                 "constraint":{"type":"object","additionalProperties":false,"required":["metric","op","threshold"],"properties":{
+                    "metric":{"type":"string","enum":["max_height_m","floor_height_m","floor_count","max_far","max_coverage_ratio","min_clearance_m","custom"]},
+                    "op":{"type":"string","enum":["<=",">=","==","<",">"]},"threshold":{"type":"number"}}}}
                 """, """["projectId","expectedRevision","key","kind","label","value","source","scope"]""", readOnly: false, destructive: false),
             Tool("project_brain_query", """
                 {"query":{"type":"string","minLength":0,"maxLength":256},"maxEntries":{"type":"integer","minimum":1,"maximum":64},
                  "maxBytes":{"type":"integer","minimum":256,"maximum":32768}}
+                """, "[]", readOnly: true),
+            Tool("project_brain_verify", """
+                {"metrics":{"type":"object","maxProperties":64,"additionalProperties":{"type":"number"}},
+                 "objectIds":{"type":"array","minItems":1,"maxItems":500,"uniqueItems":true,"items":{"type":"string","format":"uuid"}}}
                 """, "[]", readOnly: true),
             Tool("project_link_files", """
                 {"action":{"type":"string","enum":["add","remove"]},"id":{"type":"string","maxLength":100},"relativePath":{"type":"string","maxLength":2048},

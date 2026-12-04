@@ -57,7 +57,7 @@ public static class ProjectBrainStore
         {
             var current = RequireCurrent(manifest, binding, projectId, expectedRevision);
             var row = new ProjectBrainEntry(id, draft.Key, draft.Kind, draft.Label, draft.Value, draft.Unit, draft.Source,
-                draft.DocumentScoped ? binding.Document : null, DateTimeOffset.UtcNow, current.Revision + 1, draft.Supersedes);
+                draft.DocumentScoped ? binding.Document : null, DateTimeOffset.UtcNow, current.Revision + 1, draft.Supersedes) { Constraint = draft.Constraint };
             return manifest with { Brain = current with { Revision = row.Revision, Entries = [..current.Entries, row] } };
         });
         return Identity(result.Brain!, id);
@@ -71,14 +71,10 @@ public static class ProjectBrainStore
         var binding = FindBoundary(FullDocument(documentPath));
         if (binding is null || !binding.IsMember) return null;
         var state = binding.State;
-        var superseded = state.Entries.SelectMany(e => e.Supersedes).ToHashSet();
-        var active = state.Entries.Where(e => !superseded.Contains(e.Id) &&
-            (e.Document is null || Paths.Equals(e.Document, binding.Document))).ToArray();
+        var active = ActiveEntries(binding);
         var hard = active.Where(e => Hard(e.Kind)).OrderBy(e => e.Key, StringComparer.OrdinalIgnoreCase)
             .ThenBy(e => e.Revision).ToArray();
-        var conflicts = hard.GroupBy(e => e.Key, StringComparer.OrdinalIgnoreCase)
-            .Where(g => g.Select(e => (e.Value, e.Unit)).Distinct().Count() > 1)
-            .Select(g => g.Key).ToArray();
+        var conflicts = Conflicts(hard);
         var rows = hard.ToList();
         ProjectBrainContext Context(bool truncated) => new(state.ProjectId, state.Revision, rows.ToArray(), conflicts, truncated);
         bool Fits(ProjectBrainContext context) => JsonSerializer.SerializeToUtf8Bytes(context, LinkedContextBudgeter.Json).Length <= maxBytes;
@@ -127,6 +123,7 @@ public static class ProjectBrainStore
                 !SafeText(row.Key, 64) || !SafeText(row.Label, 100) || !SafeText(row.Value, 180) ||
                 !(row.Unit == "" || SafeText(row.Unit, 24)) || !SafeText(row.Source, 100) ||
                 row.Document is not null && !members.Contains(row.Document) ||
+                row.Constraint is not null && !ProjectBrainVerifier.ValidConstraint(row.Constraint) ||
                 row.Supersedes is null or { Length: > 64 } || row.Supersedes.Distinct().Count() != row.Supersedes.Length)
                 throw Error("project.brainInvalid");
             foreach (var id in row.Supersedes)
@@ -139,6 +136,28 @@ public static class ProjectBrainStore
             priorRevision = row.Revision;
         }
     }
+
+    public static ProjectBrainVerification Verify(string documentPath, IReadOnlyDictionary<string, double> metrics,
+        string locale = "en", bool nativeHeight = false)
+    {
+        var binding = RequireBinding(documentPath);
+        var hard = ActiveEntries(binding).Where(e => Hard(e.Kind)).OrderBy(e => e.Key, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(e => e.Revision).ToArray();
+        return ProjectBrainVerifier.Evaluate(binding.State.ProjectId, binding.State.Revision, hard,
+            Conflicts(hard), metrics, locale, nativeHeight);
+    }
+
+    private static ProjectBrainEntry[] ActiveEntries(Binding binding)
+    {
+        var superseded = binding.State.Entries.SelectMany(e => e.Supersedes).ToHashSet();
+        return binding.State.Entries.Where(e => !superseded.Contains(e.Id) &&
+            (e.Document is null || Paths.Equals(e.Document, binding.Document))).ToArray();
+    }
+
+    private static string[] Conflicts(IEnumerable<ProjectBrainEntry> hard) =>
+        hard.GroupBy(e => e.Key, StringComparer.OrdinalIgnoreCase)
+            .Where(g => g.Select(e => (e.Value, e.Unit, e.Constraint)).Distinct().Count() > 1)
+            .Select(g => g.Key).ToArray();
 
     private static bool Hard(ProjectKnowledgeKind kind) => kind is ProjectKnowledgeKind.UserRequirement or ProjectKnowledgeKind.ConfirmedDecision;
     private static bool SafeText(string? value, int max) => value is not null && value.Length <= max &&

@@ -23,6 +23,7 @@ internal sealed partial class ProjectAndRenderToolsAdapter(RhinoCadHost host, st
                 ? root : throw new InvalidDataException("project.invalidPath");
             if (name == "render_assign_pbr_material") return AssignPbr(doc, args, token);
             token.ThrowIfCancellationRequested();
+            if (name == "project_brain_verify") return VerifyBrain(doc, args, token);
             object result = name switch
             {
                 "project_brain_initialize" => ProjectBrainStore.Initialize(doc.Path, BrainDocuments(args)),
@@ -34,7 +35,11 @@ internal sealed partial class ProjectAndRenderToolsAdapter(RhinoCadHost host, st
                         args.GetProperty("label").GetString()!, args.GetProperty("value").GetString()!,
                         args.TryGetProperty("unit", out var unit) ? unit.GetString()! : "",
                         args.GetProperty("source").GetString()!, args.GetProperty("scope").GetString() == "document",
-                        args.TryGetProperty("supersedes", out var prior) ? prior.EnumerateArray().Select(x => x.GetGuid()).ToArray() : [])),
+                        args.TryGetProperty("supersedes", out var prior) ? prior.EnumerateArray().Select(x => x.GetGuid()).ToArray() : [])
+                    {
+                        Constraint = args.TryGetProperty("constraint", out var constraint) ?
+                            constraint.Deserialize<ProjectNumericConstraint>(LinkedContextBudgeter.Json) : null
+                    }),
                 "project_brain_query" => (object?)ProjectBrainStore.Query(doc.Path,
                     args.TryGetProperty("query", out var query) ? query.GetString()! : "",
                     Number(args, "maxEntries", 24), Number(args, "maxBytes", 8192)) ?? new { available = false },
@@ -52,6 +57,40 @@ internal sealed partial class ProjectAndRenderToolsAdapter(RhinoCadHost host, st
             return new(false, JsonSerializer.Serialize(new { error = ProjectRenderI18n.Text(key, locale), i18nKey = key,
                 published = ex.Data["published"], retained = ex.Data["retained"] }, LinkedContextBudgeter.Json));
         }
+    }
+
+    private ToolCallResult VerifyBrain(RhinoDoc doc, JsonElement args, CancellationToken token)
+    {
+        var metrics = new Dictionary<string, double>(StringComparer.Ordinal);
+        if (args.TryGetProperty("metrics", out var supplied))
+            foreach (var metric in supplied.EnumerateObject())
+                if (!metrics.TryAdd(metric.Name, metric.Value.GetDouble()))
+                    throw new InvalidDataException("project.brainInvalidMetric");
+        var nativeHeight = args.TryGetProperty("objectIds", out var objects);
+        if (nativeHeight)
+        {
+            if (metrics.ContainsKey("max_height_m") || doc.ModelUnitSystem is UnitSystem.None or UnitSystem.Unset or UnitSystem.CustomUnits)
+                throw new InvalidDataException("project.brainInvalidMetric");
+            var scale = RhinoMath.UnitScale(doc.ModelUnitSystem, UnitSystem.Meters);
+            var bounds = BoundingBox.Empty;
+            foreach (var id in objects.EnumerateArray())
+            {
+                token.ThrowIfCancellationRequested();
+                var obj = doc.Objects.FindId(id.GetGuid());
+                if (obj is null || obj.IsDeleted || !obj.Geometry.IsValid)
+                    throw new InvalidDataException("project.brainInvalidMetric");
+                var box = obj.Geometry.GetBoundingBox(true);
+                if (!box.IsValid) throw new InvalidDataException("project.brainInvalidMetric");
+                bounds.Union(box);
+            }
+            var height = (bounds.Max.Z - bounds.Min.Z) * scale;
+            if (!bounds.IsValid || !double.IsFinite(scale) || scale <= 0 || !double.IsFinite(height))
+                throw new InvalidDataException("project.brainInvalidMetric");
+            metrics.Add("max_height_m", height);
+        }
+        token.ThrowIfCancellationRequested();
+        var report = ProjectBrainStore.Verify(doc.Path, metrics, locale, nativeHeight);
+        return new(report.CanAccept, JsonSerializer.Serialize(report, LinkedContextBudgeter.Json));
     }
 
     private static string[] BrainDocuments(JsonElement args) => args.TryGetProperty("documents", out var documents)

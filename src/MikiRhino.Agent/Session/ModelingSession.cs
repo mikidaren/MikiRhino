@@ -19,6 +19,7 @@ public sealed class ModelingSession
 {
     private const int MaximumResponseCharacters = 4 * 1024 * 1024;
     private const int MaximumToolCalls = 64;
+    private const int ProjectContextMaxBytes = 8192;
     // The model receives plain text. Preserve comparison symbols and CJK inside the delimited JSON section.
     private static readonly JsonSerializerOptions ConstraintJson = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
     private readonly Func<ProviderKind, IModelProvider> _resolveProvider;
@@ -137,6 +138,8 @@ public sealed class ModelingSession
         var provider = _resolveProvider(config.Kind);
         if (provider is null || provider.Kind != config.Kind) throw AgentI18n.Error("session.providerMismatch", run.Options.Locale);
         var availableDescriptors = _tools.ListTools();
+        run.HasProjectBrain = availableDescriptors.Any(tool => tool.Name == "project_brain_query" && tool.ReadOnly && !tool.Destructive);
+        run.ProjectQuery = prompt.Length <= 256 ? prompt : prompt[..(char.IsHighSurrogate(prompt[255]) ? 255 : 256)];
         var progressive = run.Options.ProgressiveSkillDiscovery && SkillActivation is not null;
         if (availableDescriptors.Any(tool => progressive && SkillActivationRegistry.IsMetaTool(tool.Name)))
             throw AgentI18n.Error("session.invalidTools", run.Options.Locale);
@@ -163,6 +166,10 @@ public sealed class ModelingSession
             cancellationToken.ThrowIfCancellationRequested();
             var descriptors = SkillActivation?.Filter(availableDescriptors, progressive, run.Options.Locale) ?? availableDescriptors;
             var definitions = BuildDefinitions(descriptors, run.Options.Locale);
+            var freshProject = await ReadProjectContextAsync(run, cancellationToken).ConfigureAwait(false);
+            if (freshProject?.Json != run.ProjectContext?.Json) run.ProjectVerificationPassed = false;
+            run.ProjectContext = freshProject;
+            run.ProjectRefreshRequired = false;
             var request = new ChatCompletionRequest(_projection.CompactHistory(History, run.Options.Locale), system, definitions,
                 run.Options.EnablePromptCaching, run.Options.MaxOutputTokens);
             var response = await ReadResponseAsync(provider, config, request, run, cancellationToken).ConfigureAwait(false);
@@ -178,7 +185,8 @@ public sealed class ModelingSession
                     Workflow.RequestReview(run.Options.ArchitecturalMode);
                     return "completed";
                 }
-                var reminder = Workflow.HasUnresolvedFailures ? "session.repairRequired" : run.NeedsBasis ? "session.basisRequired" : "session.readbackRequired";
+                var reminder = Workflow.HasUnresolvedFailures ? "session.repairRequired" : run.NeedsBasis ? "session.basisRequired" :
+                    NeedsProjectVerification(run) || run.ProjectRefreshRequired ? "session.projectBrainVerifyRequired" : "session.readbackRequired";
                 if (Workflow.HasUnresolvedFailures) run.Meter.RecordRepairReminder(); else run.Meter.RecordContinuationReminder();
                 Add(new(ChatRole.User, [new TextPart(AgentI18n.Text(reminder, run.Options.Locale))]), run, visible: false);
                 continue;
@@ -222,7 +230,56 @@ public sealed class ModelingSession
         return "limitReached";
     }
 
-    private bool CanComplete(RunState run) => !run.NeedsBasis && Workflow.CanComplete(run.Options.ArchitecturalMode);
+    private static bool NeedsProjectVerification(RunState run) => run.ProjectGeometryChanged &&
+        run.ProjectContext is { } context && (context.Conflicts || context.HasContracts && !run.ProjectVerificationPassed);
+
+    private bool CanComplete(RunState run) => !run.NeedsBasis && !run.ProjectRefreshRequired &&
+        !NeedsProjectVerification(run) && Workflow.CanComplete(run.Options.ArchitecturalMode);
+
+    // System-only, bounded data projection. This is not a synthetic assistant tool call or
+    // retained conversation memory; a new request always resolves the currently bound document.
+    private async Task<ProjectRunContext?> ReadProjectContextAsync(RunState run, CancellationToken token)
+    {
+        if (!run.HasProjectBrain) return null;
+        var result = await _tools.InvokeAsync("project_brain_query", JsonSerializer.SerializeToElement(new
+        {
+            query = run.ProjectQuery, maxEntries = 64, maxBytes = ProjectContextMaxBytes
+        }), new(run.Document.DocumentSerial, token)).ConfigureAwait(false);
+        if (!result.Success || Encoding.UTF8.GetByteCount(result.ContentText) > ProjectContextMaxBytes)
+            throw AgentI18n.Error("session.projectBrainUnavailable", run.Options.Locale);
+        using var parsed = JsonDocument.Parse(result.ContentText);
+        var root = parsed.RootElement;
+        if (!root.TryGetProperty("available", out var available) ||
+            available.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+            throw AgentI18n.Error("session.projectBrainUnavailable", run.Options.Locale);
+        if (!available.GetBoolean()) return null;
+        var projectId = root.GetProperty("projectId").GetGuid();
+        var revision = root.GetProperty("revision").GetInt32();
+        if (projectId == Guid.Empty || revision < 1) throw AgentI18n.Error("session.projectBrainUnavailable", run.Options.Locale);
+        var conflicts = root.GetProperty("conflictKeys").GetArrayLength() > 0;
+        var contracts = root.GetProperty("entries").EnumerateArray().Any(row =>
+            row.GetProperty("kind").GetString() is "UserRequirement" or "ConfirmedDecision" &&
+            row.TryGetProperty("constraint", out var constraint) && constraint.ValueKind == JsonValueKind.Object);
+        return new(result.ContentText, projectId, revision, conflicts, contracts);
+    }
+
+    private static bool IsAcceptedProjectReport(ToolCallResult result, ProjectRunContext? context)
+    {
+        if (!result.Success || context is null) return false;
+        try
+        {
+            using var parsed = JsonDocument.Parse(result.ContentText);
+            var root = parsed.RootElement;
+            return root.GetProperty("projectId").GetGuid() == context.ProjectId &&
+                root.GetProperty("revision").GetInt32() == context.Revision &&
+                root.GetProperty("canAccept").GetBoolean() && root.GetProperty("status").GetString() == "PASS" &&
+                root.GetProperty("conflictKeys").GetArrayLength() == 0 &&
+                root.GetProperty("contractChecks").GetArrayLength() > 0 &&
+                root.GetProperty("contractChecks").EnumerateArray().All(check => check.GetProperty("status").GetString() == "PASS");
+        }
+        catch (Exception error) when (error is JsonException or InvalidOperationException or KeyNotFoundException or FormatException)
+        { return false; }
+    }
 
     private async Task<ModelResponse> ReadResponseAsync(IModelProvider provider, ProviderEndpointConfig config,
         ChatCompletionRequest request, RunState run, CancellationToken cancellationToken)
@@ -240,6 +297,15 @@ public sealed class ModelingSession
         if (rules.Length > 0)
             request = request with { SystemPrompt = request.SystemPrompt + "\n" + AgentI18n.Text("session.constraintsPrompt", run.Options.Locale) +
                 "\n" + JsonSerializer.Serialize(rules, ConstraintJson) + "\n[/PINNED DESIGN CONSTRAINTS]" };
+        if (run.ProjectContext is { } project)
+        {
+            // Reject a reflected active credential even if a manually edited manifest bypassed generic redaction.
+            using var projectJson = JsonDocument.Parse(project.Json);
+            if (ReflectsCredential(projectJson.RootElement, apiKey, string.IsNullOrEmpty(apiKey) ? null : JsonSerializer.Serialize(apiKey)[1..^1]))
+                throw AgentI18n.Error("session.projectBrainUnavailable", run.Options.Locale);
+            request = request with { SystemPrompt = request.SystemPrompt + "\n" +
+                AgentI18n.Text("session.projectBrainPrompt", run.Options.Locale) + "\n" + project.Json + "\n[/PROJECT BRAIN DATA]" };
+        }
         var messageBytes = JsonSerializer.SerializeToUtf8Bytes(new { request.SystemPrompt,
             Messages = request.Messages.Select(message => new { message.Role, Content = message.Content.Select(part => (object)part).ToArray() }) }).LongLength;
         var schemaBytes = JsonSerializer.SerializeToUtf8Bytes(request.Tools).LongLength;
@@ -346,6 +412,8 @@ public sealed class ModelingSession
             run.NeedsBasis = true;
             return CompleteTool(tool, new(false, AgentI18n.Text("session.basisRequired", run.Options.Locale)), null, run);
         }
+        if (modifying && run.ProjectContext?.Conflicts == true)
+            return CompleteTool(tool, new(false, AgentI18n.Text("session.projectBrainConflict", run.Options.Locale)), null, run);
         var approvedBasis = Workflow.Basis;
         var approvedPlan = Workflow.Steps.ToArray();
         if (requiresApproval && !await ApproveAsync(descriptor!.Destructive ? ApprovalKind.DestructiveChange : ApprovalKind.ToolWrite,
@@ -359,6 +427,17 @@ public sealed class ModelingSession
         {
             run.NeedsBasis = true;
             return CompleteTool(tool, new(false, AgentI18n.Text("session.basisChanged", run.Options.Locale)), null, run);
+        }
+        if (modifying && run.HasProjectBrain)
+        {
+            // Recheck after the approval wait. Do not execute a plan from a stale project revision.
+            var current = await ReadProjectContextAsync(run, cancellationToken).ConfigureAwait(false);
+            if (current?.Json != run.ProjectContext?.Json)
+            {
+                run.ProjectRefreshRequired = true;
+                run.ProjectVerificationPassed = false;
+                return CompleteTool(tool, new(false, AgentI18n.Text("session.projectBrainChanged", run.Options.Locale)), null, run);
+            }
         }
         run.Events.ToolStarted?.Invoke(tool.Id, tool.Name);
         run.Meter.RecordToolDispatch();
@@ -380,10 +459,17 @@ public sealed class ModelingSession
             }
             else
             {
-                if (modifying) Workflow.InvalidateReadback();
+                if (modifying)
+                {
+                    Workflow.InvalidateReadback();
+                    run.ProjectGeometryChanged = true;
+                    run.ProjectVerificationPassed = false;
+                }
                 invoked = true;
                 result = await _tools.InvokeAsync(tool.Name, arguments, new(run.Document.DocumentSerial, cancellationToken)).ConfigureAwait(false);
                 operationId = Workflow.RecordOperation(tool.Name, !modifying, result.Success);
+                if (tool.Name == "project_brain_verify")
+                    run.ProjectVerificationPassed = IsAcceptedProjectReport(result, run.ProjectContext);
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -520,6 +606,7 @@ public sealed class ModelingSession
 
     private sealed record ModelResponse(string Id, string Text, IReadOnlyList<ToolUsePart> Tools, IReadOnlyList<string> TextChunks);
     private sealed record ToolOutcome(ToolCallResult Result, bool Declined = false);
+    private sealed record ProjectRunContext(string Json, Guid ProjectId, int Revision, bool Conflicts, bool HasContracts);
     private sealed class RunState(ModelingRunOptions options, ModelingSessionEvents events, DocumentSnapshot document)
     {
         public ModelingRunOptions Options { get; } = options;
@@ -531,6 +618,12 @@ public sealed class ModelingSession
         public List<string> PendingImages { get; } = [];
         public bool InToolBatch { get; set; }
         public bool NeedsBasis { get; set; }
+        public bool HasProjectBrain { get; set; }
+        public string ProjectQuery { get; set; } = "";
+        public ProjectRunContext? ProjectContext { get; set; }
+        public bool ProjectRefreshRequired { get; set; }
+        public bool ProjectGeometryChanged { get; set; }
+        public bool ProjectVerificationPassed { get; set; }
     }
 
     private sealed class ToolFragments
