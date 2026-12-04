@@ -51,6 +51,7 @@ public sealed class ProjectManifestStore(string root)
             if (!(link.Kind == LinkKind.Model3dm && ext == ".3dm" ||
                 link.Kind == LinkKind.ReferenceImage && ext is ".png" or ".jpg" or ".jpeg" or ".webp" or ".bmp" or ".tif" or ".tiff")) throw Invalid();
         }
+        if (manifest.Brain is not null) ProjectBrainStore.Validate(root, manifest.Brain);
         return manifest;
     }
 

@@ -14,6 +14,33 @@ public static class ProjectAndRenderToolDefinitions
             return new(name, ProjectRenderI18n.Text(name, locale), schema.RootElement.Clone(), readOnly, destructive);
         }
         return [
+            // Local versioned metadata writes use ordinary approval: automatic in YOLO, interactive otherwise.
+            Tool("project_brain_initialize", """
+                {"documents":{"type":"array","maxItems":63,"uniqueItems":true,"items":{"type":"string","maxLength":2048}}}
+                """, "[]", readOnly: false, destructive: false),
+            Tool("project_brain_add_documents", """
+                {"projectId":{"type":"string","format":"uuid"},"expectedRevision":{"type":"integer","minimum":1},
+                 "documents":{"type":"array","minItems":1,"maxItems":64,"uniqueItems":true,"items":{"type":"string","maxLength":2048}}}
+                """, """["projectId","expectedRevision","documents"]""", readOnly: false, destructive: false),
+            Tool("project_brain_record", """
+                {"projectId":{"type":"string","format":"uuid"},"expectedRevision":{"type":"integer","minimum":1},
+                 "key":{"type":"string","maxLength":64},"kind":{"type":"string","enum":["UserRequirement","AiAssumption","ConfirmedDecision"]},
+                 "label":{"type":"string","maxLength":100},"value":{"type":"string","maxLength":180},
+                 "unit":{"type":"string","minLength":0,"maxLength":24},"source":{"type":"string","maxLength":100},
+                 "scope":{"type":"string","enum":["project","document"]},
+                 "supersedes":{"type":"array","maxItems":64,"uniqueItems":true,"items":{"type":"string","format":"uuid"}},
+                 "constraint":{"type":"object","additionalProperties":false,"required":["metric","op","threshold"],"properties":{
+                    "metric":{"type":"string","enum":["max_height_m","floor_height_m","floor_count","max_far","max_coverage_ratio","min_clearance_m","custom"]},
+                    "op":{"type":"string","enum":["<=",">=","==","<",">"]},"threshold":{"type":"number"}}}}
+                """, """["projectId","expectedRevision","key","kind","label","value","source","scope"]""", readOnly: false, destructive: false),
+            Tool("project_brain_query", """
+                {"query":{"type":"string","minLength":0,"maxLength":256},"maxEntries":{"type":"integer","minimum":1,"maximum":64},
+                 "maxBytes":{"type":"integer","minimum":256,"maximum":32768}}
+                """, "[]", readOnly: true),
+            Tool("project_brain_verify", """
+                {"metrics":{"type":"object","maxProperties":64,"additionalProperties":{"type":"number"}},
+                 "objectIds":{"type":"array","minItems":1,"maxItems":500,"uniqueItems":true,"items":{"type":"string","format":"uuid"}}}
+                """, "[]", readOnly: true),
             Tool("project_link_files", """
                 {"action":{"type":"string","enum":["add","remove"]},"id":{"type":"string","maxLength":100},"relativePath":{"type":"string","maxLength":2048},
                  "kind":{"type":"string","enum":["Model3dm","ReferenceImage"]},"roleNote":{"type":"string","maxLength":1024}}
