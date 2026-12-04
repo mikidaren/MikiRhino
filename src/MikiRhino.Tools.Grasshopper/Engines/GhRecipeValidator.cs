@@ -21,7 +21,8 @@ public sealed partial class GhRecipeValidator(GhComponentCatalog? catalog = null
         GhRecipeValidationResult Result() => new(errors.Count == 0, errors, warnings);
         if (recipe is null || recipe.RecipeVersion != "1.0") Error("gh.recipe.version");
         if (recipe?.Nodes is not { Count: > 0 and <= MaximumNodes } || recipe.Wires is not { Count: <= MaximumWires }
-            || recipe.EffectiveStages.Count is < 1 or > MaximumNodes || recipe.BakeTargets?.Count > MaximumNodes)
+            || recipe.EffectiveStages.Count is < 1 or > MaximumNodes || recipe.BakeTargets?.Count > MaximumNodes ||
+            recipe.Contracts?.Count > 16)
         {
             Error("gh.recipe.count");
             return Result();
@@ -121,6 +122,24 @@ public sealed partial class GhRecipeValidator(GhComponentCatalog? catalog = null
                 || !definition.Outputs.Any(p => p.PortName == target.OutputName)
                 || !Text(target.LayerName, 256) || target.DisplayColorHex is { } color && !Color(color)
                 || !baked.Add((target.NodeId, target.OutputName))) Error("gh.recipe.bake");
+
+        var contractIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var contract in recipe.Contracts ?? [])
+        {
+            bool HasControl(string name) => recipe.Nodes.Any(n => n.NickName == name && n.Slider is not null);
+            if (contract is null || !Slug(contract.Id) || !contractIds.Add(contract.Id) ||
+                !baked.Any(t => t.Item1 == contract.NodeId) ||
+                !(contract.Kind switch
+                {
+                    "floor-count" => contract.OtherNodeId is null && contract.MinimumM is null && HasControl("floor_count"),
+                    "solid-breps" => contract.OtherNodeId is null && contract.MinimumM is null,
+                    "height" => contract.OtherNodeId is null && contract.MinimumM is null &&
+                        HasControl("floor_count") && HasControl("floor_height_m") && HasControl("tolerance_m"),
+                    "core-clearance" => contract.OtherNodeId is { } other && other != contract.NodeId &&
+                        baked.Any(t => t.Item1 == other) && contract.MinimumM is >= 0 and <= 100,
+                    _ => false
+                })) Error("gh.recipe.bake", contract?.NodeId);
+        }
 
         foreach (var id in nodes.Keys.Order(StringComparer.Ordinal))
         {

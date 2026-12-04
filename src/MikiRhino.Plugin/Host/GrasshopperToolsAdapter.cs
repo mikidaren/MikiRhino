@@ -143,6 +143,43 @@ internal sealed partial class GrasshopperToolsAdapter(RhinoCadHost host, string 
     {
         host.BoundDocument();
         cancellationToken.ThrowIfCancellationRequested();
+        if (skill is { Id: "twisted-tower", Scope: SkillScope.BuiltIn, ReadOnly: false })
+        {
+            var source = GrasshopperParametricSkillSource.Read(skill,
+                Path.GetDirectoryName(typeof(GrasshopperToolsAdapter).Assembly.Location)!, locale)
+                ?? throw Error("gh.graphUnmanaged");
+            var canvas = Builder()?.Canvas;
+            var active = canvas is null ? null : GetOptional(canvas, "Document");
+            var graphPath = active is null ? null : ReadGraph(active).DefinitionPath;
+            if (!string.Equals(graphPath, source.ArchivePath, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+            {
+                var archived = new GhxGraphParser().Parse(source.Archive, locale) with
+                    { RuntimeId = "packaged-prototype", DefinitionPath = source.ArchivePath };
+                var prototypeBinding = new GhSkillParameterBinder().Bind(skill, arguments, archived, locale);
+                if (prototypeBinding.Patches.Any(p => !p.ClampedOrValid))
+                    return Result(false, new { applied = false, patches = prototypeBinding.Patches });
+                var values = prototypeBinding.Patches.ToDictionary(p => p.InstanceGuid!.Value, p => p.Value!.Value);
+                var recipe = source.Plan.Recipe with { Nodes = source.Plan.Nodes.Select(n =>
+                {
+                    if (!values.TryGetValue(n.InstanceGuid, out var value)) return n.Node;
+                    return n.Node.Component switch
+                    {
+                        "NumberSlider" => n.Node with { Slider = n.Node.Slider! with { Value = value.GetDouble() } },
+                        "Panel" => n.Node with { PanelText = value.GetString() },
+                        "BooleanToggle" => n.Node with { ToggleValue = value.GetBoolean() },
+                        _ => throw Error("gh.skill.invalid")
+                    };
+                }).ToArray() };
+                source.RequireUnchanged(locale);
+                if (canvas is null)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    RhinoApp.RunScript("_Grasshopper", false);
+                    host.BoundDocument();
+                }
+                return BuildGraph(JsonSerializer.SerializeToElement(new { recipe, openInLiveGh = true }, GhRecipeJson.Options), cancellationToken);
+            }
+        }
         var document = ActiveDocument();
         var graph = ReadGraph(document);
         var binding = new GhSkillParameterBinder().Bind(skill, arguments, graph, locale);

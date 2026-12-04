@@ -64,6 +64,17 @@ internal sealed partial class GrasshopperToolsAdapter
             if (new GhParameterPatchPlanner().Plan(current, sliders.Select(control =>
                 new GhParameterRequest(control.InstanceGuid.ToString("D"), control.CurrentValue)).ToArray(), locale: locale).Any(patch => !patch.ClampedOrValid))
                 throw Error("gh.graphUnmanaged");
+            if (skill.Id == "twisted-tower")
+            {
+                // Typed choices are checked against the actual live values as well as
+                // the patch request. Adoption cannot bless an out-of-contract panel.
+                var optionNames = new[] { "footprint_shape", "twist_profile", "include_balustrades", "include_core_podium_crown" };
+                var observedOptions = current.Parameters.Where(control => optionNames.Contains(control.NickName, StringComparer.Ordinal))
+                    .ToDictionary(control => control.NickName, control => control.CurrentValue, StringComparer.Ordinal);
+                if (observedOptions.Count != optionNames.Length ||
+                    new GhSkillParameterBinder().Bind(skill, JsonSerializer.SerializeToElement(observedOptions), current, locale)
+                        .Patches.Any(patch => !patch.ClampedOrValid)) throw Error("gh.graphUnmanaged");
+            }
             if (solved)
             {
                 if (current.Diagnostics.Any(diagnostic => diagnostic.Level == GhDiagnosticLevel.Error)) throw Error("gh.solveFailed");
@@ -116,8 +127,15 @@ internal sealed partial class GrasshopperToolsAdapter
                 if (bytes > 8 * 1024 * 1024) throw Error("gh.graphTooLarge");
                 var script = component == GhComponentCatalog.Standard.Components["Python3Script"].TypeGuid
                     ? GrasshopperScriptSource.Open(obj, locale).SourceHash : null;
+                var node = plan.Nodes.FirstOrDefault(n => n.InstanceGuid == id)?.Node;
+                var mutableOption = plan.Recipe.Name == "Twisted Tower" ? node switch
+                {
+                    { Id: "input_footprint_shape" or "input_twist_profile", Component: "Panel" } => "UserText",
+                    { Id: "input_include_balustrades" or "input_include_core_podium_crown", Component: "BooleanToggle" } => "ToggleValue",
+                    _ => null
+                } : null;
                 result.Add(new(id, component, obj.GetType().FullName!, GrasshopperParametricSkillState.Fingerprint(xml,
-                    component == GhComponentCatalog.Standard.Components["NumberSlider"].TypeGuid), script));
+                    component == GhComponentCatalog.Standard.Components["NumberSlider"].TypeGuid, mutableOption), script));
             }
             finally { (chunk as IDisposable)?.Dispose(); }
         }
