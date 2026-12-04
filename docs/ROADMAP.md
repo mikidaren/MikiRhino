@@ -78,3 +78,30 @@
 
 ### Milestone 10 — Optional Visual AI Rendering (Post-v1.0 Backlog — Deprioritized by Product Owner)
 - [ ] **S10-01 (`/render` Dual-Mode AI Rendering)**: BYOK AI architectural image rendering (Gemini Image / OpenAI Image / local ComfyUI) from viewport depth/clay/line captures + interactive before/after split slider.
+
+
+### Sprint 11 — Native production workflow baseline
+- [x] S11-01: default YOLO, GH revision and schema fixes, OSM fallbacks (PR #72).
+- [ ] S11-02: native PBR, named cameras, OSM road surfaces and high-detail twisted tower. Existing development branch; do not duplicate. Inspected head `9b61a0e` is not integrated at the baseline of this roadmap update.
+
+### Milestone 11 — AI-Native Design Studio (Sprints 12–14; planned, implementation pending)
+Core principle: AI creates design logic; parametric engines generate geometry; deterministic engines verify results; architects retain final design authority.
+- [ ] **S12-01** — Dynamic GH component registry ([#73](https://github.com/mikidaren/MikiRhino/issues/73); [draft PR #82](https://github.com/mikidaren/MikiRhino/pull/82)).
+- [ ] **S12-02** — Protected incremental GH editing ([#74](https://github.com/mikidaren/MikiRhino/issues/74); [draft PR #81](https://github.com/mikidaren/MikiRhino/pull/81)).
+- [ ] **S13-01** — Persistent Miki LiveModel ([#75](https://github.com/mikidaren/MikiRhino/issues/75); [draft PR #80](https://github.com/mikidaren/MikiRhino/pull/80)).
+- [ ] **S14-01** — Local-first Miki Project Brain ([#76](https://github.com/mikidaren/MikiRhino/issues/76); [draft PR #79](https://github.com/mikidaren/MikiRhino/pull/79)).
+- [ ] **S14-02** — Open Miki Skills Studio ([#77](https://github.com/mikidaren/MikiRhino/issues/77); [draft PR #78](https://github.com/mikidaren/MikiRhino/pull/78)).
+
+Sequence: S11-02 owner integration precedes shared GH recipe/validator/bake modifications. S12-01 and S12-02 coordinate shared files; S13-01 depends on S12-02 and S11-02, with S12-01 for dynamic components. S14-01 can proceed independently; full S14-02 depends on S13-01, S14-01 and S12-01. Initial draft branches contain specifications only; rebase or explicitly stack on prerequisites before implementation. No automatic merges.
+
+Exit gate: five flagship case workflows, dual Rhino 8.30/9 UAT, existing Ubuntu and Windows CI, zero build warnings/errors, UI gzip <70 KB, packaging, no mandatory new dependency and no Python workaround. See [benchmark acceptance plan](reference/S12-14-AEC-ACCEPTANCE.md).
+
+### Milestone 12 — Advanced architectural design workspace (Sprints 15–19; backlog only)
+| Sprint | Planned capability | Product mechanism reference |
+|---|---|---|
+| 15 | Architectural floor plans, unit library and site capacity | Finch, TestFit |
+| 16 | Pareto multi-objective search and real-time building performance | Wallacei, Autodesk Forma |
+| 17 | Design versions, object-level diffs, branching and restoration | Speckle |
+| 18 | Optional RhinoAI interoperability, GH2 and macOS | McNeel RhinoAI |
+| 19 | Open skills community and optional team collaboration | Reer |
+Do not implement this backlog during Sprints 12–14. See [RhinoAI source audit](reference/RHINOAI-INTEROP-AUDIT-20261204.md) and [S18-01 candidate spec](specs/S18-01-rhinoai-optional-interop-candidate.md). No new mandatory runtime coupling.

@@ -118,3 +118,19 @@ The plugin remains `net8.0-windows`, and `build-yak.ps1` produces Windows packag
 - Built with Vite + TypeScript into a single self-contained `ui/dist/index.html` embedded in `MikiRhino.Plugin`.
 - Communicates over a strictly typed JSON message envelope (`request` / `event` / `response`) with zero credential leakage and full `en` / `zh-CN` localization.
 - The same WebView stays inside the docked panel throughout a run. Synchronous CAD commits do not pump UI messages into an open Undo record; streaming and approval waits leave viewport navigation available.
+
+
+## 5. Proposed AI-Native Design Studio extensions (Sprints 12–14; not implemented)
+The existing five-layer boundary remains authoritative. These are additive design contracts, not claims of delivered runtime capabilities.
+
+| Capability | Domain ownership | Host/UI boundary |
+|---|---|---|
+| S12-01 | Existing Grasshopper catalog, recipe validator and compiler with injected descriptor resolver | Plugin owns GH SDK discovery; bounded read-only registry exposed to Agent/MCP |
+| S12-02 | Existing patch plan, scope validation, immutable protected-state fingerprints | Plugin owns targeted patch, checkpoint, UI-thread solve, rollback and readback; existing Workbench |
+| S13-01 | Versioned LiveModel recipe, parameter schema, output-role and revision metadata | Plugin persists document-owned metadata and regenerates changed geometry through existing transactions; existing parameter deck |
+| S14-01 | Project manifest, constraint store, decision/source provenance and bounded retrieval | Existing local project store, explicit project/document binding, safe path and atomic writes |
+| S14-02 | Skill parser/catalog/exporter with versioned native workflow bundles | Existing Skills Drawer and shared tool registry; explicit trust and consent for imports |
+
+No second GH compiler, no GH SDK reference in pure domain assemblies, no direct UI bypass of native tools, no cloud/DB/account requirement. Keep raw project text out of global prompts; select relevant source-linked entries only. Local plugin discovery does not authorize execution. Unknown type/port or changed dependency fingerprints fail closed. Protection applies to structural state and affected downstream outputs; do not silently change protected content. Model edits and native undo must restore linked metadata together with geometry. Document and GH revision checks must apply equally to internal Agent and external authenticated MCP calls. Default YOLO does not override explicit trust, destructive external-file consent or identity/transaction checks.
+
+Persistent identity (project/document/model/object role) is distinct from runtime Rhino serial, GH document identity and edit revision. All mutations must be bound to the correct open document; no implicit active-document fallback. Do not hold Rhino undo records across LLM calls. Keep UI single-button/minimal, reuse Workbench, parameter deck, project constraint surface and Skills Drawer; gzip <70 KB, en/zh-CN parity. No official RhinoAI assembly/reflection dependency; S18 is a separately reviewed optional interoperability boundary only.
