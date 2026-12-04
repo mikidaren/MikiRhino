@@ -3,7 +3,7 @@ id: project-brain
 name: Project Brain
 nameZh: 项目记忆
 version: 1.0.0
-slashCommand: /project
+slashCommand: /project-brain
 description: Recover local project requirements and verify structured design contracts.
 descriptionZh: 恢复本地项目要求并校验结构化设计契约。
 executionMode: prompt
