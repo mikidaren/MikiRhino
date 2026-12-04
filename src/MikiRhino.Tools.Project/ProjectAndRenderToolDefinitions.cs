@@ -14,14 +14,14 @@ public static class ProjectAndRenderToolDefinitions
             return new(name, ProjectRenderI18n.Text(name, locale), schema.RootElement.Clone(), readOnly, destructive);
         }
         return [
-            // Metadata writes are outside CAD Undo, so ReadOnly+Destructive deliberately requests explicit consent in both clients.
+            // Local versioned metadata writes use ordinary approval: automatic in YOLO, interactive otherwise.
             Tool("project_brain_initialize", """
                 {"documents":{"type":"array","maxItems":63,"uniqueItems":true,"items":{"type":"string","maxLength":2048}}}
-                """, "[]", readOnly: true, destructive: true),
+                """, "[]", readOnly: false, destructive: false),
             Tool("project_brain_add_documents", """
                 {"projectId":{"type":"string","format":"uuid"},"expectedRevision":{"type":"integer","minimum":1},
                  "documents":{"type":"array","minItems":1,"maxItems":64,"uniqueItems":true,"items":{"type":"string","maxLength":2048}}}
-                """, """["projectId","expectedRevision","documents"]""", readOnly: true, destructive: true),
+                """, """["projectId","expectedRevision","documents"]""", readOnly: false, destructive: false),
             Tool("project_brain_record", """
                 {"projectId":{"type":"string","format":"uuid"},"expectedRevision":{"type":"integer","minimum":1},
                  "key":{"type":"string","maxLength":64},"kind":{"type":"string","enum":["UserRequirement","AiAssumption","ConfirmedDecision"]},
@@ -29,7 +29,7 @@ public static class ProjectAndRenderToolDefinitions
                  "unit":{"type":"string","minLength":0,"maxLength":24},"source":{"type":"string","maxLength":100},
                  "scope":{"type":"string","enum":["project","document"]},
                  "supersedes":{"type":"array","maxItems":64,"uniqueItems":true,"items":{"type":"string","format":"uuid"}}}
-                """, """["projectId","expectedRevision","key","kind","label","value","source","scope"]""", readOnly: true, destructive: true),
+                """, """["projectId","expectedRevision","key","kind","label","value","source","scope"]""", readOnly: false, destructive: false),
             Tool("project_brain_query", """
                 {"query":{"type":"string","minLength":0,"maxLength":256},"maxEntries":{"type":"integer","minimum":1,"maximum":64},
                  "maxBytes":{"type":"integer","minimum":256,"maximum":32768}}

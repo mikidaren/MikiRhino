@@ -336,8 +336,9 @@ public sealed class ModelingSession
         var requiresApproval = !internalTool && descriptor is not null &&
             (descriptor.Destructive || ProjectWorkflow.IsModifyingTool(tool.Name, descriptor.ReadOnly));
         // Approved project metadata and IFC file writes do not edit document geometry.
-        var metadataOnly = tool.Name is "openbim_export_ifc" or "project_brain_initialize" or "project_brain_add_documents" or "project_brain_record";
-        var modifying = requiresApproval && !(metadataOnly && descriptor!.ReadOnly);
+        var metadataOnly = tool.Name is "project_brain_initialize" or "project_brain_add_documents" or "project_brain_record" ||
+            tool.Name == "openbim_export_ifc" && descriptor?.ReadOnly == true;
+        var modifying = requiresApproval && !metadataOnly;
         if (descriptor is null && !internalTool)
             return CompleteTool(tool, new(false, AgentI18n.Text("session.unknownTool", run.Options.Locale)), null, run);
         if (modifying && run.Options.ArchitecturalMode && (!Workflow.IsBasisApproved(Workflow.Basis) || Workflow.Steps.Count == 0))

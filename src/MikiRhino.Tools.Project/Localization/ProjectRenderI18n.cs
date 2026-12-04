@@ -6,13 +6,13 @@ public static class ProjectRenderI18n
     {
         var words = key switch
         {
-            "project_brain_initialize" => ("Initialize a local project for the current saved model and explicitly listed relative .3dm files. Requires user approval; never infer membership from a shared folder.", "为当前已保存模型和明确列出的相对 .3dm 文件初始化本地项目。须经用户批准，不根据同一目录推断成员关系。"),
-            "project_brain_add_documents" => ("Explicitly add existing relative model files to this project using its current ID and revision. Requires approval.", "使用当前项目 ID 和版本明确添加已有相对模型文件，须经批准。"),
-            "project_brain_record" => ("Record a source-linked requirement, assumption or confirmed decision after explicit approval. Query first for the project ID/revision. Use the same stable key and explicit superseded IDs to resolve conflicts. Never claim an AI assertion is a computed observation.", "经明确批准记录带来源的要求、假设或已确认决策。先查询项目 ID 和版本；使用相同稳定键及明确替代的条目 ID 处理冲突，不得将 AI 推断称为计算结果。"),
+            "project_brain_initialize" => ("Initialize a local project for the current saved model and explicitly listed relative .3dm files. Follows the active approval mode; never infer membership from a shared folder.", "为当前已保存模型和明确列出的相对 .3dm 文件初始化本地项目。遵循当前审批模式，不根据同一目录推断成员关系。"),
+            "project_brain_add_documents" => ("Explicitly add existing relative model files to this project using its current ID and revision. Follows the active approval mode.", "使用当前项目 ID 和版本明确添加已有相对模型文件，遵循当前审批模式。"),
+            "project_brain_record" => ("Record a source-linked requirement, assumption or confirmed decision under the active approval mode. Record confirmed facts only when the user actually confirmed them; otherwise record an assumption. Query first for the project ID/revision. Use the same stable key and explicit superseded IDs to resolve conflicts. Never claim an AI assertion is a computed observation.", "按当前审批模式记录带来源的要求、假设或决策。仅将用户确实确认的内容标记为已确认，否则记录为假设。先查询项目 ID 和版本；使用相同稳定键及明确替代的条目 ID 处理冲突，不得将 AI 推断称为计算结果。"),
             "project_brain_query" => ("Read current project knowledge for this explicitly bound document, with all active confirmed requirements and decisions, conflict keys, and relevant assumptions under a byte budget. Query before using project requirements.", "在字节预算内读取当前明确绑定文档的项目知识，包括全部生效的已确认要求与决策、冲突键及相关假设。使用项目要求前先查询。"),
             "project.brainAlreadyBound" => ("A project boundary already exists. Inspect membership before creating or adding documents.", "已存在项目边界，请先检查成员关系再创建或添加文件。"),
             "project.brainNotBound" => ("This saved document is not an explicitly registered project member.", "当前已保存文档尚未明确登记为项目成员。"),
-            "project.brainStale" => ("Project ID or revision changed. Query current project knowledge and retry with explicit approval.", "项目 ID 或版本已变化。请查询当前知识并重新批准操作。"),
+            "project.brainStale" => ("Project ID or revision changed. Query current project knowledge and retry under the active approval mode.", "项目 ID 或版本已变化。请查询当前知识并按当前审批模式重试。"),
             "project.brainInvalid" => ("Project knowledge, source, membership or supersession is invalid. Review the local project manifest.", "项目知识、来源、成员关系或替代关系无效，请核对本地项目清单。"),
             "project.brainBudget" => ("The requested context budget cannot contain all confirmed project requirements. Increase the budget; none were silently omitted.", "请求的上下文预算不足以容纳全部已确认项目要求，请增加预算；没有静默省略任何要求。"),
             "project.brainUnverified" => ("Computed observations require verified native readback; model assertions cannot create them.", "计算结果必须来自已验证的原生读回，不能由模型推断创建。"),

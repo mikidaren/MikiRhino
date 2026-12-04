@@ -109,16 +109,16 @@ public sealed class ProjectBrainStoreTests : IDisposable
     }
 
     [Fact]
-    public void MetadataWritesRequestExplicitConsentAndRejectUnknownFields()
+    public void MetadataWritesUseOrdinaryApprovalAndRejectUnknownFields()
     {
         var tools = ProjectAndRenderToolDefinitions.ForLocale();
         foreach (var name in new[] { "project_brain_initialize", "project_brain_add_documents", "project_brain_record" })
         {
-            var tool = Assert.Single(tools.Where(t => t.Name == name));
-            Assert.True(tool.ReadOnly);
-            Assert.True(tool.Destructive);
+            var tool = Assert.Single(tools, t => t.Name == name);
+            Assert.False(tool.ReadOnly);
+            Assert.False(tool.Destructive);
         }
-        var query = Assert.Single(tools.Where(t => t.Name == "project_brain_query"));
+        var query = Assert.Single(tools, t => t.Name == "project_brain_query");
         Assert.True(query.ReadOnly);
         Assert.False(query.Destructive);
         Assert.True(ToolArgumentValidator.IsValid(JsonSerializer.SerializeToElement(new { query = "height" }), query.Parameters));

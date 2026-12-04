@@ -46,7 +46,7 @@ public static class ProjectBrainStore
         return Identity(result.Brain!);
     }
 
-    // The host exposes this only behind the existing explicit approval gate. Computed observations
+    // The host exposes this under the active approval mode. Computed observations
     // must eventually enter through an independently verified native readback, not model assertions.
     public static ProjectBrainWriteResult Record(string documentPath, Guid projectId, int expectedRevision, ProjectBrainDraft draft)
     {
