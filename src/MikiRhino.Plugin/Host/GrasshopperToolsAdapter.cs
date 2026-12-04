@@ -171,12 +171,6 @@ internal sealed partial class GrasshopperToolsAdapter(RhinoCadHost host, string 
                     };
                 }).ToArray() };
                 source.RequireUnchanged(locale);
-                if (canvas is null)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    RhinoApp.RunScript("_Grasshopper", false);
-                    host.BoundDocument();
-                }
                 return BuildGraph(JsonSerializer.SerializeToElement(new { recipe, openInLiveGh = true }, GhRecipeJson.Options), cancellationToken);
             }
         }

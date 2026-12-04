@@ -43,8 +43,17 @@ internal sealed partial class GrasshopperToolsAdapter
             : (bool?)null;
         var builder = Builder();
         var canvas = builder?.Canvas;
-        if (requested is true && canvas is null) throw Error("gh.liveUnavailable");
-        var live = requested != false && canvas is not null;
+        if (requested != false && canvas is null)
+        {
+            token.ThrowIfCancellationRequested();
+            RhinoApp.RunScript("_Grasshopper", false);
+            host.BoundDocument();
+            token.ThrowIfCancellationRequested();
+            builder = Builder();
+            canvas = builder?.Canvas;
+            if (canvas is null) throw Error("gh.liveUnavailable");
+        }
+        var live = requested != false;
         recipe = ResolveBindings(recipe);
         var compiler = new GhGraphCompiler();
         var layout = new GhAutoLayoutEngine().Layout(recipe);
@@ -231,7 +240,8 @@ internal sealed partial class GrasshopperToolsAdapter
                     var removed = beforeCad.Keys.Except(afterCad.Keys).Order().ToArray();
                     ToolCallResult Report(string? diagnostic) => Result(true, new { liveApplied = true, compiled = true,
                         patched = old is not null, ghDocumentId = runtime, exportPath = path, nodeCount = plan.Nodes.Count,
-                        wireCount = plan.Wires.Count, warnings, graph, finalizationDiagnostic = diagnostic })
+                        wireCount = plan.Wires.Count, warnings, graph, bakeTargets = plan.Recipe.BakeTargets ?? [],
+                        contracts = plan.Recipe.Contracts ?? [], finalizationDiagnostic = diagnostic })
                         with { CreatedIds = ids, ModifiedIds = changed, DeletedIds = removed };
                     finalizationReceipt = Report("gh.finalizationFailed");
                     return (Report(null), finalizationReceipt);

@@ -77,7 +77,12 @@ internal sealed partial class SiteToolsAdapter(RhinoCadHost host, IPreviewCondui
         catch (Exception error)
         {
             var key = error.Data["i18nKey"] as string ?? "site.host.failed";
-            return Result(false, new { error = Message(key), i18nKey = key });
+            return Result(false, new { error = Message(key), i18nKey = key, detail = new
+            {
+                endpointHost = error.Data["endpointHost"] as string,
+                statusCode = error.Data["statusCode"] is int status ? (int?)status : null,
+                failureStage = error.Data["failureStage"] as string ?? "import"
+            } });
         }
     }
 

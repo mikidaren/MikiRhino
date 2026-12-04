@@ -1,4 +1,5 @@
 using System.Net;
+using System.IO.Compression;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -13,13 +14,13 @@ public sealed class OsmSiteFetcherTests
     private static readonly SiteOrigin Origin = new(48.137, 11.575, 2500);
 
     [Fact]
-    public void ProductionTransportDisablesRedirectsProxiesCookiesAndCompression()
+    public void ProductionTransportUsesSystemProxyAndBoundedCompressionWithoutRedirectsOrCookies()
     {
         using var handler = OsmSiteFetcher.CreateHttpHandler();
         Assert.False(handler.AllowAutoRedirect);
-        Assert.False(handler.UseProxy);
+        Assert.True(handler.UseProxy);
         Assert.False(handler.UseCookies);
-        Assert.Equal(DecompressionMethods.None, handler.AutomaticDecompression);
+        Assert.Equal(DecompressionMethods.GZip | DecompressionMethods.Deflate, handler.AutomaticDecompression);
     }
 
     [Theory]
@@ -43,6 +44,7 @@ public sealed class OsmSiteFetcherTests
         var handler = new FakeHandler(async (request, cancellationToken) =>
         {
             Assert.Equal(HttpMethod.Post, request.Method);
+            Assert.Contains("MikiRhino/1.0", request.Headers.UserAgent.ToString(), StringComparison.Ordinal);
             Assert.Equal("https://example.com/interpreter", request.RequestUri!.AbsoluteUri);
             Assert.Equal("application/x-www-form-urlencoded", request.Content!.Headers.ContentType!.MediaType);
             var payload = Uri.UnescapeDataString(await request.Content.ReadAsStringAsync(cancellationToken));
@@ -68,6 +70,9 @@ public sealed class OsmSiteFetcherTests
         using var fetcher = new OsmSiteFetcher(handler);
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => fetcher.FetchAsync(Origin, "https://example.com/interpreter"));
         Assert.Equal(key, error.Data["i18nKey"]);
+        Assert.Equal((int)status, error.Data["statusCode"]);
+        Assert.Equal("custom", error.Data["endpointHost"]);
+        Assert.Equal("http", error.Data["failureStage"]);
         Assert.DoesNotContain("SECRET", error.ToString(), StringComparison.Ordinal);
         Assert.False(content.Read);
         Assert.Equal(1, handler.Requests);
@@ -168,14 +173,61 @@ public sealed class OsmSiteFetcherTests
     }
 
     [Fact]
-    public async Task RejectsCompressedResponseWithoutReadingPotentialExpansion()
+    public async Task UnsupportedCompressionIsRejectedWithoutOpeningBody()
     {
         var content = new ForbiddenContent();
-        content.Headers.ContentEncoding.Add("gzip");
+        content.Headers.ContentEncoding.Add("unknown");
         using var fetcher = new OsmSiteFetcher(new FakeHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content })));
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => fetcher.FetchAsync(Origin));
         Assert.Equal("site.fetchFailed", error.Data["i18nKey"]);
+        Assert.Equal("encoding", error.Data["failureStage"]);
         Assert.False(content.Read);
+    }
+
+    [Fact]
+    public async Task GzipPayloadIsParsedAndExpansionRemainsBounded()
+    {
+        static HttpContent Compressed(byte[] bytes)
+        {
+            using var output = new MemoryStream();
+            using (var gzip = new GZipStream(output, CompressionLevel.Fastest, leaveOpen: true)) gzip.Write(bytes);
+            var content = new ByteArrayContent(output.ToArray());
+            content.Headers.ContentEncoding.Add("gzip");
+            return content;
+        }
+
+        var valid = Compressed(Encoding.UTF8.GetBytes(OsmSiteParserTests.Fixture("sample-overpass.json")));
+        using var fetcher = new OsmSiteFetcher(new FakeHandler((_, _) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = valid })));
+        Assert.Equal(3, (await fetcher.FetchAsync(Origin)).Buildings.Count);
+        var oversized = Compressed(new byte[OverpassQueryBuilder.MaxPayloadBytes + 1]);
+        using var bomb = new OsmSiteFetcher(new FakeHandler((_, _) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = oversized })));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => bomb.FetchAsync(Origin));
+        Assert.Equal("site.tooLarge", error.Data["i18nKey"]);
+        Assert.Equal("payload", error.Data["failureStage"]);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TransportFailureOrForbiddenResponseRetriesNextDefaultMirror(bool transportFailure)
+    {
+        var seen = new List<string>();
+        var handler = new FakeHandler((request, _) =>
+        {
+            seen.Add(request.RequestUri!.AbsoluteUri);
+            if (seen.Count == 1)
+            {
+                if (transportFailure) throw new HttpRequestException("SECRET proxy credential");
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden));
+            }
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                { Content = new StringContent(OsmSiteParserTests.Fixture("sample-overpass.json")) });
+        });
+        using var fetcher = new OsmSiteFetcher(handler);
+        Assert.Equal(3, (await fetcher.FetchAsync(Origin)).Buildings.Count);
+        Assert.Equal(OverpassQueryBuilder.DefaultEndpoints.Take(2), seen);
     }
 
     [Theory]
