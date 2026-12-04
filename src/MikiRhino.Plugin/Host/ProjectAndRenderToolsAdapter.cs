@@ -22,8 +22,22 @@ internal sealed partial class ProjectAndRenderToolsAdapter(RhinoCadHost host, st
             string Root() => Path.GetDirectoryName(doc.Path) is { Length: > 0 } root && Path.IsPathFullyQualified(root)
                 ? root : throw new InvalidDataException("project.invalidPath");
             if (name == "render_assign_pbr_material") return AssignPbr(doc, args, token);
+            token.ThrowIfCancellationRequested();
             object result = name switch
             {
+                "project_brain_initialize" => ProjectBrainStore.Initialize(doc.Path, BrainDocuments(args)),
+                "project_brain_add_documents" => ProjectBrainStore.AddDocuments(doc.Path, BrainId(args),
+                    args.GetProperty("expectedRevision").GetInt32(), BrainDocuments(args)),
+                "project_brain_record" => ProjectBrainStore.Record(doc.Path, BrainId(args),
+                    args.GetProperty("expectedRevision").GetInt32(), new ProjectBrainDraft(
+                        args.GetProperty("key").GetString()!, Enum.Parse<ProjectKnowledgeKind>(args.GetProperty("kind").GetString()!),
+                        args.GetProperty("label").GetString()!, args.GetProperty("value").GetString()!,
+                        args.TryGetProperty("unit", out var unit) ? unit.GetString()! : "",
+                        args.GetProperty("source").GetString()!, args.GetProperty("scope").GetString() == "document",
+                        args.TryGetProperty("supersedes", out var prior) ? prior.EnumerateArray().Select(x => x.GetGuid()).ToArray() : [])),
+                "project_brain_query" => (object?)ProjectBrainStore.Query(doc.Path,
+                    args.TryGetProperty("query", out var query) ? query.GetString()! : "",
+                    Number(args, "maxEntries", 24), Number(args, "maxBytes", 8192)) ?? new { available = false },
                 "project_link_files" => Link(Root(), args),
                 "project_query_linked_files" => Query(Root(), args, token),
                 "render_apply_viewport_style" => Apply(doc, args, token),
@@ -39,6 +53,10 @@ internal sealed partial class ProjectAndRenderToolsAdapter(RhinoCadHost host, st
                 published = ex.Data["published"], retained = ex.Data["retained"] }, LinkedContextBudgeter.Json));
         }
     }
+
+    private static string[] BrainDocuments(JsonElement args) => args.TryGetProperty("documents", out var documents)
+        ? documents.EnumerateArray().Select(x => x.GetString()!).ToArray() : [];
+    private static Guid BrainId(JsonElement args) => args.GetProperty("projectId").GetGuid();
 
     private static object Link(string root, JsonElement args)
     {

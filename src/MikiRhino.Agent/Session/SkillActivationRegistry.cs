@@ -37,7 +37,7 @@ public sealed class SkillActivationRegistry
         foreach (var skill in _catalog.EnabledSkills.Where(skill => skill.AlwaysOn)) _active.Add(skill.Id);
     }
 
-    public bool CanInvoke(string name, bool progressive) => CoreTools.Contains(name) || IsMetaTool(name) || name is "set_design_basis" or "update_project_plan" or "resolve_failure" ||
+    public bool CanInvoke(string name, bool progressive) => CoreTools.Contains(name) || IsMetaTool(name) || name is "set_design_basis" or "update_project_plan" or "resolve_failure" or "project_brain_initialize" or "project_brain_add_documents" or "project_brain_record" or "project_brain_query" ||
         (_owners.TryGetValue(name, out var owners) &&
             owners.Any(skill => _catalog.IsEnabled(skill.Id) && (!progressive || IsActive(skill.Id))));
 
