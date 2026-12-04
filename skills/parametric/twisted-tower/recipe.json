@@ -1,7 +1,7 @@
 {
   "recipeVersion": "1.0",
   "name": "Twisted Tower",
-  "description": "Twisted and tapered tower profiles, lofted envelope, solid floor slabs and live gross floor area.",
+  "description": "Anchored rectangular or elliptical twisted tower with bounded facade details, floor slabs and declarative geometric checks.",
   "nodes": [
     {
       "id": "input_width_m",
@@ -149,7 +149,7 @@
       "stageId": "01_inputs",
       "nickName": "model_units_per_m",
       "slider": {
-        "min": 1e-06,
+        "min": 0.000001,
         "max": 1000,
         "value": 1,
         "decimals": 6,
@@ -169,7 +169,7 @@
       "stageId": "01_inputs",
       "nickName": "tolerance_m",
       "slider": {
-        "min": 1e-06,
+        "min": 0.000001,
         "max": 0.01,
         "value": 0.001,
         "decimals": 6,
@@ -184,11 +184,167 @@
       "scriptCode": "import json\np = json.loads(str(x))\np['tolerance_m'] = float(y)\na = json.dumps(p, sort_keys=True, separators=(\",\", \":\"))\n"
     },
     {
+      "id": "input_anchor_x_m",
+      "component": "NumberSlider",
+      "stageId": "01_inputs",
+      "nickName": "anchor_x_m",
+      "slider": {
+        "min": -5000,
+        "max": 5000,
+        "value": 0,
+        "decimals": 2,
+        "unit": "m"
+      }
+    },
+    {
+      "id": "pack_9",
+      "component": "Python3Script",
+      "stageId": "01_inputs",
+      "nickName": "Set anchor_x_m",
+      "scriptCode": "import json\np = json.loads(str(x))\np['anchor_x_m'] = float(y)\na = json.dumps(p, sort_keys=True, separators=(\",\", \":\"))\n"
+    },
+    {
+      "id": "input_anchor_y_m",
+      "component": "NumberSlider",
+      "stageId": "01_inputs",
+      "nickName": "anchor_y_m",
+      "slider": {
+        "min": -5000,
+        "max": 5000,
+        "value": 0,
+        "decimals": 2,
+        "unit": "m"
+      }
+    },
+    {
+      "id": "pack_10",
+      "component": "Python3Script",
+      "stageId": "01_inputs",
+      "nickName": "Set anchor_y_m",
+      "scriptCode": "import json\np = json.loads(str(x))\np['anchor_y_m'] = float(y)\na = json.dumps(p, sort_keys=True, separators=(\",\", \":\"))\n"
+    },
+    {
+      "id": "input_base_azimuth_deg",
+      "component": "NumberSlider",
+      "stageId": "01_inputs",
+      "nickName": "base_azimuth_deg",
+      "slider": {
+        "min": -180,
+        "max": 180,
+        "value": 0,
+        "decimals": 1,
+        "unit": "deg"
+      }
+    },
+    {
+      "id": "pack_11",
+      "component": "Python3Script",
+      "stageId": "01_inputs",
+      "nickName": "Set base_azimuth_deg",
+      "scriptCode": "import json\np = json.loads(str(x))\np['base_azimuth_deg'] = float(y)\na = json.dumps(p, sort_keys=True, separators=(\",\", \":\"))\n"
+    },
+    {
+      "id": "input_balcony_overhang_m",
+      "component": "NumberSlider",
+      "stageId": "01_inputs",
+      "nickName": "balcony_overhang_m",
+      "slider": {
+        "min": 0,
+        "max": 4,
+        "value": 0,
+        "decimals": 1,
+        "unit": "m"
+      }
+    },
+    {
+      "id": "pack_12",
+      "component": "Python3Script",
+      "stageId": "01_inputs",
+      "nickName": "Set balcony_overhang_m",
+      "scriptCode": "import json\np = json.loads(str(x))\np['balcony_overhang_m'] = float(y)\na = json.dumps(p, sort_keys=True, separators=(\",\", \":\"))\n"
+    },
+    {
+      "id": "input_mullion_count",
+      "component": "NumberSlider",
+      "stageId": "01_inputs",
+      "nickName": "mullion_count",
+      "slider": {
+        "min": 0,
+        "max": 48,
+        "value": 0,
+        "decimals": 0,
+        "unit": "count"
+      }
+    },
+    {
+      "id": "pack_13",
+      "component": "Python3Script",
+      "stageId": "01_inputs",
+      "nickName": "Set mullion_count",
+      "scriptCode": "import json\np = json.loads(str(x))\np['mullion_count'] = float(y)\na = json.dumps(p, sort_keys=True, separators=(\",\", \":\"))\n"
+    },
+    {
+      "id": "input_footprint_shape",
+      "component": "Panel",
+      "stageId": "01_inputs",
+      "nickName": "footprint_shape",
+      "panelText": "rectangle"
+    },
+    {
+      "id": "pack_14",
+      "component": "Python3Script",
+      "stageId": "01_inputs",
+      "nickName": "Set footprint_shape",
+      "scriptCode": "import json\np = json.loads(str(x))\np['footprint_shape'] = str(y).strip().lower()\na = json.dumps(p, sort_keys=True, separators=(\",\", \":\"))\n"
+    },
+    {
+      "id": "input_twist_profile",
+      "component": "Panel",
+      "stageId": "01_inputs",
+      "nickName": "twist_profile",
+      "panelText": "linear"
+    },
+    {
+      "id": "pack_15",
+      "component": "Python3Script",
+      "stageId": "01_inputs",
+      "nickName": "Set twist_profile",
+      "scriptCode": "import json\np = json.loads(str(x))\np['twist_profile'] = str(y).strip().lower()\na = json.dumps(p, sort_keys=True, separators=(\",\", \":\"))\n"
+    },
+    {
+      "id": "input_include_balustrades",
+      "component": "BooleanToggle",
+      "stageId": "01_inputs",
+      "nickName": "include_balustrades",
+      "toggleValue": false
+    },
+    {
+      "id": "pack_16",
+      "component": "Python3Script",
+      "stageId": "01_inputs",
+      "nickName": "Set include_balustrades",
+      "scriptCode": "import json\np = json.loads(str(x))\np['include_balustrades'] = str(y).strip().lower() == 'true'\na = json.dumps(p, sort_keys=True, separators=(\",\", \":\"))\n"
+    },
+    {
+      "id": "input_include_core_podium_crown",
+      "component": "BooleanToggle",
+      "stageId": "01_inputs",
+      "nickName": "include_core_podium_crown",
+      "toggleValue": false
+    },
+    {
+      "id": "pack_17",
+      "component": "Python3Script",
+      "stageId": "01_inputs",
+      "nickName": "Set include_core_podium_crown",
+      "scriptCode": "import json\np = json.loads(str(x))\np['include_core_podium_crown'] = str(y).strip().lower() == 'true'\na = json.dumps(p, sort_keys=True, separators=(\",\", \":\"))\n"
+    },
+    {
       "id": "profiles",
       "component": "Python3Script",
       "stageId": "02_massing",
       "nickName": "Rotated tapered level profiles",
-      "scriptCode": "import json\nimport math\nimport Rhino\nimport Rhino.Geometry as rg\np = json.loads(str(x))\nmessages = {\n    'template.units': ('Set model_units_per_m to match the explicitly bound Rhino document.', '请将每米模型单位数设置为与显式绑定的 Rhino 文档一致。'),\n    'template.feature': ('The smallest feature must exceed ten construction tolerances.', '最小构造尺寸必须大于十倍构造公差。'),\n    'template.geometry': ('Exact geometry construction failed validation.', '精确几何构造未通过校验。')\n}\ndef fail(key):\n    raise ValueError(messages[key][0])\nu = p['model_units_per_m']\ntol_m = p['tolerance_m']\ndoc = globals().get('__rhino_doc__')\nif doc is not None:\n    if str(doc.ModelUnitSystem) in ('None', 'Unset', 'CustomUnits'):\n        fail('template.units')\n    expected = Rhino.RhinoMath.UnitScale(Rhino.UnitSystem.Meters, doc.ModelUnitSystem)\n    if abs(u - expected) > max(0.000001, expected * 0.000001):\n        fail('template.units')\n    tol_m = max(tol_m, doc.ModelAbsoluteTolerance / u)\ntol = tol_m * u\ndef feature(value):\n    if value <= 10 * tol_m:\n        fail('template.feature')\ndef checked(geometry, solid=False):\n    if geometry is None or not geometry.IsValid or (solid and not geometry.IsSolid):\n        fail('template.geometry')\n    return geometry\nn = int(p['floor_count'])\nfeature(min(p['slab_thickness_m'], p['floor_height_m'] - p['slab_thickness_m']))\na = []\nfor i in range(n + 1):\n    t = float(i) / n\n    scale = 1 + (p['top_scale'] - 1) * t\n    w, d = p['width_m'] * scale * u, p['depth_m'] * scale * u\n    curve = rg.Rectangle3d(rg.Plane.WorldXY, rg.Interval(-w / 2, w / 2), rg.Interval(-d / 2, d / 2)).ToNurbsCurve()\n    curve.Transform(rg.Transform.Rotation(math.radians(p['twist_deg'] * t), rg.Vector3d.ZAxis, rg.Point3d.Origin))\n    curve.Transform(rg.Transform.Translation(0, 0, i * p['floor_height_m'] * u))\n    a.append(checked(curve))\n"
+      "scriptCode": "import json\nimport math\nimport Rhino\nimport Rhino.Geometry as rg\np = json.loads(str(x))\nmessages = {\n    'template.units': ('Set model_units_per_m to match the explicitly bound Rhino document.', '请将每米模型单位数设置为与显式绑定的 Rhino 文档一致。'),\n    'template.feature': ('The smallest feature must exceed ten construction tolerances.', '最小构造尺寸必须大于十倍构造公差。'),\n    'template.geometry': ('Exact geometry construction failed validation.', '精确几何构造未通过校验。')\n}\ndef fail(key):\n    raise ValueError(messages[key][0])\nu = p['model_units_per_m']\ntol_m = p['tolerance_m']\ndoc = globals().get('__rhino_doc__')\nif doc is not None:\n    if str(doc.ModelUnitSystem) in ('None', 'Unset', 'CustomUnits'):\n        fail('template.units')\n    expected = Rhino.RhinoMath.UnitScale(Rhino.UnitSystem.Meters, doc.ModelUnitSystem)\n    if abs(u - expected) > max(0.000001, expected * 0.000001):\n        fail('template.units')\n    tol_m = max(tol_m, doc.ModelAbsoluteTolerance / u)\ntol = tol_m * u\ndef feature(value):\n    if value <= 10 * tol_m:\n        fail('template.feature')\ndef checked(geometry, solid=False):\n    if geometry is None or not geometry.IsValid or (solid and not geometry.IsSolid):\n        fail('template.geometry')\n    return geometry\nn = int(p['floor_count'])\nfh = p['floor_height_m']\noverhang = p['balcony_overhang_m']\nmullions = int(p['mullion_count'])\nshape = p['footprint_shape']\nprofile = p['twist_profile']\nif shape not in ('rectangle', 'ellipse') or profile not in ('linear', 'sinusoidal', 'segmented'):\n    fail('template.geometry')\nif p['include_balustrades'] and overhang <= 10 * tol_m:\n    fail('template.feature')\nfeature(min(p['slab_thickness_m'], fh - p['slab_thickness_m']))\nax, ay = p['anchor_x_m'] * u, p['anchor_y_m'] * u\ndef progress(t):\n    if profile == 'linear':\n        return t\n    if profile == 'sinusoidal':\n        return (1.0 - math.cos(math.pi * t)) / 2.0\n    # Four relative-height segments: 10%, 42%, 36%, 12% of total rotation.\n    index = min(3, int(t * 4.0))\n    knots = (0.0, 0.10, 0.52, 0.88, 1.0)\n    return knots[index] + (knots[index + 1] - knots[index]) * (t * 4.0 - index)\ndef angle(i):\n    return math.radians(p['base_azimuth_deg'] + p['twist_deg'] * progress(float(i) / n))\ndef dimensions(i, extra=0.0):\n    s = 1.0 + (p['top_scale'] - 1.0) * float(i) / n\n    w, d = p['width_m'] * s / 2.0 + extra, p['depth_m'] * s / 2.0 + extra\n    feature(min(w, d))\n    return w * u, d * u\ndef local_profile(i, extra=0.0):\n    w, d = dimensions(i, extra)\n    if shape == 'ellipse':\n        return checked(rg.Ellipse(rg.Plane.WorldXY, w, d).ToNurbsCurve())\n    return checked(rg.Rectangle3d(rg.Plane.WorldXY, rg.Interval(-w, w), rg.Interval(-d, d)).ToNurbsCurve())\ndef place(g, i, offset=0.0):\n    if not g.Transform(rg.Transform.Rotation(angle(i), rg.Vector3d.ZAxis, rg.Point3d.Origin)):\n        fail('template.geometry')\n    if not g.Transform(rg.Transform.Translation(ax, ay, (i * fh + offset) * u)):\n        fail('template.geometry')\n    return checked(g)\ndef section(i, extra=0.0):\n    return place(local_profile(i, extra), i)\ndef solid_ring(outer, inner, height, i, offset):\n    feature(height)\n    if outer.ClosedCurveOrientation(rg.Plane.WorldXY) == rg.CurveOrientation.Clockwise:\n        outer.Reverse()\n    if inner.ClosedCurveOrientation(rg.Plane.WorldXY) == rg.CurveOrientation.CounterClockwise:\n        inner.Reverse()\n    e = rg.Extrusion()\n    if not e.SetPathAndUp(rg.Point3d.Origin, rg.Point3d(0, 0, height * u), rg.Vector3d.YAxis):\n        fail('template.geometry')\n    if not e.SetOuterProfile(outer, True) or not e.AddInnerProfile(inner):\n        fail('template.geometry')\n    return checked(place(checked(e.ToBrep(), True), i, offset), True)\ndef ring(i, extra, thickness, height, offset=0.0):\n    feature(thickness)\n    return solid_ring(local_profile(i, extra), local_profile(i, extra - thickness), height, i, offset)\ndef circle(radius):\n    feature(radius)\n    return checked(rg.Circle(rg.Plane.WorldXY, radius * u).ToNurbsCurve())\ndef core_radius():\n    minimum = min(p['width_m'], p['depth_m']) * min(1.0, p['top_scale']) / 2.0\n    radius = min(4.0, (minimum - 2.4) / math.sqrt(2.0))\n    feature(radius)\n    return radius\na = [section(i) for i in range(n + 1)]\n"
     },
     {
       "id": "envelope",
@@ -201,14 +357,14 @@
       "component": "Python3Script",
       "stageId": "03_facade",
       "nickName": "Closed occupied floor slabs",
-      "scriptCode": "import json\nimport math\nimport Rhino\nimport Rhino.Geometry as rg\np = json.loads(str(y))\nmessages = {\n    'template.units': ('Set model_units_per_m to match the explicitly bound Rhino document.', '请将每米模型单位数设置为与显式绑定的 Rhino 文档一致。'),\n    'template.feature': ('The smallest feature must exceed ten construction tolerances.', '最小构造尺寸必须大于十倍构造公差。'),\n    'template.geometry': ('Exact geometry construction failed validation.', '精确几何构造未通过校验。')\n}\ndef fail(key):\n    raise ValueError(messages[key][0])\nu = p['model_units_per_m']\ntol_m = p['tolerance_m']\ndoc = globals().get('__rhino_doc__')\nif doc is not None:\n    if str(doc.ModelUnitSystem) in ('None', 'Unset', 'CustomUnits'):\n        fail('template.units')\n    expected = Rhino.RhinoMath.UnitScale(Rhino.UnitSystem.Meters, doc.ModelUnitSystem)\n    if abs(u - expected) > max(0.000001, expected * 0.000001):\n        fail('template.units')\n    tol_m = max(tol_m, doc.ModelAbsoluteTolerance / u)\ntol = tol_m * u\ndef feature(value):\n    if value <= 10 * tol_m:\n        fail('template.feature')\ndef checked(geometry, solid=False):\n    if geometry is None or not geometry.IsValid or (solid and not geometry.IsSolid):\n        fail('template.geometry')\n    return geometry\nfeature(p['slab_thickness_m'])\nroof_z = p['floor_count'] * p['floor_height_m'] * u\ncurve = x if hasattr(x, 'GetBoundingBox') else (globals().get('ghdoc').Objects.FindGeometry(x) if globals().get('ghdoc') is not None else x)\nif curve.GetBoundingBox(True).Min.Z >= roof_z - tol:\n    a = None\nelse:\n    extrusion = checked(rg.Extrusion.Create(curve, p['slab_thickness_m'] * u, True))\n    a = checked(extrusion.ToBrep(), True)\n"
+      "scriptCode": "import json\nimport math\nimport Rhino\nimport Rhino.Geometry as rg\np = json.loads(str(y))\nmessages = {\n    'template.units': ('Set model_units_per_m to match the explicitly bound Rhino document.', '请将每米模型单位数设置为与显式绑定的 Rhino 文档一致。'),\n    'template.feature': ('The smallest feature must exceed ten construction tolerances.', '最小构造尺寸必须大于十倍构造公差。'),\n    'template.geometry': ('Exact geometry construction failed validation.', '精确几何构造未通过校验。')\n}\ndef fail(key):\n    raise ValueError(messages[key][0])\nu = p['model_units_per_m']\ntol_m = p['tolerance_m']\ndoc = globals().get('__rhino_doc__')\nif doc is not None:\n    if str(doc.ModelUnitSystem) in ('None', 'Unset', 'CustomUnits'):\n        fail('template.units')\n    expected = Rhino.RhinoMath.UnitScale(Rhino.UnitSystem.Meters, doc.ModelUnitSystem)\n    if abs(u - expected) > max(0.000001, expected * 0.000001):\n        fail('template.units')\n    tol_m = max(tol_m, doc.ModelAbsoluteTolerance / u)\ntol = tol_m * u\ndef feature(value):\n    if value <= 10 * tol_m:\n        fail('template.feature')\ndef checked(geometry, solid=False):\n    if geometry is None or not geometry.IsValid or (solid and not geometry.IsSolid):\n        fail('template.geometry')\n    return geometry\nn = int(p['floor_count'])\nfh = p['floor_height_m']\noverhang = p['balcony_overhang_m']\nmullions = int(p['mullion_count'])\nshape = p['footprint_shape']\nprofile = p['twist_profile']\nif shape not in ('rectangle', 'ellipse') or profile not in ('linear', 'sinusoidal', 'segmented'):\n    fail('template.geometry')\nif p['include_balustrades'] and overhang <= 10 * tol_m:\n    fail('template.feature')\nfeature(min(p['slab_thickness_m'], fh - p['slab_thickness_m']))\nax, ay = p['anchor_x_m'] * u, p['anchor_y_m'] * u\ndef progress(t):\n    if profile == 'linear':\n        return t\n    if profile == 'sinusoidal':\n        return (1.0 - math.cos(math.pi * t)) / 2.0\n    # Four relative-height segments: 10%, 42%, 36%, 12% of total rotation.\n    index = min(3, int(t * 4.0))\n    knots = (0.0, 0.10, 0.52, 0.88, 1.0)\n    return knots[index] + (knots[index + 1] - knots[index]) * (t * 4.0 - index)\ndef angle(i):\n    return math.radians(p['base_azimuth_deg'] + p['twist_deg'] * progress(float(i) / n))\ndef dimensions(i, extra=0.0):\n    s = 1.0 + (p['top_scale'] - 1.0) * float(i) / n\n    w, d = p['width_m'] * s / 2.0 + extra, p['depth_m'] * s / 2.0 + extra\n    feature(min(w, d))\n    return w * u, d * u\ndef local_profile(i, extra=0.0):\n    w, d = dimensions(i, extra)\n    if shape == 'ellipse':\n        return checked(rg.Ellipse(rg.Plane.WorldXY, w, d).ToNurbsCurve())\n    return checked(rg.Rectangle3d(rg.Plane.WorldXY, rg.Interval(-w, w), rg.Interval(-d, d)).ToNurbsCurve())\ndef place(g, i, offset=0.0):\n    if not g.Transform(rg.Transform.Rotation(angle(i), rg.Vector3d.ZAxis, rg.Point3d.Origin)):\n        fail('template.geometry')\n    if not g.Transform(rg.Transform.Translation(ax, ay, (i * fh + offset) * u)):\n        fail('template.geometry')\n    return checked(g)\ndef section(i, extra=0.0):\n    return place(local_profile(i, extra), i)\ndef solid_ring(outer, inner, height, i, offset):\n    feature(height)\n    if outer.ClosedCurveOrientation(rg.Plane.WorldXY) == rg.CurveOrientation.Clockwise:\n        outer.Reverse()\n    if inner.ClosedCurveOrientation(rg.Plane.WorldXY) == rg.CurveOrientation.CounterClockwise:\n        inner.Reverse()\n    e = rg.Extrusion()\n    if not e.SetPathAndUp(rg.Point3d.Origin, rg.Point3d(0, 0, height * u), rg.Vector3d.YAxis):\n        fail('template.geometry')\n    if not e.SetOuterProfile(outer, True) or not e.AddInnerProfile(inner):\n        fail('template.geometry')\n    return checked(place(checked(e.ToBrep(), True), i, offset), True)\ndef ring(i, extra, thickness, height, offset=0.0):\n    feature(thickness)\n    return solid_ring(local_profile(i, extra), local_profile(i, extra - thickness), height, i, offset)\ndef circle(radius):\n    feature(radius)\n    return checked(rg.Circle(rg.Plane.WorldXY, radius * u).ToNurbsCurve())\ndef core_radius():\n    minimum = min(p['width_m'], p['depth_m']) * min(1.0, p['top_scale']) / 2.0\n    radius = min(4.0, (minimum - 2.4) / math.sqrt(2.0))\n    feature(radius)\n    return radius\ncurve = x if hasattr(x, 'GetBoundingBox') else (globals().get('ghdoc').Objects.FindGeometry(x) if globals().get('ghdoc') is not None else x)\nz = curve.GetBoundingBox(True).Min.Z\ni = int(round(z / (fh * u)))\nif i >= n:\n    a = None\nelse:\n    # One enlarged closed floor slab per occupied level; no overlapping duplicate balcony slab.\n    outline = section(i, overhang) if overhang > 0.0 else curve\n    a = checked(checked(rg.Extrusion.Create(outline, p['slab_thickness_m'] * u, True)).ToBrep(), True)\n"
     },
     {
       "id": "metric_summary",
       "component": "Python3Script",
       "stageId": "04_metrics",
       "nickName": "Design metrics",
-      "scriptCode": "import json\nimport math\np = json.loads(str(x))\nn = int(p['floor_count'])\ngfa = p['width_m'] * p['depth_m'] * sum((1 + (p['top_scale'] - 1) * i / n) ** 2 for i in range(n))\na = 'GFA (m2, occupied floors): {:.2f}\\nHeight to roof (m): {:.2f}\\nOccupied floors: {}\\nRoof rotation (deg): {:.1f}'.format(gfa, n * p['floor_height_m'], n, p['twist_deg'])\n"
+      "scriptCode": "import json\nimport math\np = json.loads(str(x))\nn = int(p['floor_count'])\nfootprint_factor = math.pi / 4.0 if p['footprint_shape'] == 'ellipse' else 1.0\ngfa = footprint_factor * p['width_m'] * p['depth_m'] * sum((1 + (p['top_scale'] - 1) * i / n) ** 2 for i in range(n))\na = 'GFA (m2, occupied floors): {:.2f}\\nHeight to roof (m): {:.2f}\\nOccupied floors: {}\\nRoof rotation (deg): {:.1f}'.format(gfa, n * p['floor_height_m'], n, p['twist_deg'])\n"
     },
     {
       "id": "metrics_output",
@@ -222,7 +378,7 @@
       "component": "Python3Script",
       "stageId": "04_metrics",
       "nickName": "GFA_m2",
-      "scriptCode": "import json\nimport math\np = json.loads(str(x))\nn = int(p['floor_count'])\ngfa = p['width_m'] * p['depth_m'] * sum((1 + (p['top_scale'] - 1) * i / n) ** 2 for i in range(n))\na = gfa\n"
+      "scriptCode": "import json\nimport math\np = json.loads(str(x))\nn = int(p['floor_count'])\nfootprint_factor = math.pi / 4.0 if p['footprint_shape'] == 'ellipse' else 1.0\ngfa = footprint_factor * p['width_m'] * p['depth_m'] * sum((1 + (p['top_scale'] - 1) * i / n) ** 2 for i in range(n))\na = gfa\n"
     },
     {
       "id": "gfa_scalar_readout",
@@ -262,6 +418,84 @@
       "component": "BrepParam",
       "stageId": "05_output",
       "nickName": "Floor slabs"
+    },
+    {
+      "id": "mullions",
+      "component": "Python3Script",
+      "stageId": "03_facade",
+      "nickName": "Mullions and horizontal frames",
+      "scriptCode": "import json\nimport math\nimport Rhino\nimport Rhino.Geometry as rg\np = json.loads(str(x))\nmessages = {\n    'template.units': ('Set model_units_per_m to match the explicitly bound Rhino document.', '请将每米模型单位数设置为与显式绑定的 Rhino 文档一致。'),\n    'template.feature': ('The smallest feature must exceed ten construction tolerances.', '最小构造尺寸必须大于十倍构造公差。'),\n    'template.geometry': ('Exact geometry construction failed validation.', '精确几何构造未通过校验。')\n}\ndef fail(key):\n    raise ValueError(messages[key][0])\nu = p['model_units_per_m']\ntol_m = p['tolerance_m']\ndoc = globals().get('__rhino_doc__')\nif doc is not None:\n    if str(doc.ModelUnitSystem) in ('None', 'Unset', 'CustomUnits'):\n        fail('template.units')\n    expected = Rhino.RhinoMath.UnitScale(Rhino.UnitSystem.Meters, doc.ModelUnitSystem)\n    if abs(u - expected) > max(0.000001, expected * 0.000001):\n        fail('template.units')\n    tol_m = max(tol_m, doc.ModelAbsoluteTolerance / u)\ntol = tol_m * u\ndef feature(value):\n    if value <= 10 * tol_m:\n        fail('template.feature')\ndef checked(geometry, solid=False):\n    if geometry is None or not geometry.IsValid or (solid and not geometry.IsSolid):\n        fail('template.geometry')\n    return geometry\nn = int(p['floor_count'])\nfh = p['floor_height_m']\noverhang = p['balcony_overhang_m']\nmullions = int(p['mullion_count'])\nshape = p['footprint_shape']\nprofile = p['twist_profile']\nif shape not in ('rectangle', 'ellipse') or profile not in ('linear', 'sinusoidal', 'segmented'):\n    fail('template.geometry')\nif p['include_balustrades'] and overhang <= 10 * tol_m:\n    fail('template.feature')\nfeature(min(p['slab_thickness_m'], fh - p['slab_thickness_m']))\nax, ay = p['anchor_x_m'] * u, p['anchor_y_m'] * u\ndef progress(t):\n    if profile == 'linear':\n        return t\n    if profile == 'sinusoidal':\n        return (1.0 - math.cos(math.pi * t)) / 2.0\n    # Four relative-height segments: 10%, 42%, 36%, 12% of total rotation.\n    index = min(3, int(t * 4.0))\n    knots = (0.0, 0.10, 0.52, 0.88, 1.0)\n    return knots[index] + (knots[index + 1] - knots[index]) * (t * 4.0 - index)\ndef angle(i):\n    return math.radians(p['base_azimuth_deg'] + p['twist_deg'] * progress(float(i) / n))\ndef dimensions(i, extra=0.0):\n    s = 1.0 + (p['top_scale'] - 1.0) * float(i) / n\n    w, d = p['width_m'] * s / 2.0 + extra, p['depth_m'] * s / 2.0 + extra\n    feature(min(w, d))\n    return w * u, d * u\ndef local_profile(i, extra=0.0):\n    w, d = dimensions(i, extra)\n    if shape == 'ellipse':\n        return checked(rg.Ellipse(rg.Plane.WorldXY, w, d).ToNurbsCurve())\n    return checked(rg.Rectangle3d(rg.Plane.WorldXY, rg.Interval(-w, w), rg.Interval(-d, d)).ToNurbsCurve())\ndef place(g, i, offset=0.0):\n    if not g.Transform(rg.Transform.Rotation(angle(i), rg.Vector3d.ZAxis, rg.Point3d.Origin)):\n        fail('template.geometry')\n    if not g.Transform(rg.Transform.Translation(ax, ay, (i * fh + offset) * u)):\n        fail('template.geometry')\n    return checked(g)\ndef section(i, extra=0.0):\n    return place(local_profile(i, extra), i)\ndef solid_ring(outer, inner, height, i, offset):\n    feature(height)\n    if outer.ClosedCurveOrientation(rg.Plane.WorldXY) == rg.CurveOrientation.Clockwise:\n        outer.Reverse()\n    if inner.ClosedCurveOrientation(rg.Plane.WorldXY) == rg.CurveOrientation.CounterClockwise:\n        inner.Reverse()\n    e = rg.Extrusion()\n    if not e.SetPathAndUp(rg.Point3d.Origin, rg.Point3d(0, 0, height * u), rg.Vector3d.YAxis):\n        fail('template.geometry')\n    if not e.SetOuterProfile(outer, True) or not e.AddInnerProfile(inner):\n        fail('template.geometry')\n    return checked(place(checked(e.ToBrep(), True), i, offset), True)\ndef ring(i, extra, thickness, height, offset=0.0):\n    feature(thickness)\n    return solid_ring(local_profile(i, extra), local_profile(i, extra - thickness), height, i, offset)\ndef circle(radius):\n    feature(radius)\n    return checked(rg.Circle(rg.Plane.WorldXY, radius * u).ToNurbsCurve())\ndef core_radius():\n    minimum = min(p['width_m'], p['depth_m']) * min(1.0, p['top_scale']) / 2.0\n    radius = min(4.0, (minimum - 2.4) / math.sqrt(2.0))\n    feature(radius)\n    return radius\na = []\nif mullions > 0:\n    feature(0.055)\n    feature(0.10)\n    for i in range(n):\n        lower, upper = section(i), section(i + 1)\n        for j in range(mullions):\n            t = float(j) / mullions\n            start, end = lower.PointAtNormalizedLength(t), upper.PointAtNormalizedLength(t)\n            direction = end - start\n            length = direction.Length\n            if not direction.Unitize() or length <= tol:\n                fail('template.geometry')\n            cylinder = rg.Cylinder(rg.Circle(rg.Plane(start, direction), 0.055 * u), length)\n            a.append(checked(cylinder.ToBrep(True, True), True))\n        a.append(ring(i, 0.05, 0.10, 0.10, 0.0))\n"
+    },
+    {
+      "id": "mullions_output",
+      "component": "BrepParam",
+      "stageId": "05_output",
+      "nickName": "Mullions and horizontal frames output"
+    },
+    {
+      "id": "balustrade",
+      "component": "Python3Script",
+      "stageId": "03_facade",
+      "nickName": "Continuous balcony glass",
+      "scriptCode": "import json\nimport math\nimport Rhino\nimport Rhino.Geometry as rg\np = json.loads(str(x))\nmessages = {\n    'template.units': ('Set model_units_per_m to match the explicitly bound Rhino document.', '请将每米模型单位数设置为与显式绑定的 Rhino 文档一致。'),\n    'template.feature': ('The smallest feature must exceed ten construction tolerances.', '最小构造尺寸必须大于十倍构造公差。'),\n    'template.geometry': ('Exact geometry construction failed validation.', '精确几何构造未通过校验。')\n}\ndef fail(key):\n    raise ValueError(messages[key][0])\nu = p['model_units_per_m']\ntol_m = p['tolerance_m']\ndoc = globals().get('__rhino_doc__')\nif doc is not None:\n    if str(doc.ModelUnitSystem) in ('None', 'Unset', 'CustomUnits'):\n        fail('template.units')\n    expected = Rhino.RhinoMath.UnitScale(Rhino.UnitSystem.Meters, doc.ModelUnitSystem)\n    if abs(u - expected) > max(0.000001, expected * 0.000001):\n        fail('template.units')\n    tol_m = max(tol_m, doc.ModelAbsoluteTolerance / u)\ntol = tol_m * u\ndef feature(value):\n    if value <= 10 * tol_m:\n        fail('template.feature')\ndef checked(geometry, solid=False):\n    if geometry is None or not geometry.IsValid or (solid and not geometry.IsSolid):\n        fail('template.geometry')\n    return geometry\nn = int(p['floor_count'])\nfh = p['floor_height_m']\noverhang = p['balcony_overhang_m']\nmullions = int(p['mullion_count'])\nshape = p['footprint_shape']\nprofile = p['twist_profile']\nif shape not in ('rectangle', 'ellipse') or profile not in ('linear', 'sinusoidal', 'segmented'):\n    fail('template.geometry')\nif p['include_balustrades'] and overhang <= 10 * tol_m:\n    fail('template.feature')\nfeature(min(p['slab_thickness_m'], fh - p['slab_thickness_m']))\nax, ay = p['anchor_x_m'] * u, p['anchor_y_m'] * u\ndef progress(t):\n    if profile == 'linear':\n        return t\n    if profile == 'sinusoidal':\n        return (1.0 - math.cos(math.pi * t)) / 2.0\n    # Four relative-height segments: 10%, 42%, 36%, 12% of total rotation.\n    index = min(3, int(t * 4.0))\n    knots = (0.0, 0.10, 0.52, 0.88, 1.0)\n    return knots[index] + (knots[index + 1] - knots[index]) * (t * 4.0 - index)\ndef angle(i):\n    return math.radians(p['base_azimuth_deg'] + p['twist_deg'] * progress(float(i) / n))\ndef dimensions(i, extra=0.0):\n    s = 1.0 + (p['top_scale'] - 1.0) * float(i) / n\n    w, d = p['width_m'] * s / 2.0 + extra, p['depth_m'] * s / 2.0 + extra\n    feature(min(w, d))\n    return w * u, d * u\ndef local_profile(i, extra=0.0):\n    w, d = dimensions(i, extra)\n    if shape == 'ellipse':\n        return checked(rg.Ellipse(rg.Plane.WorldXY, w, d).ToNurbsCurve())\n    return checked(rg.Rectangle3d(rg.Plane.WorldXY, rg.Interval(-w, w), rg.Interval(-d, d)).ToNurbsCurve())\ndef place(g, i, offset=0.0):\n    if not g.Transform(rg.Transform.Rotation(angle(i), rg.Vector3d.ZAxis, rg.Point3d.Origin)):\n        fail('template.geometry')\n    if not g.Transform(rg.Transform.Translation(ax, ay, (i * fh + offset) * u)):\n        fail('template.geometry')\n    return checked(g)\ndef section(i, extra=0.0):\n    return place(local_profile(i, extra), i)\ndef solid_ring(outer, inner, height, i, offset):\n    feature(height)\n    if outer.ClosedCurveOrientation(rg.Plane.WorldXY) == rg.CurveOrientation.Clockwise:\n        outer.Reverse()\n    if inner.ClosedCurveOrientation(rg.Plane.WorldXY) == rg.CurveOrientation.CounterClockwise:\n        inner.Reverse()\n    e = rg.Extrusion()\n    if not e.SetPathAndUp(rg.Point3d.Origin, rg.Point3d(0, 0, height * u), rg.Vector3d.YAxis):\n        fail('template.geometry')\n    if not e.SetOuterProfile(outer, True) or not e.AddInnerProfile(inner):\n        fail('template.geometry')\n    return checked(place(checked(e.ToBrep(), True), i, offset), True)\ndef ring(i, extra, thickness, height, offset=0.0):\n    feature(thickness)\n    return solid_ring(local_profile(i, extra), local_profile(i, extra - thickness), height, i, offset)\ndef circle(radius):\n    feature(radius)\n    return checked(rg.Circle(rg.Plane.WorldXY, radius * u).ToNurbsCurve())\ndef core_radius():\n    minimum = min(p['width_m'], p['depth_m']) * min(1.0, p['top_scale']) / 2.0\n    radius = min(4.0, (minimum - 2.4) / math.sqrt(2.0))\n    feature(radius)\n    return radius\na = []\nif p['include_balustrades']:\n    a = [ring(i, overhang - 0.025, 0.04, 1.05, p['slab_thickness_m']) for i in range(n)]\n"
+    },
+    {
+      "id": "balustrade_output",
+      "component": "BrepParam",
+      "stageId": "05_output",
+      "nickName": "Continuous balcony glass output"
+    },
+    {
+      "id": "handrail",
+      "component": "Python3Script",
+      "stageId": "03_facade",
+      "nickName": "Metal balustrade cap",
+      "scriptCode": "import json\nimport math\nimport Rhino\nimport Rhino.Geometry as rg\np = json.loads(str(x))\nmessages = {\n    'template.units': ('Set model_units_per_m to match the explicitly bound Rhino document.', '请将每米模型单位数设置为与显式绑定的 Rhino 文档一致。'),\n    'template.feature': ('The smallest feature must exceed ten construction tolerances.', '最小构造尺寸必须大于十倍构造公差。'),\n    'template.geometry': ('Exact geometry construction failed validation.', '精确几何构造未通过校验。')\n}\ndef fail(key):\n    raise ValueError(messages[key][0])\nu = p['model_units_per_m']\ntol_m = p['tolerance_m']\ndoc = globals().get('__rhino_doc__')\nif doc is not None:\n    if str(doc.ModelUnitSystem) in ('None', 'Unset', 'CustomUnits'):\n        fail('template.units')\n    expected = Rhino.RhinoMath.UnitScale(Rhino.UnitSystem.Meters, doc.ModelUnitSystem)\n    if abs(u - expected) > max(0.000001, expected * 0.000001):\n        fail('template.units')\n    tol_m = max(tol_m, doc.ModelAbsoluteTolerance / u)\ntol = tol_m * u\ndef feature(value):\n    if value <= 10 * tol_m:\n        fail('template.feature')\ndef checked(geometry, solid=False):\n    if geometry is None or not geometry.IsValid or (solid and not geometry.IsSolid):\n        fail('template.geometry')\n    return geometry\nn = int(p['floor_count'])\nfh = p['floor_height_m']\noverhang = p['balcony_overhang_m']\nmullions = int(p['mullion_count'])\nshape = p['footprint_shape']\nprofile = p['twist_profile']\nif shape not in ('rectangle', 'ellipse') or profile not in ('linear', 'sinusoidal', 'segmented'):\n    fail('template.geometry')\nif p['include_balustrades'] and overhang <= 10 * tol_m:\n    fail('template.feature')\nfeature(min(p['slab_thickness_m'], fh - p['slab_thickness_m']))\nax, ay = p['anchor_x_m'] * u, p['anchor_y_m'] * u\ndef progress(t):\n    if profile == 'linear':\n        return t\n    if profile == 'sinusoidal':\n        return (1.0 - math.cos(math.pi * t)) / 2.0\n    # Four relative-height segments: 10%, 42%, 36%, 12% of total rotation.\n    index = min(3, int(t * 4.0))\n    knots = (0.0, 0.10, 0.52, 0.88, 1.0)\n    return knots[index] + (knots[index + 1] - knots[index]) * (t * 4.0 - index)\ndef angle(i):\n    return math.radians(p['base_azimuth_deg'] + p['twist_deg'] * progress(float(i) / n))\ndef dimensions(i, extra=0.0):\n    s = 1.0 + (p['top_scale'] - 1.0) * float(i) / n\n    w, d = p['width_m'] * s / 2.0 + extra, p['depth_m'] * s / 2.0 + extra\n    feature(min(w, d))\n    return w * u, d * u\ndef local_profile(i, extra=0.0):\n    w, d = dimensions(i, extra)\n    if shape == 'ellipse':\n        return checked(rg.Ellipse(rg.Plane.WorldXY, w, d).ToNurbsCurve())\n    return checked(rg.Rectangle3d(rg.Plane.WorldXY, rg.Interval(-w, w), rg.Interval(-d, d)).ToNurbsCurve())\ndef place(g, i, offset=0.0):\n    if not g.Transform(rg.Transform.Rotation(angle(i), rg.Vector3d.ZAxis, rg.Point3d.Origin)):\n        fail('template.geometry')\n    if not g.Transform(rg.Transform.Translation(ax, ay, (i * fh + offset) * u)):\n        fail('template.geometry')\n    return checked(g)\ndef section(i, extra=0.0):\n    return place(local_profile(i, extra), i)\ndef solid_ring(outer, inner, height, i, offset):\n    feature(height)\n    if outer.ClosedCurveOrientation(rg.Plane.WorldXY) == rg.CurveOrientation.Clockwise:\n        outer.Reverse()\n    if inner.ClosedCurveOrientation(rg.Plane.WorldXY) == rg.CurveOrientation.CounterClockwise:\n        inner.Reverse()\n    e = rg.Extrusion()\n    if not e.SetPathAndUp(rg.Point3d.Origin, rg.Point3d(0, 0, height * u), rg.Vector3d.YAxis):\n        fail('template.geometry')\n    if not e.SetOuterProfile(outer, True) or not e.AddInnerProfile(inner):\n        fail('template.geometry')\n    return checked(place(checked(e.ToBrep(), True), i, offset), True)\ndef ring(i, extra, thickness, height, offset=0.0):\n    feature(thickness)\n    return solid_ring(local_profile(i, extra), local_profile(i, extra - thickness), height, i, offset)\ndef circle(radius):\n    feature(radius)\n    return checked(rg.Circle(rg.Plane.WorldXY, radius * u).ToNurbsCurve())\ndef core_radius():\n    minimum = min(p['width_m'], p['depth_m']) * min(1.0, p['top_scale']) / 2.0\n    radius = min(4.0, (minimum - 2.4) / math.sqrt(2.0))\n    feature(radius)\n    return radius\na = []\nif p['include_balustrades']:\n    a = [ring(i, overhang, 0.09, 0.06, p['slab_thickness_m'] + 1.05) for i in range(n)]\n"
+    },
+    {
+      "id": "handrail_output",
+      "component": "BrepParam",
+      "stageId": "05_output",
+      "nickName": "Metal balustrade cap output"
+    },
+    {
+      "id": "core",
+      "component": "Python3Script",
+      "stageId": "03_facade",
+      "nickName": "Central structural core",
+      "scriptCode": "import json\nimport math\nimport Rhino\nimport Rhino.Geometry as rg\np = json.loads(str(x))\nmessages = {\n    'template.units': ('Set model_units_per_m to match the explicitly bound Rhino document.', '请将每米模型单位数设置为与显式绑定的 Rhino 文档一致。'),\n    'template.feature': ('The smallest feature must exceed ten construction tolerances.', '最小构造尺寸必须大于十倍构造公差。'),\n    'template.geometry': ('Exact geometry construction failed validation.', '精确几何构造未通过校验。')\n}\ndef fail(key):\n    raise ValueError(messages[key][0])\nu = p['model_units_per_m']\ntol_m = p['tolerance_m']\ndoc = globals().get('__rhino_doc__')\nif doc is not None:\n    if str(doc.ModelUnitSystem) in ('None', 'Unset', 'CustomUnits'):\n        fail('template.units')\n    expected = Rhino.RhinoMath.UnitScale(Rhino.UnitSystem.Meters, doc.ModelUnitSystem)\n    if abs(u - expected) > max(0.000001, expected * 0.000001):\n        fail('template.units')\n    tol_m = max(tol_m, doc.ModelAbsoluteTolerance / u)\ntol = tol_m * u\ndef feature(value):\n    if value <= 10 * tol_m:\n        fail('template.feature')\ndef checked(geometry, solid=False):\n    if geometry is None or not geometry.IsValid or (solid and not geometry.IsSolid):\n        fail('template.geometry')\n    return geometry\nn = int(p['floor_count'])\nfh = p['floor_height_m']\noverhang = p['balcony_overhang_m']\nmullions = int(p['mullion_count'])\nshape = p['footprint_shape']\nprofile = p['twist_profile']\nif shape not in ('rectangle', 'ellipse') or profile not in ('linear', 'sinusoidal', 'segmented'):\n    fail('template.geometry')\nif p['include_balustrades'] and overhang <= 10 * tol_m:\n    fail('template.feature')\nfeature(min(p['slab_thickness_m'], fh - p['slab_thickness_m']))\nax, ay = p['anchor_x_m'] * u, p['anchor_y_m'] * u\ndef progress(t):\n    if profile == 'linear':\n        return t\n    if profile == 'sinusoidal':\n        return (1.0 - math.cos(math.pi * t)) / 2.0\n    # Four relative-height segments: 10%, 42%, 36%, 12% of total rotation.\n    index = min(3, int(t * 4.0))\n    knots = (0.0, 0.10, 0.52, 0.88, 1.0)\n    return knots[index] + (knots[index + 1] - knots[index]) * (t * 4.0 - index)\ndef angle(i):\n    return math.radians(p['base_azimuth_deg'] + p['twist_deg'] * progress(float(i) / n))\ndef dimensions(i, extra=0.0):\n    s = 1.0 + (p['top_scale'] - 1.0) * float(i) / n\n    w, d = p['width_m'] * s / 2.0 + extra, p['depth_m'] * s / 2.0 + extra\n    feature(min(w, d))\n    return w * u, d * u\ndef local_profile(i, extra=0.0):\n    w, d = dimensions(i, extra)\n    if shape == 'ellipse':\n        return checked(rg.Ellipse(rg.Plane.WorldXY, w, d).ToNurbsCurve())\n    return checked(rg.Rectangle3d(rg.Plane.WorldXY, rg.Interval(-w, w), rg.Interval(-d, d)).ToNurbsCurve())\ndef place(g, i, offset=0.0):\n    if not g.Transform(rg.Transform.Rotation(angle(i), rg.Vector3d.ZAxis, rg.Point3d.Origin)):\n        fail('template.geometry')\n    if not g.Transform(rg.Transform.Translation(ax, ay, (i * fh + offset) * u)):\n        fail('template.geometry')\n    return checked(g)\ndef section(i, extra=0.0):\n    return place(local_profile(i, extra), i)\ndef solid_ring(outer, inner, height, i, offset):\n    feature(height)\n    if outer.ClosedCurveOrientation(rg.Plane.WorldXY) == rg.CurveOrientation.Clockwise:\n        outer.Reverse()\n    if inner.ClosedCurveOrientation(rg.Plane.WorldXY) == rg.CurveOrientation.CounterClockwise:\n        inner.Reverse()\n    e = rg.Extrusion()\n    if not e.SetPathAndUp(rg.Point3d.Origin, rg.Point3d(0, 0, height * u), rg.Vector3d.YAxis):\n        fail('template.geometry')\n    if not e.SetOuterProfile(outer, True) or not e.AddInnerProfile(inner):\n        fail('template.geometry')\n    return checked(place(checked(e.ToBrep(), True), i, offset), True)\ndef ring(i, extra, thickness, height, offset=0.0):\n    feature(thickness)\n    return solid_ring(local_profile(i, extra), local_profile(i, extra - thickness), height, i, offset)\ndef circle(radius):\n    feature(radius)\n    return checked(rg.Circle(rg.Plane.WorldXY, radius * u).ToNurbsCurve())\ndef core_radius():\n    minimum = min(p['width_m'], p['depth_m']) * min(1.0, p['top_scale']) / 2.0\n    radius = min(4.0, (minimum - 2.4) / math.sqrt(2.0))\n    feature(radius)\n    return radius\na = []\nif p['include_core_podium_crown']:\n    e = checked(rg.Extrusion.Create(circle(core_radius()), n * fh * u, True))\n    a = [checked(place(e.ToBrep(), 0), True)]\n"
+    },
+    {
+      "id": "core_output",
+      "component": "BrepParam",
+      "stageId": "05_output",
+      "nickName": "Central structural core output"
+    },
+    {
+      "id": "podium",
+      "component": "Python3Script",
+      "stageId": "03_facade",
+      "nickName": "Two-storey podium enclosure",
+      "scriptCode": "import json\nimport math\nimport Rhino\nimport Rhino.Geometry as rg\np = json.loads(str(x))\nmessages = {\n    'template.units': ('Set model_units_per_m to match the explicitly bound Rhino document.', '请将每米模型单位数设置为与显式绑定的 Rhino 文档一致。'),\n    'template.feature': ('The smallest feature must exceed ten construction tolerances.', '最小构造尺寸必须大于十倍构造公差。'),\n    'template.geometry': ('Exact geometry construction failed validation.', '精确几何构造未通过校验。')\n}\ndef fail(key):\n    raise ValueError(messages[key][0])\nu = p['model_units_per_m']\ntol_m = p['tolerance_m']\ndoc = globals().get('__rhino_doc__')\nif doc is not None:\n    if str(doc.ModelUnitSystem) in ('None', 'Unset', 'CustomUnits'):\n        fail('template.units')\n    expected = Rhino.RhinoMath.UnitScale(Rhino.UnitSystem.Meters, doc.ModelUnitSystem)\n    if abs(u - expected) > max(0.000001, expected * 0.000001):\n        fail('template.units')\n    tol_m = max(tol_m, doc.ModelAbsoluteTolerance / u)\ntol = tol_m * u\ndef feature(value):\n    if value <= 10 * tol_m:\n        fail('template.feature')\ndef checked(geometry, solid=False):\n    if geometry is None or not geometry.IsValid or (solid and not geometry.IsSolid):\n        fail('template.geometry')\n    return geometry\nn = int(p['floor_count'])\nfh = p['floor_height_m']\noverhang = p['balcony_overhang_m']\nmullions = int(p['mullion_count'])\nshape = p['footprint_shape']\nprofile = p['twist_profile']\nif shape not in ('rectangle', 'ellipse') or profile not in ('linear', 'sinusoidal', 'segmented'):\n    fail('template.geometry')\nif p['include_balustrades'] and overhang <= 10 * tol_m:\n    fail('template.feature')\nfeature(min(p['slab_thickness_m'], fh - p['slab_thickness_m']))\nax, ay = p['anchor_x_m'] * u, p['anchor_y_m'] * u\ndef progress(t):\n    if profile == 'linear':\n        return t\n    if profile == 'sinusoidal':\n        return (1.0 - math.cos(math.pi * t)) / 2.0\n    # Four relative-height segments: 10%, 42%, 36%, 12% of total rotation.\n    index = min(3, int(t * 4.0))\n    knots = (0.0, 0.10, 0.52, 0.88, 1.0)\n    return knots[index] + (knots[index + 1] - knots[index]) * (t * 4.0 - index)\ndef angle(i):\n    return math.radians(p['base_azimuth_deg'] + p['twist_deg'] * progress(float(i) / n))\ndef dimensions(i, extra=0.0):\n    s = 1.0 + (p['top_scale'] - 1.0) * float(i) / n\n    w, d = p['width_m'] * s / 2.0 + extra, p['depth_m'] * s / 2.0 + extra\n    feature(min(w, d))\n    return w * u, d * u\ndef local_profile(i, extra=0.0):\n    w, d = dimensions(i, extra)\n    if shape == 'ellipse':\n        return checked(rg.Ellipse(rg.Plane.WorldXY, w, d).ToNurbsCurve())\n    return checked(rg.Rectangle3d(rg.Plane.WorldXY, rg.Interval(-w, w), rg.Interval(-d, d)).ToNurbsCurve())\ndef place(g, i, offset=0.0):\n    if not g.Transform(rg.Transform.Rotation(angle(i), rg.Vector3d.ZAxis, rg.Point3d.Origin)):\n        fail('template.geometry')\n    if not g.Transform(rg.Transform.Translation(ax, ay, (i * fh + offset) * u)):\n        fail('template.geometry')\n    return checked(g)\ndef section(i, extra=0.0):\n    return place(local_profile(i, extra), i)\ndef solid_ring(outer, inner, height, i, offset):\n    feature(height)\n    if outer.ClosedCurveOrientation(rg.Plane.WorldXY) == rg.CurveOrientation.Clockwise:\n        outer.Reverse()\n    if inner.ClosedCurveOrientation(rg.Plane.WorldXY) == rg.CurveOrientation.CounterClockwise:\n        inner.Reverse()\n    e = rg.Extrusion()\n    if not e.SetPathAndUp(rg.Point3d.Origin, rg.Point3d(0, 0, height * u), rg.Vector3d.YAxis):\n        fail('template.geometry')\n    if not e.SetOuterProfile(outer, True) or not e.AddInnerProfile(inner):\n        fail('template.geometry')\n    return checked(place(checked(e.ToBrep(), True), i, offset), True)\ndef ring(i, extra, thickness, height, offset=0.0):\n    feature(thickness)\n    return solid_ring(local_profile(i, extra), local_profile(i, extra - thickness), height, i, offset)\ndef circle(radius):\n    feature(radius)\n    return checked(rg.Circle(rg.Plane.WorldXY, radius * u).ToNurbsCurve())\ndef core_radius():\n    minimum = min(p['width_m'], p['depth_m']) * min(1.0, p['top_scale']) / 2.0\n    radius = min(4.0, (minimum - 2.4) / math.sqrt(2.0))\n    feature(radius)\n    return radius\na = []\nif p['include_core_podium_crown']:\n    # Enclose the full lower-floor swept footprint, without intersecting balcony edges.\n    extent = math.hypot(p['width_m'] * max(1.0, p['top_scale']) / 2.0 + overhang,\n                        p['depth_m'] * max(1.0, p['top_scale']) / 2.0 + overhang)\n    a = [solid_ring(circle(extent + 1.5), circle(extent + 0.8), 2.0 * fh, 0, 0.0)]\n"
+    },
+    {
+      "id": "podium_output",
+      "component": "BrepParam",
+      "stageId": "05_output",
+      "nickName": "Two-storey podium enclosure output"
+    },
+    {
+      "id": "crown",
+      "component": "Python3Script",
+      "stageId": "03_facade",
+      "nickName": "Inset roof services crown",
+      "scriptCode": "import json\nimport math\nimport Rhino\nimport Rhino.Geometry as rg\np = json.loads(str(x))\nmessages = {\n    'template.units': ('Set model_units_per_m to match the explicitly bound Rhino document.', '请将每米模型单位数设置为与显式绑定的 Rhino 文档一致。'),\n    'template.feature': ('The smallest feature must exceed ten construction tolerances.', '最小构造尺寸必须大于十倍构造公差。'),\n    'template.geometry': ('Exact geometry construction failed validation.', '精确几何构造未通过校验。')\n}\ndef fail(key):\n    raise ValueError(messages[key][0])\nu = p['model_units_per_m']\ntol_m = p['tolerance_m']\ndoc = globals().get('__rhino_doc__')\nif doc is not None:\n    if str(doc.ModelUnitSystem) in ('None', 'Unset', 'CustomUnits'):\n        fail('template.units')\n    expected = Rhino.RhinoMath.UnitScale(Rhino.UnitSystem.Meters, doc.ModelUnitSystem)\n    if abs(u - expected) > max(0.000001, expected * 0.000001):\n        fail('template.units')\n    tol_m = max(tol_m, doc.ModelAbsoluteTolerance / u)\ntol = tol_m * u\ndef feature(value):\n    if value <= 10 * tol_m:\n        fail('template.feature')\ndef checked(geometry, solid=False):\n    if geometry is None or not geometry.IsValid or (solid and not geometry.IsSolid):\n        fail('template.geometry')\n    return geometry\nn = int(p['floor_count'])\nfh = p['floor_height_m']\noverhang = p['balcony_overhang_m']\nmullions = int(p['mullion_count'])\nshape = p['footprint_shape']\nprofile = p['twist_profile']\nif shape not in ('rectangle', 'ellipse') or profile not in ('linear', 'sinusoidal', 'segmented'):\n    fail('template.geometry')\nif p['include_balustrades'] and overhang <= 10 * tol_m:\n    fail('template.feature')\nfeature(min(p['slab_thickness_m'], fh - p['slab_thickness_m']))\nax, ay = p['anchor_x_m'] * u, p['anchor_y_m'] * u\ndef progress(t):\n    if profile == 'linear':\n        return t\n    if profile == 'sinusoidal':\n        return (1.0 - math.cos(math.pi * t)) / 2.0\n    # Four relative-height segments: 10%, 42%, 36%, 12% of total rotation.\n    index = min(3, int(t * 4.0))\n    knots = (0.0, 0.10, 0.52, 0.88, 1.0)\n    return knots[index] + (knots[index + 1] - knots[index]) * (t * 4.0 - index)\ndef angle(i):\n    return math.radians(p['base_azimuth_deg'] + p['twist_deg'] * progress(float(i) / n))\ndef dimensions(i, extra=0.0):\n    s = 1.0 + (p['top_scale'] - 1.0) * float(i) / n\n    w, d = p['width_m'] * s / 2.0 + extra, p['depth_m'] * s / 2.0 + extra\n    feature(min(w, d))\n    return w * u, d * u\ndef local_profile(i, extra=0.0):\n    w, d = dimensions(i, extra)\n    if shape == 'ellipse':\n        return checked(rg.Ellipse(rg.Plane.WorldXY, w, d).ToNurbsCurve())\n    return checked(rg.Rectangle3d(rg.Plane.WorldXY, rg.Interval(-w, w), rg.Interval(-d, d)).ToNurbsCurve())\ndef place(g, i, offset=0.0):\n    if not g.Transform(rg.Transform.Rotation(angle(i), rg.Vector3d.ZAxis, rg.Point3d.Origin)):\n        fail('template.geometry')\n    if not g.Transform(rg.Transform.Translation(ax, ay, (i * fh + offset) * u)):\n        fail('template.geometry')\n    return checked(g)\ndef section(i, extra=0.0):\n    return place(local_profile(i, extra), i)\ndef solid_ring(outer, inner, height, i, offset):\n    feature(height)\n    if outer.ClosedCurveOrientation(rg.Plane.WorldXY) == rg.CurveOrientation.Clockwise:\n        outer.Reverse()\n    if inner.ClosedCurveOrientation(rg.Plane.WorldXY) == rg.CurveOrientation.CounterClockwise:\n        inner.Reverse()\n    e = rg.Extrusion()\n    if not e.SetPathAndUp(rg.Point3d.Origin, rg.Point3d(0, 0, height * u), rg.Vector3d.YAxis):\n        fail('template.geometry')\n    if not e.SetOuterProfile(outer, True) or not e.AddInnerProfile(inner):\n        fail('template.geometry')\n    return checked(place(checked(e.ToBrep(), True), i, offset), True)\ndef ring(i, extra, thickness, height, offset=0.0):\n    feature(thickness)\n    return solid_ring(local_profile(i, extra), local_profile(i, extra - thickness), height, i, offset)\ndef circle(radius):\n    feature(radius)\n    return checked(rg.Circle(rg.Plane.WorldXY, radius * u).ToNurbsCurve())\ndef core_radius():\n    minimum = min(p['width_m'], p['depth_m']) * min(1.0, p['top_scale']) / 2.0\n    radius = min(4.0, (minimum - 2.4) / math.sqrt(2.0))\n    feature(radius)\n    return radius\na = []\nif p['include_core_podium_crown']:\n    r = core_radius()\n    a = [solid_ring(circle(r + 0.65), circle(r + 0.2), 0.8 * fh, n - 1, 0.2 * fh)]\n"
+    },
+    {
+      "id": "crown_output",
+      "component": "BrepParam",
+      "stageId": "05_output",
+      "nickName": "Inset roof services crown output"
     }
   ],
   "wires": [
@@ -368,7 +602,115 @@
       "toInput": "x"
     },
     {
+      "fromNodeId": "input_anchor_x_m",
+      "fromOutput": "Value",
+      "toNodeId": "pack_9",
+      "toInput": "y"
+    },
+    {
       "fromNodeId": "pack_8",
+      "fromOutput": "a",
+      "toNodeId": "pack_9",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "input_anchor_y_m",
+      "fromOutput": "Value",
+      "toNodeId": "pack_10",
+      "toInput": "y"
+    },
+    {
+      "fromNodeId": "pack_9",
+      "fromOutput": "a",
+      "toNodeId": "pack_10",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "input_base_azimuth_deg",
+      "fromOutput": "Value",
+      "toNodeId": "pack_11",
+      "toInput": "y"
+    },
+    {
+      "fromNodeId": "pack_10",
+      "fromOutput": "a",
+      "toNodeId": "pack_11",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "input_balcony_overhang_m",
+      "fromOutput": "Value",
+      "toNodeId": "pack_12",
+      "toInput": "y"
+    },
+    {
+      "fromNodeId": "pack_11",
+      "fromOutput": "a",
+      "toNodeId": "pack_12",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "input_mullion_count",
+      "fromOutput": "Value",
+      "toNodeId": "pack_13",
+      "toInput": "y"
+    },
+    {
+      "fromNodeId": "pack_12",
+      "fromOutput": "a",
+      "toNodeId": "pack_13",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "input_footprint_shape",
+      "fromOutput": "Text",
+      "toNodeId": "pack_14",
+      "toInput": "y"
+    },
+    {
+      "fromNodeId": "pack_13",
+      "fromOutput": "a",
+      "toNodeId": "pack_14",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "input_twist_profile",
+      "fromOutput": "Text",
+      "toNodeId": "pack_15",
+      "toInput": "y"
+    },
+    {
+      "fromNodeId": "pack_14",
+      "fromOutput": "a",
+      "toNodeId": "pack_15",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "input_include_balustrades",
+      "fromOutput": "Value",
+      "toNodeId": "pack_16",
+      "toInput": "y"
+    },
+    {
+      "fromNodeId": "pack_15",
+      "fromOutput": "a",
+      "toNodeId": "pack_16",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "input_include_core_podium_crown",
+      "fromOutput": "Value",
+      "toNodeId": "pack_17",
+      "toInput": "y"
+    },
+    {
+      "fromNodeId": "pack_16",
+      "fromOutput": "a",
+      "toNodeId": "pack_17",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "pack_17",
       "fromOutput": "a",
       "toNodeId": "profiles",
       "toInput": "x"
@@ -380,7 +722,7 @@
       "toInput": "Curves"
     },
     {
-      "fromNodeId": "pack_8",
+      "fromNodeId": "pack_17",
       "fromOutput": "a",
       "toNodeId": "slabs",
       "toInput": "y"
@@ -392,7 +734,7 @@
       "toInput": "x"
     },
     {
-      "fromNodeId": "pack_8",
+      "fromNodeId": "pack_17",
       "fromOutput": "a",
       "toNodeId": "metric_summary",
       "toInput": "x"
@@ -404,7 +746,7 @@
       "toInput": "Text"
     },
     {
-      "fromNodeId": "pack_8",
+      "fromNodeId": "pack_17",
       "fromOutput": "a",
       "toNodeId": "gfa_scalar",
       "toInput": "x"
@@ -422,7 +764,7 @@
       "toInput": "Geometry"
     },
     {
-      "fromNodeId": "pack_8",
+      "fromNodeId": "pack_17",
       "fromOutput": "a",
       "toNodeId": "area_in_m2",
       "toInput": "y"
@@ -449,6 +791,78 @@
       "fromNodeId": "slabs",
       "fromOutput": "a",
       "toNodeId": "slabs_output",
+      "toInput": "Brep"
+    },
+    {
+      "fromNodeId": "pack_17",
+      "fromOutput": "a",
+      "toNodeId": "mullions",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "mullions",
+      "fromOutput": "a",
+      "toNodeId": "mullions_output",
+      "toInput": "Brep"
+    },
+    {
+      "fromNodeId": "pack_17",
+      "fromOutput": "a",
+      "toNodeId": "balustrade",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "balustrade",
+      "fromOutput": "a",
+      "toNodeId": "balustrade_output",
+      "toInput": "Brep"
+    },
+    {
+      "fromNodeId": "pack_17",
+      "fromOutput": "a",
+      "toNodeId": "handrail",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "handrail",
+      "fromOutput": "a",
+      "toNodeId": "handrail_output",
+      "toInput": "Brep"
+    },
+    {
+      "fromNodeId": "pack_17",
+      "fromOutput": "a",
+      "toNodeId": "core",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "core",
+      "fromOutput": "a",
+      "toNodeId": "core_output",
+      "toInput": "Brep"
+    },
+    {
+      "fromNodeId": "pack_17",
+      "fromOutput": "a",
+      "toNodeId": "podium",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "podium",
+      "fromOutput": "a",
+      "toNodeId": "podium_output",
+      "toInput": "Brep"
+    },
+    {
+      "fromNodeId": "pack_17",
+      "fromOutput": "a",
+      "toNodeId": "crown",
+      "toInput": "x"
+    },
+    {
+      "fromNodeId": "crown",
+      "fromOutput": "a",
+      "toNodeId": "crown_output",
       "toInput": "Brep"
     }
   ],
@@ -483,14 +897,80 @@
     {
       "nodeId": "envelope_output",
       "outputName": "Brep",
-      "layerName": "Miki::Twisted Tower::Envelope surface",
-      "displayColorHex": "#87a9ba"
+      "layerName": "Tower::Glass",
+      "displayColorHex": "#87A9BA"
     },
     {
       "nodeId": "slabs_output",
       "outputName": "Brep",
-      "layerName": "Miki::Twisted Tower::Floor slabs",
-      "displayColorHex": "#c9b99b"
+      "layerName": "Tower::Balcony",
+      "displayColorHex": "#E5E3DD"
+    },
+    {
+      "nodeId": "mullions_output",
+      "outputName": "Brep",
+      "layerName": "Tower::Mullions",
+      "displayColorHex": "#394149",
+      "optional": true
+    },
+    {
+      "nodeId": "balustrade_output",
+      "outputName": "Brep",
+      "layerName": "Tower::Balustrade",
+      "displayColorHex": "#B3D7DE",
+      "optional": true
+    },
+    {
+      "nodeId": "handrail_output",
+      "outputName": "Brep",
+      "layerName": "Tower::Handrail",
+      "displayColorHex": "#41484E",
+      "optional": true
+    },
+    {
+      "nodeId": "core_output",
+      "outputName": "Brep",
+      "layerName": "Tower::Core",
+      "displayColorHex": "#BCB8AE",
+      "optional": true
+    },
+    {
+      "nodeId": "podium_output",
+      "outputName": "Brep",
+      "layerName": "Tower::Podium",
+      "displayColorHex": "#C9C6BD",
+      "optional": true
+    },
+    {
+      "nodeId": "crown_output",
+      "outputName": "Brep",
+      "layerName": "Tower::Crown",
+      "displayColorHex": "#A8ADB1",
+      "optional": true
+    }
+  ],
+  "contracts": [
+    {
+      "id": "occupied-floor-count",
+      "kind": "floor-count",
+      "nodeId": "slabs_output"
+    },
+    {
+      "id": "solid-geometry-validity",
+      "kind": "solid-breps",
+      "nodeId": "envelope_output"
+    },
+    {
+      "id": "roof-height",
+      "kind": "height",
+      "nodeId": "envelope_output"
+    },
+    {
+      "id": "core-clearance",
+      "kind": "core-clearance",
+      "nodeId": "core_output",
+      "otherNodeId": "envelope_output",
+      "minimumM": 2
     }
   ]
 }

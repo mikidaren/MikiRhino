@@ -44,6 +44,8 @@ public sealed class RenderPresetCatalogTests : IDisposable
         Assert.True(descriptors["render_capture_views"].Destructive);
         Assert.True(descriptors["project_query_linked_files"].ReadOnly);
         Assert.False(descriptors["render_apply_viewport_style"].ReadOnly);
+        Assert.False(descriptors["render_assign_pbr_material"].ReadOnly);
+        Assert.False(descriptors["render_assign_pbr_material"].Destructive);
         Assert.All(ProjectAndRenderToolDefinitions.ForLocale("zh-CN"), d => Assert.NotEqual(descriptors[d.Name].Description, d.Description));
         var root = new DirectoryInfo(AppContext.BaseDirectory);
         while (root != null && !File.Exists(Path.Combine(root.FullName, "MikiRhino.sln"))) root = root.Parent;

@@ -2,10 +2,10 @@
 id: "twisted-tower"
 name: "Twisted Tower"
 name_zh: "扭转与收分塔楼"
-version: "1.0.0"
+version: "1.1.0"
 slashCommand: "/twisted-tower"
-description: "Twisted and tapered tower profiles, lofted envelope, solid floor slabs and live gross floor area."
-description_zh: "生成扭转收分塔楼轮廓、放样外壳、实体楼板和实时总建筑面积。"
+description: "Anchored twisted tower prototype with elliptical or rectangular footprints, detailed facade and geometric contracts."
+description_zh: "带锚点的椭圆或矩形扭转塔楼原型，提供幕墙细节、阳台及可验证几何契约。"
 executionMode: "grasshopper"
 readOnly: false
 rhinoVersions: ["8", "9"]
@@ -84,36 +84,72 @@ parameters:
     step: 1e-06
     default: 0.001
     unit: "m"
+  - name: "anchor_x_m"
+    label: "Anchor east X"
+    label_zh: "锚点 X"
+    min: -5000
+    max: 5000
+    step: 0.01
+    default: 0
+    unit: "m"
+  - name: "anchor_y_m"
+    label: "Anchor north Y"
+    label_zh: "锚点 Y"
+    min: -5000
+    max: 5000
+    step: 0.01
+    default: 0
+    unit: "m"
+  - name: "base_azimuth_deg"
+    label: "Base azimuth"
+    label_zh: "基底朝向"
+    min: -180
+    max: 180
+    step: 0.1
+    default: 0
+    unit: "deg"
+  - name: "balcony_overhang_m"
+    label: "Balcony overhang"
+    label_zh: "阳台外挑"
+    min: 0
+    max: 4
+    step: 0.1
+    default: 0
+    unit: "m"
+  - name: "mullion_count"
+    label: "Perimeter mullions"
+    label_zh: "幕墙竖梃"
+    min: 0
+    max: 48
+    step: 1
+    default: 0
+    unit: "count"
+parameterOptions:
+  footprint_shape: {type: string, enum: ["rectangle", "ellipse"]}
+  twist_profile: {type: string, enum: ["linear", "sinusoidal", "segmented"]}
+  include_balustrades: {type: boolean}
+  include_core_podium_crown: {type: boolean}
 ---
 
-## Use and approval / 使用与确认
+# Anchored twisted tower / 锚点扭转塔楼
 
-Read the active document context and agree the design basis, scale, origin and orientation before generating or baking geometry. Record the exact basis through `set_design_basis` and obtain its explicit approval; then use `update_project_plan`. Choose slider variants for A/B/C options without treating template defaults as an approved brief. Inspect the recipe and graph diagnostics before requesting a solve. Recompute executes Python and uses the normal approval gate.
+License: MIT. The packaged recipe is an editable Grasshopper prototype, not an as-built survey of the Absolute World towers. Keep the original nine numeric controls and their defaults. Record the exact design basis and update the project plan; in YOLO proceed after the safety gate without verbal confirmation. In manual mode wait for the required approval.
 
-先读取活动文档上下文，明确设计依据、尺度、原点与朝向。通过 `set_design_basis` 记录并明确批准具体依据，再设置 `update_project_plan`。模板默认值仅用于起步，不能代替已批准的任务书。A/B/C 方案使用明确的参数组合；计算前检查配方和图诊断，Python 重算遵循正常审批流程。
+九个基础滑块保持原定义。通过 set_design_basis 和 update_project_plan 记录设计依据及计划；YOLO 自动模式通过安全门后继续，手动模式等待确认。该原型是参数化建筑模型，不是梦露大厦实测复刻。
 
-All dimensional sliders are in metres. Set `model_units_per_m` explicitly: 1 for metre documents, 1000 for millimetre documents, or the verified conversion for another unit system. The template never changes document units or tolerance. In a live build, `__rhino_doc__` is the captured document and the script checks the conversion against it. In the portable GHX, `__rhino_doc__` is `None`; geometry depends only on graph inputs. `tolerance_m` is explicit and cannot reduce a bound document's existing tolerance. The smallest modeled feature must exceed ten effective tolerances.
+## Inputs and local placement / 参数与定位
 
-所有长度参数均以米计。`model_units_per_m` 必须显式设置：米制文档为 1，毫米制文档为 1000，其他单位使用已核实的换算值。模板不修改文档单位或公差。活动构建的 `__rhino_doc__` 为已捕获文档，并用于检查单位换算；可移植 GHX 中该值为 `None`，几何只依赖图输入。显式 `tolerance_m` 不会降低绑定文档的既有公差，最小构造尺寸须大于十倍有效公差。
+All lengths are in metres. Set model_units_per_m to the actual bound document unit conversion (1 for metres, 1000 for millimetres). Scripts explicitly check __rhino_doc__ when available and never change document units or tolerance. Use the OSM origin's local east/north coordinates to set anchor_x_m and anchor_y_m; base_azimuth_deg is the counterclockwise rotation from +X. Do not guess global coordinates. A portable GHX has no document binding until loaded; all geometry depends on graph inputs. The smallest feature must exceed ten effective tolerances.
 
-## Graph and delivery / 图与交付
+For a detailed Absolute World-inspired starting configuration, try footprint_shape=ellipse, twist_profile=segmented, width_m=38, depth_m=27, floor_count=50, floor_height_m=3.4, twist_deg=150, top_scale=0.9, balcony_overhang_m=2.8, mullion_count=42, include_balustrades=true, include_core_podium_crown=true. These are adjustable prototype dimensions, not sourced dimensions of the real building. The four equal-height segments distribute total rotation as 10%, 42%, 36%, and 12%. The original rectangle and linear defaults remain. Balcony overhang expands each floor slab; floor count excludes the roof profile. Glass facade is intentionally an open loft surface; other modeled solid parts must be valid and closed. The podium is a two-storey enclosing ring and the inset crown terminates at the roof height.
 
-The five groups run from `01_inputs` to `05_output`. Named sliders are packed as JSON strings through the stock Python component's fixed item inputs `x` and `y`; no custom component ports or implicit document lookups are needed. The final geometry parameters are the bake targets. Load the matching GHX explicitly before invoking the skill's parameter binder; an invocation patches the already-open associated definition and does not silently open another file.
+## Native workflow and contracts / 原生闭环与契约
 
-五个分组依次为 `01_inputs` 至 `05_output`。命名滑块通过标准 Python 组件固定的逐项输入 `x`、`y` 汇入 JSON 字符串，不依赖自定义端口或隐式文档。最终几何参数为烘焙目标。调用技能参数绑定前须明确打开对应 GHX；调用只修改已经打开且关联的定义，不会静默打开其他文件。
+1. Activate the packaged /twisted-tower definition (or use gh_build_graph with the canonical recipe) and set bounded controls. The built-in skill can construct a fresh live graph directly from its hash-pinned package when the associated GHX is not open; when open, the existing binder updates it. A subsequent gh_set_parameters call can adjust the managed graph. No run_python_script geometry fallback. Verify GH solution diagnostics.
+2. Use gh_bake_outputs on the managed graph; select semantic output IDs if needed. Layers: Tower::Glass, Tower::Mullions, Tower::Balcony, Tower::Balustrade, Tower::Handrail, Tower::Core, Tower::Podium, Tower::Crown. Optional outputs are absent when disabled, not fabricated. Inspect the contractChecks receipts for occupied-floor count, valid closed solids, observed roof height, and (when enabled) core clearance. A FAIL requires adjusting the relevant controls and solving again. Verify fresh inspect_geometry readback after successful baking.
+3. Use site_fetch_osm(createRoadSurfaces: true) with the known location and local datum; assign native render_assign_pbr_material presets to semantic layers (curtain-glass, white-concrete, dark-metal, balustrade-glass, context-mass, asphalt, park, water).
+4. Use render_apply_viewport_style with exact document-unit camera location/target, lensMm and saveNamedView. Use render_capture_views with those named views and a safe project-relative output directory. Do not use run_python_script for materials, roads, camera or facade details.
 
-Bake only the chosen outputs through `gh_bake_outputs` and its atomic transaction. After committing, inspect the resulting objects for valid Breps, intended closure, target dimensions and layer assignment. Confirm metrics against the approved basis before reporting completion. The automated repository checks cover metadata, real binder compatibility, recipe validation, layout, deterministic GHX bytes and archive round-trip; native Rhino/Grasshopper solving and geometric readback remain the host verification step.
+## Metrics and limits / 指标与边界
 
-仅通过 `gh_bake_outputs` 的原子事务烘焙选定输出。提交后检查 Brep 有效性、预期闭合状态、目标尺寸和图层归属，依据已批准设计基础核实指标后再报告完成。仓库自动检查覆盖元数据、实际绑定器兼容性、配方验证、排版、确定性 GHX 字节及存档往返；原生 Rhino/Grasshopper 求解和几何回读属于宿主验证步骤。
-
-## Architectural guidance / 建筑设计指导
-
-The origin is the centre of the ground footprint; +Z is up. Each level is a centred rectangle rotated by a linearly increasing angle and scaled linearly toward `top_scale` at the roof. The tower contains `floor_count` occupied floor slabs at levels 0 through n−1 and one additional roof profile at n × `floor_height_m`. The native Loft component produces the continuous open envelope; slabs are capped solid extrusions. Envelope closure is intentionally different from slab closure.
-
-原点位于首层平面中心，+Z 向上。各层矩形围绕中心逐层旋转，并线性缩放至屋顶 `top_scale`。共有 `floor_count` 块使用楼层楼板，标高为 0 至 n−1 层；另有 n × `floor_height_m` 处的屋顶轮廓。原生 Loft 组件生成连续开放外壳，楼板为封口实体拉伸。
-
-Live GFA sums the actual rectangular occupied-floor footprints and excludes the roof profile. The area panel measures every level curve through the native Area component, so its last value is the roof footprint. GFA is gross geometric floor area before cores, voids or jurisdiction-specific exclusions. Compare moderate twist and taper changes first; inspect corner movement, facade span and floor-to-floor clearances before adopting stronger rotation. Slabs do not include a core, columns or service openings.
-
-实时总建筑面积为使用楼层矩形轮廓面积之和，不计屋顶轮廓。面积面板通过原生 Area 组件测量全部楼层曲线，最后一项为屋顶面积。该指标尚未扣除核心筒、洞口或当地规范规定的面积。先比较适中的扭转与收分，再检查角点位移、幕墙跨度和层间净距。楼板尚不包含核心筒、柱和设备洞口。
-
-License: MIT. / 许可证：MIT。
+The original GFA panel sums occupied enclosed footprint area (ellipse factor pi/4 when selected) and excludes the roof and exterior balcony overhang. It does not subtract cores or local code exclusions. The contract clearance is a conservative bound based on measured geometry, not a design assumption. The package is a concept prototype; check actual native Rhino/Grasshopper solving, validity, proportions and rendering before claiming deliverability.

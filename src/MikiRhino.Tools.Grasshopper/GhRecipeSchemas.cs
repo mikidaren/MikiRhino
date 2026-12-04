@@ -27,7 +27,10 @@ internal static class GhRecipeSchemas
         ("treeModifier", Enum(System.Enum.GetNames<GhTreeModifier>())));
     private static readonly object Stage = Obj(["id","title","colorHex"], ("id", Slug), ("title", Text(256)), ("colorHex", Color));
     private static readonly object Target = Obj(["nodeId","outputName","layerName"], ("nodeId", Slug),
-        ("outputName", Text(64)), ("layerName", Text(256)), ("displayColorHex", Color));
+        ("outputName", Text(64)), ("layerName", Text(256)), ("displayColorHex", Color), ("optional", Boolean));
+    private static readonly object Contract = Obj(["id","kind","nodeId"], ("id", Slug),
+        ("kind", Enum("floor-count", "solid-breps", "height", "core-clearance")), ("nodeId", Slug),
+        ("otherNodeId", Slug), ("minimumM", new { type = "number", minimum = 0, maximum = 100 }));
     private static object Component()
     {
         var definitions = GhComponentCatalog.Standard.Components.Values.OrderBy(d => d.CanonicalName, StringComparer.Ordinal).ToArray();
@@ -41,7 +44,7 @@ internal static class GhRecipeSchemas
     private static readonly object Recipe = Obj(["recipeVersion","name","description","nodes","wires"],
         ("recipeVersion", Enum("1.0")), ("name", Text(256)), ("description", Text(4096, 0)),
         ("stages", ArrayOf(Stage, 200, 1)), ("nodes", ArrayOf(Node, 200, 1)), ("wires", ArrayOf(Wire, 400)),
-        ("bakeTargets", ArrayOf(Target, 200)));
+        ("bakeTargets", ArrayOf(Target, 200)), ("contracts", ArrayOf(Contract, 16)));
 
     internal static JsonElement Build { get; } = JsonSerializer.SerializeToElement(
         Obj(["recipe"], ("recipe", Recipe), ("exportPath", Path), ("openInLiveGh", Boolean)));

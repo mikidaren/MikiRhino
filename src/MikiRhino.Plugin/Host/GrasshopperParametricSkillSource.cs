@@ -18,7 +18,7 @@ internal sealed record GrasshopperParametricSkillSource(string ArchivePath, stri
     {
         ["adaptive-facade"] = "853cb15b6e0b053a41bcf77865cc7ca089c31d97ad81f02b572474924208948d",
         ["solar-courtyard"] = "d0411490c278b7fc75563b2e9d7a3c094362611cd30c5b10a11f40a58aafa548",
-        ["twisted-tower"] = "c968227631fa8c7bb1f1092fd96339a790694e432c0e7337f57dfe9903c8020b",
+        ["twisted-tower"] = "de89f795e828e73d93fb15d0ebcb257ed83606b9dc4bdae3b995b17ef6a7280d",
         ["waffle-canopy"] = "9c2b58cbac3001eb56226b44b64488722a257e89c3f7037a94ebca76f11980c1"
     };
 
@@ -77,7 +77,7 @@ internal sealed record GrasshopperParametricSkillSource(string ArchivePath, stri
 
 internal sealed record GrasshopperParametricObject(Guid Id, Guid TypeId, string RuntimeType, string StateHash, string? ScriptHash);
 
-/// <summary>Ignore only canvas selection and a real slider's current numeric value.</summary>
+/// <summary>Ignore selection and only the current values of verified prototype controls.</summary>
 internal static class GrasshopperParametricSkillState
 {
     internal static void NormalizeLayout<T>(IEnumerable<T> objects, Func<T, bool> isGroup, Action<T> materialize)
@@ -85,7 +85,7 @@ internal static class GrasshopperParametricSkillState
         foreach (var obj in objects.OrderBy(isGroup)) materialize(obj);
     }
 
-    internal static string Fingerprint(string xml, bool slider)
+    internal static string Fingerprint(string xml, bool slider, string? mutableOption = null)
     {
         using var text = new StringReader(xml);
         using var reader = XmlReader.Create(text, new XmlReaderSettings
@@ -97,6 +97,13 @@ internal static class GrasshopperParametricSkillState
             var items = chunk.Element("items")!;
             items.Elements("item").Single(item => (string?)item.Attribute("name") == "Value" &&
                 (string?)item.Attribute("type_name") == "gh_double").Remove();
+            items.SetAttributeValue("count", items.Elements("item").Count());
+        }
+        if (mutableOption is not null)
+        {
+            if (mutableOption is not ("UserText" or "ToggleValue")) throw new InvalidOperationException();
+            var items = root.Element("items") ?? throw new InvalidOperationException();
+            items.Elements("item").Single(item => (string?)item.Attribute("name") == mutableOption).Remove();
             items.SetAttributeValue("count", items.Elements("item").Count());
         }
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(

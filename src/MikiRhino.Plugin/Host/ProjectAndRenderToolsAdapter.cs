@@ -12,7 +12,7 @@ using Rhino.Geometry;
 
 namespace MikiRhino.Plugin.Host;
 
-internal sealed class ProjectAndRenderToolsAdapter(RhinoCadHost host, string locale)
+internal sealed partial class ProjectAndRenderToolsAdapter(RhinoCadHost host, string locale)
 {
     internal ToolCallResult Invoke(string name, JsonElement args, CancellationToken token)
     {
@@ -21,11 +21,12 @@ internal sealed class ProjectAndRenderToolsAdapter(RhinoCadHost host, string loc
         {
             string Root() => Path.GetDirectoryName(doc.Path) is { Length: > 0 } root && Path.IsPathFullyQualified(root)
                 ? root : throw new InvalidDataException("project.invalidPath");
+            if (name == "render_assign_pbr_material") return AssignPbr(doc, args, token);
             object result = name switch
             {
                 "project_link_files" => Link(Root(), args),
                 "project_query_linked_files" => Query(Root(), args, token),
-                "render_apply_viewport_style" => Apply(doc, args),
+                "render_apply_viewport_style" => Apply(doc, args, token),
                 "render_capture_views" => Capture(doc, Root(), args, token),
                 _ => throw new InvalidDataException("project.invalidArguments")
             };
@@ -79,26 +80,62 @@ internal sealed class ProjectAndRenderToolsAdapter(RhinoCadHost host, string loc
                 box.IsValid ? [box.Min.X, box.Min.Y, box.Min.Z, box.Max.X, box.Max.Y, box.Max.Z] : null);
         }, Number(args, "maxEntries", 8), Number(args, "maxBytes", 8192));
 
-    private object Apply(RhinoDoc doc, JsonElement args)
+    private object Apply(RhinoDoc doc, JsonElement args, CancellationToken token)
     {
         var viewport = ModelView(doc).ActiveViewport;
-        var hasStyle = args.TryGetProperty("style", out var style);
-        var hasCamera = args.TryGetProperty("camera", out var camera);
-        if (!hasStyle && !hasCamera) throw InvalidCapture();
+        var request = RenderViewRequest.Read(args);
+        var hasStyle = request.Style is not null;
+        var hasCamera = request.Camera is not null;
         var label = ProjectRenderI18n.Text("render_apply_viewport_style", locale);
         using var transaction = host.BeginTransaction(label);
         AddViewportUndo(doc, viewport, label);
         if (hasStyle)
         {
-            var preset = RenderPresetCatalog.Styles.Single(s => s.Id == style.GetString());
+            var preset = RenderPresetCatalog.Styles.Single(s => s.Id == request.Style);
             var mode = DisplayModeDescription.GetDisplayModes().SingleOrDefault(m => m.EnglishName == preset.DisplayMode)
                 ?? throw InvalidCapture();
             viewport.DisplayMode = mode;
             if (viewport.DisplayMode.Id != mode.Id) throw InvalidCapture();
         }
-        if (hasCamera) SetCamera(doc, viewport, camera.GetString()!);
+        if (hasCamera) SetCamera(doc, viewport, request.Camera!);
+        var location = request.Location is { } l ? new Point3d(l.X, l.Y, l.Z) : viewport.CameraLocation;
+        var target = request.Target is { } t ? new Point3d(t.X, t.Y, t.Z) : viewport.CameraTarget;
+        if (request.Location is not null || request.Target is not null || request.LensMm.HasValue)
+        {
+            var distance = location.DistanceTo(target);
+            if (!location.IsValid || !target.IsValid || !double.IsFinite(distance) || distance <= doc.ModelAbsoluteTolerance)
+                throw InvalidCapture();
+            if (request.LensMm is { } lens)
+            {
+                if (!viewport.ChangeToPerspectiveProjection(true, lens)) throw InvalidCapture();
+                viewport.Camera35mmLensLength = lens;
+            }
+            viewport.SetCameraLocations(target, location);
+            var direction = target - location;
+            direction.Unitize();
+            var up = Math.Abs(direction.Z) > 0.99 ? Vector3d.YAxis : Vector3d.ZAxis;
+            viewport.CameraUp = up;
+            var tolerance = Math.Max(doc.ModelAbsoluteTolerance, 1e-7);
+            if (viewport.CameraLocation.DistanceTo(location) > tolerance || viewport.CameraTarget.DistanceTo(target) > tolerance ||
+                request.LensMm is { } expected && Math.Abs(viewport.Camera35mmLensLength - expected) > 1e-6)
+                throw InvalidCapture();
+        }
+        token.ThrowIfCancellationRequested();
+        if (request.SaveNamedView is { } named)
+        {
+            // NamedViewTable.Add replaces an existing view with the same name atomically.
+            if (doc.NamedViews.Add(named, viewport.Id) < 0) throw InvalidCapture();
+            var index = doc.NamedViews.FindByName(named);
+            if (index < 0) throw InvalidCapture();
+            using var observed = doc.NamedViews[index];
+            using var projection = observed.Viewport;
+            if (projection.CameraLocation.DistanceTo(viewport.CameraLocation) > doc.ModelAbsoluteTolerance ||
+                projection.TargetPoint.DistanceTo(viewport.CameraTarget) > doc.ModelAbsoluteTolerance) throw InvalidCapture();
+        }
         var result = new { displayMode = viewport.DisplayMode.EnglishName, viewportId = viewport.Id,
-            location = Coords(viewport.CameraLocation), target = Coords(viewport.CameraTarget) };
+            location = Coords(viewport.CameraLocation), target = Coords(viewport.CameraTarget),
+            lensMm = viewport.Camera35mmLensLength, savedNamedView = request.SaveNamedView };
+        token.ThrowIfCancellationRequested();
         transaction.Complete();
         return result;
     }

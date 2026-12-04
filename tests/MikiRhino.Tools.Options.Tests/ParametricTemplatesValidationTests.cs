@@ -151,6 +151,27 @@ public sealed class ParametricTemplatesValidationTests
         Assert.All(sources, code => Assert.Contains("__rhino_doc__ = None", code));
     }
 
+    [Fact]
+    public void TowerPrototypeBindsTypedChoicesAndAnchorsAndDeclaresSemanticContracts()
+    {
+        var (skill, recipe, archive) = Read("twisted-tower");
+        var names = skill.ParameterMetadata.Select(p => p.Name).ToArray();
+        Assert.Equal(new[] { "width_m", "depth_m", "floor_count", "floor_height_m", "twist_deg", "top_scale",
+            "slab_thickness_m", "model_units_per_m", "tolerance_m" }, names.Take(9));
+        var graph = new GhxGraphParser().Parse(archive) with { RuntimeId = "tower-test", DefinitionPath = skill.ResolvedEntryScriptPath };
+        var binder = new GhSkillParameterBinder();
+        var binding = binder.Bind(skill, JsonSerializer.SerializeToElement(new { footprint_shape = "ellipse",
+            twist_profile = "segmented", anchor_x_m = 20.5, anchor_y_m = -15, base_azimuth_deg = 30,
+            balcony_overhang_m = 2.8, mullion_count = 42, include_balustrades = true, include_core_podium_crown = true }), graph);
+        Assert.Equal(9, binding.Patches.Count);
+        Assert.All(binding.Patches, patch => Assert.True(patch.ClampedOrValid, patch.ReasonKey));
+        Assert.Throws<InvalidOperationException>(() => binder.Bind(skill, JsonSerializer.SerializeToElement(new { twist_profile = "arbitrary" }), graph));
+        Assert.Equal(new[] { "Tower::Balcony", "Tower::Balustrade", "Tower::Core", "Tower::Crown", "Tower::Glass", "Tower::Handrail", "Tower::Mullions", "Tower::Podium" },
+            recipe.BakeTargets!.Select(t => t.LayerName).Order(StringComparer.Ordinal));
+        Assert.Equal(new[] { "core-clearance", "floor-count", "height", "solid-breps" },
+            recipe.Contracts!.Select(c => c.Kind).Order(StringComparer.Ordinal));
+    }
+
     private static (SkillDefinition Skill, GhGraphRecipe Recipe, string Archive) Read(string slug)
     {
         var folder = Path.Combine(Repository(), "skills", "parametric", slug);

@@ -9,7 +9,7 @@ internal static class GrasshopperBatchTransaction
     internal static T Execute<T>(ITransactionScope transaction, Action<Action> whileDisabled, Action validate,
         Action apply, Action solve, Func<(T Committed, T FinalizationFailed)> readback, Action publishUndo, Action rollbackGrasshopper,
         Action verifyRollback, CancellationToken cancellationToken, string locale, bool previewOnly = false,
-        Action? restorePreviewEvaluation = null)
+        Action? restorePreviewEvaluation = null, Func<T, bool>? acceptReadback = null)
     {
         var committed = false;
         var disposalAttempted = false;
@@ -29,7 +29,7 @@ internal static class GrasshopperBatchTransaction
             // Prepare both bounded responses before commit. No serialization or readback may fail afterward.
             results = readback();
             cancellationToken.ThrowIfCancellationRequested();
-            if (previewOnly)
+            if (previewOnly || acceptReadback is not null && !acceptReadback(results.Committed))
             {
                 Rollback();
                 cancellationToken.ThrowIfCancellationRequested();

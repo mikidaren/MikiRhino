@@ -8,7 +8,9 @@ public static class ProjectRenderI18n
         {
             "project_link_files" => ("Add or remove a local project link.", "添加或删除本地项目链接。"),
             "project_query_linked_files" => ("Inspect linked models within a UTF-8 byte budget.", "在 UTF-8 字节预算内检查链接模型。"),
-            "render_apply_viewport_style" => ("Apply a presentation style or camera to the active model view.", "为活动模型视图应用显示样式或相机。"),
+            "render_apply_viewport_style" => ("Apply a display style, preset or explicit camera coordinates, focal length, and optional named view to the active model view.", "为活动模型视图设置显示样式、预设或精确相机坐标、焦距，并可保存命名视图。"),
+            "render_assign_pbr_material" => ("Assign an undoable native physically based material to existing layers and/or explicit object IDs; preserve independent object overrides when assigning by layer.", "为现有图层和/或指定对象指派可撤销的原生物理材质；按图层指派时保留对象独立材质覆盖。"),
+            "project.invalidMaterial" => ("Check material parameters and existing writable layer/object targets.", "请检查材质参数及现有可写的图层或对象目标。"),
             "render_capture_views" => ("Capture local PNGs from active, preset or named views.", "从活动、预设或命名视图捕获本地 PNG。"),
             "project.invalidPath" => ("Choose a safe relative path inside the saved model’s project directory.", "请选择已保存模型项目目录中的安全相对路径。"),
             "project.invalidManifest" => ("The manifest or link entry is invalid.", "清单或链接条目无效。"),
