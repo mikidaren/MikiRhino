@@ -60,7 +60,7 @@ public sealed partial class ModelingSessionTests
             var revision = required.Revision;
             for (var i = 0; i < 40; i++)
                 revision = ProjectBrainStore.Record(a, init.ProjectId, revision,
-                    new("guess" + i, ProjectKnowledgeKind.AiAssumption, "Facade guess", new string('x', 160), "", "Unconfirmed", false, [])).Revision;
+                    new("guess" + i, ProjectKnowledgeKind.AiAssumption, "Facade guess", string.Concat(Enumerable.Repeat("facade design option ", 8)).TrimEnd(), "", "Unconfirmed", false, [])).Revision;
             var provider = new FakeProvider([new TextDelta("Ready"), new CompletedReason("stop")]);
             var session = new ModelingSession(provider, new CountingSecrets(), new BrainTestTools(b), Gate([]));
             Assert.Equal("completed", (await session.RunAsync("Facade", Endpoint, Snapshot,

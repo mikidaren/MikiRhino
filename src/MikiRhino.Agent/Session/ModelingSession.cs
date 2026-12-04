@@ -175,6 +175,15 @@ public sealed class ModelingSession
             var response = await ReadResponseAsync(provider, config, request, run, cancellationToken).ConfigureAwait(false);
             if (response.Tools.Count == 0)
             {
+                if (run.ProjectGeometryChanged && run.HasProjectBrain)
+                {
+                    var latest = await ReadProjectContextAsync(run, cancellationToken).ConfigureAwait(false);
+                    if (latest?.Json != run.ProjectContext?.Json)
+                    {
+                        run.ProjectVerificationPassed = false;
+                        run.ProjectRefreshRequired = true;
+                    }
+                }
                 var verified = CanComplete(run);
                 if (verified)
                     foreach (var chunk in response.TextChunks) run.Events.TextDelta?.Invoke(response.Id, chunk);

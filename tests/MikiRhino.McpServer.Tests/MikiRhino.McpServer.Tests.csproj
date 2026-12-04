@@ -11,6 +11,7 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" PrivateAssets="all" />
     <ProjectReference Include="../../src/MikiRhino.McpServer/MikiRhino.McpServer.csproj" />
     <ProjectReference Include="../../src/MikiRhino.Tools.Grasshopper/MikiRhino.Tools.Grasshopper.csproj" />
+    <ProjectReference Include="../../src/MikiRhino.Tools.Project/MikiRhino.Tools.Project.csproj" />
     <Using Include="Xunit" />
   </ItemGroup>
 </Project>
